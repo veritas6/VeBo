@@ -1,0 +1,493 @@
+package com.weiboreopen.app
+
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import com.weiboreopen.app.ui.detail.CommentItem
+import com.weiboreopen.app.ui.detail.CommentSort
+import com.weiboreopen.app.ui.detail.DetailCommentActions
+import com.weiboreopen.app.ui.detail.DetailScreenActions
+import com.weiboreopen.app.ui.detail.DetailTab
+import com.weiboreopen.app.ui.detail.DetailUiState
+import com.weiboreopen.app.ui.detail.QuickReplyOutcome
+import com.weiboreopen.app.ui.detail.StatusDetailItem
+import com.weiboreopen.app.ui.detail.StatusDetailScreen
+import com.weiboreopen.app.ui.detail.SubFloorUiState
+import com.weiboreopen.core.Author
+import com.weiboreopen.core.Comment
+import com.weiboreopen.core.CommentOrder
+import com.weiboreopen.core.Emoji
+import com.weiboreopen.core.PostMedia
+import com.weiboreopen.core.Status
+import com.weiboreopen.core.WeiboResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun DetailPane(
+    route: AppPage.Detail,
+    back: () -> Unit,
+    active: Boolean,
+) {
+    val app = LocalAppWorkspace.current
+    val owner = app.detailPages.getOrPut(route) { DetailState(app, route.post) }
+    val current = owner.post
+    val item = rememberCardItem(current)
+    val displayed = app.displayedStatus(current)
+    val catalog = rememberEmojiCatalog(app)
+    val comments = key(owner.state.sort) { rememberCommentItems(owner.comments, catalog) }.orEmpty()
+    val repostCards = owner.repostCards
+    val quickDraft = rememberQuickDraft(app, current.id)
+    val floor = owner.state.subFloor
+    val replies = key(floor?.floorId) { rememberCommentItems(owner.replies, catalog) }
+    LaunchedEffect(owner) { owner.ensureLoaded() }
+    LaunchedEffect(owner, app.commentCount, active) {
+        if (active) owner.refreshComments(app.commentCount)
+    }
+    LaunchedEffect(app.pendingEditHistoryStatusId, current.id) {
+        if (app.pendingEditHistoryStatusId == current.id) {
+            app.pendingEditHistoryStatusId = null
+            owner.loadEditHistory()
+        }
+    }
+    val state =
+        owner.state.copy(
+            status =
+                item?.let {
+                    StatusDetailItem(
+                        it.copy(engagement = displayed.cardEngagement()),
+                        it.spans.takeIf { current.details.isLongTextExpanded },
+                        owner.longTextError,
+                    )
+                },
+            comments = comments,
+            loading = owner.state.loading || comments.size != owner.comments.size,
+            reposts = repostCards.map(app::displayedCard),
+            repostsLoading = owner.state.repostsLoading || repostCards.size != owner.reposts.size,
+            subFloor = floor?.copy(replies = replies).takeIf { active && app.media == null },
+            quickReplyReady = quickDraft.first,
+            quickReplyDraft = quickDraft.second,
+        )
+    StatusDetailScreen(
+        state = state,
+        actions = owner.screenActions(back, repostCards),
+        active = active && app.media == null,
+        listState = owner.position,
+    )
+}
+
+private fun AppWorkspace.displayedCard(prepared: PreparedStatusCard): com.weiboreopen.app.ui.components.StatusCardItem =
+    prepared.item.copy(engagement = displayedStatus(prepared.post).cardEngagement())
+
+private const val QUICK_SUMMARY_LIMIT = 160
+
+@Composable
+private fun rememberQuickDraft(
+    app: AppWorkspace,
+    statusId: String,
+): Pair<Boolean, com.weiboreopen.core.DraftPost?> {
+    val key = quickCommentDraftId(statusId)
+    val value by produceState<Pair<Boolean, com.weiboreopen.core.DraftPost?>>(false to null, app, statusId) {
+        app.source.editor.awaitQuickComment(statusId)
+        app.draftsFlow.collect { drafts -> value = true to drafts.firstOrNull { it.id == key } }
+    }
+    return value
+}
+
+@Composable
+private fun rememberCommentItems(
+    comments: List<Comment>?,
+    catalog: EmojiCatalog?,
+): List<CommentItem>? {
+    val items by produceState<List<CommentItem>?>(null, comments, catalog) {
+        value =
+            withContext(Dispatchers.Default) {
+                comments?.map { it.toDetailCommentItem(catalog?.entries.orEmpty()) }
+            }
+    }
+    return items.takeIf { comments != null }
+}
+
+internal suspend fun Comment.toDetailCommentItem(emojis: Map<String, Emoji>): CommentItem =
+    toCommentItem(emojis).withPicturesFrom(this)
+
+private fun CommentItem.withPicturesFrom(comment: Comment): CommentItem =
+    copy(
+        // The payload parser normalizes URLs and preserves the server's pic_ids order.
+        pictures =
+            comment.pictureUrls
+                .ifEmpty { listOfNotNull(comment.picUrl) }
+                .map { PostMedia.Picture(it, null, null) },
+        replies = replies.mapIndexed { index, reply -> reply.withPicturesFrom(comment.replies[index]) },
+    )
+
+@Suppress("TooManyFunctions") // State holder coordinates detail, comments, reposts, likes, replies, and edit history.
+internal class DetailState(
+    private val app: AppWorkspace,
+    initial: Status,
+) {
+    private val scope = CoroutineScope(app.scope.coroutineContext + SupervisorJob(app.scope.coroutineContext[Job]))
+    val position = LazyListState()
+    private var initialized = false
+    var repostCards by mutableStateOf(emptyList<PreparedStatusCard>())
+        private set
+    var post by mutableStateOf(initial)
+        private set
+    var state by mutableStateOf(
+        DetailUiState(sort = initialCommentSort(app.model.readerPreferences.value.latestCommentsByDefault)),
+    )
+        private set
+    var comments by mutableStateOf(emptyList<Comment>())
+        private set
+    var reposts by mutableStateOf(emptyList<Status>())
+        private set
+    var replies by mutableStateOf<List<Comment>?>(null)
+        private set
+    var longTextError by mutableStateOf<String?>(null)
+        private set
+    private var seenCommentCount: Int? = null
+    private var nextComment: String? = null
+    private var failedCommentAppend: Boolean? = null
+    private var nextReply: String? = null
+    private var nextRepostPage: Int? = null
+    private var nextLikesPage: Int? = null
+    private var failedRepostPage: Int? = null
+    private var failedLikesPage: Int? = null
+    private var repostsLoaded = false
+    private var postRequest: Job? = null
+    private var likesLoaded = false
+    private var commentsRequest: Job? = null
+    private var repliesRequest: Job? = null
+    private var repostsRequest: Job? = null
+    private var likesRequest: Job? = null
+    private var editHistoryRequest: Job? = null
+
+    init {
+        scope.launch {
+            app.observeCards(snapshotFlow { reposts }) { it }.collect { batch ->
+                repostCards = batch.cards.values.toList()
+            }
+        }
+    }
+
+    fun ensureLoaded() {
+        if (!initialized) {
+            initialized = true
+            loadDetail()
+        }
+    }
+
+    fun close() = scope.cancel()
+
+    fun screenActions(
+        back: () -> Unit,
+        repostCards: List<PreparedStatusCard>,
+    ): DetailScreenActions =
+        DetailScreenActions(
+            status = app.cardActions(post),
+            comments = commentActions(),
+            onBack = back,
+            onRetry = { retryActiveTab() },
+            onLoadLongText = { loadDetail() },
+            onCompose = app.source.editor::open,
+            onSelectTab = this::selectTab,
+            onLoadMoreReposts = this::loadMoreReposts,
+            onLoadMoreLikes = this::loadMoreLikes,
+            onOpenCommentImage = { pictures, index -> app.media = MediaPage.Images(pictures, index) },
+            onOpenMoreSheet = { app.moreSheetPost = post },
+            onQuickReplySubmit = ::submitQuickReply,
+            onQuickReplyDraftChange = { app.source.editor.saveQuickComment(quickMode(), it) },
+            onQuickReplyExpand = { app.source.editor.openQuickComment(quickMode()) },
+            repostActions = repostCards.associate { it.post.id to app.cardActions(it.post) },
+            onDismissEditHistory = this::dismissEditHistory,
+            onRetryEditHistory = this::loadEditHistory,
+            onOpenAuthorProfile = { uid -> if (uid.isNotBlank()) app.navigate(AppPage.Profile(uid)) },
+        )
+
+    private fun quickMode() =
+        com.weiboreopen.app.ui.compose.ComposeMode.Comment(
+            post.id,
+            com.weiboreopen.core.RichText
+                .plainText(post.text, post.textIsRaw)
+                .take(QUICK_SUMMARY_LIMIT),
+        )
+
+    fun loadDetail() {
+        if (postRequest?.isActive == true) return
+        longTextError = null
+        postRequest =
+            scope.launch {
+                when (val result = app.repository.detail(post.mblogId, cacheId = post.id)) {
+                    is WeiboResult.Success -> post = result.value
+                    is WeiboResult.Failure -> longTextError = result.result.userFailureMessage("暂时无法读取全文")
+                }
+            }
+    }
+
+    fun selectTab(tab: DetailTab) {
+        if (state.activeTab == tab) return
+        state = state.copy(activeTab = tab)
+        when (tab) {
+            DetailTab.Comments -> if (comments.isEmpty() && !state.loading) loadComments(append = false)
+            DetailTab.Reposts -> if (!repostsLoaded && !state.repostsLoading) loadReposts(page = 1)
+            DetailTab.Likes -> if (!likesLoaded && !state.likesLoading) loadLikes(page = 1)
+        }
+    }
+
+    fun retryActiveTab() {
+        when (state.activeTab) {
+            DetailTab.Comments -> failedCommentAppend?.let(::loadComments)
+            DetailTab.Reposts -> failedRepostPage?.let(::loadReposts)
+            DetailTab.Likes -> failedLikesPage?.let(::loadLikes)
+        }
+    }
+
+    fun loadMoreReposts() {
+        val next = nextRepostPage ?: return
+        if (!state.repostsLoading) loadReposts(page = next)
+    }
+
+    fun loadMoreLikes() {
+        val next = nextLikesPage ?: return
+        if (!state.likesLoading) loadLikes(page = next)
+    }
+
+    suspend fun submitQuickReply(text: String): QuickReplyOutcome {
+        val editor = app.source.editor
+        val draftId = quickCommentDraftId(post.id)
+        editor.awaitQuickComment(post.id)
+        val saved = app.draftsFlow.first().firstOrNull { it.id == draftId }
+        return if (saved?.imageUris?.isNotEmpty() == true || saved?.alsoRepost == true) {
+            editor.openQuickComment(quickMode())
+            QuickReplyOutcome.OpenedEditor
+        } else {
+            sendQuickReply(text.trim(), draftId)
+        }
+    }
+
+    private suspend fun sendQuickReply(
+        text: String,
+        draftId: String,
+    ): QuickReplyOutcome {
+        if (text.isEmpty()) return QuickReplyOutcome.Failed
+        val result =
+            app.source.request {
+                app.repository.createComment(
+                    post.id,
+                    text,
+                    draftId = draftId,
+                )
+            }
+        if (result.success) {
+            app.notice("评论已发送")
+            reloadComments()
+            loadDetail()
+        } else {
+            app.notice("草稿已保留。${result.userFailureMessage("评论未发出，请重试")}")
+        }
+        return if (result.success) QuickReplyOutcome.Sent else QuickReplyOutcome.Failed
+    }
+
+    fun loadEditHistory() {
+        if (state.editHistoryLoading) return
+        state = state.copy(editHistoryLoading = true, editHistory = emptyList(), editHistoryError = null)
+        editHistoryRequest =
+            scope.launch {
+                state =
+                    when (val result = app.repository.statusEditHistory(post.id)) {
+                        is WeiboResult.Success -> state.copy(editHistory = result.value, editHistoryLoading = false)
+                        is WeiboResult.Failure ->
+                            state.copy(
+                                editHistory = emptyList(),
+                                editHistoryLoading = false,
+                                editHistoryError = result.result.userFailureMessage("暂时无法读取编辑记录"),
+                            )
+                    }
+            }
+    }
+
+    fun dismissEditHistory() {
+        editHistoryRequest?.cancel()
+        editHistoryRequest = null
+        state = state.copy(editHistory = null, editHistoryLoading = false, editHistoryError = null)
+    }
+
+    fun refreshComments(publishedCount: Int) {
+        if (seenCommentCount == publishedCount) return
+        val previouslyLoaded = seenCommentCount != null
+        seenCommentCount = publishedCount
+        reloadComments()
+        if (previouslyLoaded) loadDetail()
+    }
+
+    fun reloadComments() {
+        val floorId = state.subFloor?.floorId
+        loadComments(append = false)
+        if (floorId != null) loadReplies(floorId, append = false)
+    }
+
+    fun commentActions() =
+        DetailCommentActions(
+            onSort = { sort ->
+                if (sort != state.sort) {
+                    comments = emptyList()
+                    nextComment = null
+                    state = state.copy(sort = sort)
+                    loadComments(append = false)
+                }
+            },
+            onLoadMore = { if (!state.loading && nextComment != null) loadComments(append = true) },
+            onLike = ::likeComment,
+            onOpenImage = { comment, index -> app.media = MediaPage.Images(comment.pictures, index) },
+            onOpenFloor = { loadReplies(it.id, append = false) },
+            onCloseFloor = {
+                repliesRequest?.cancel()
+                replies = null
+                state = state.copy(subFloor = null)
+            },
+            onLoadMoreReplies = { if (state.subFloor?.loading != true) loadReplies(it.id, append = nextReply != null) },
+        )
+
+    private fun loadComments(append: Boolean) {
+        val cursor = nextComment.takeIf { append }
+        commentsRequest?.cancel()
+        failedCommentAppend = null
+        state = state.copy(loading = true, error = null)
+        commentsRequest =
+            scope.launch {
+                when (val result = app.repository.comments(post.id, post.author.id, cursor, state.sort.order)) {
+                    is WeiboResult.Success -> {
+                        val previous = if (append) comments else emptyList()
+                        comments = (previous + result.value.comments).distinctBy(Comment::id)
+                        nextComment = result.value.nextCursor?.takeUnless { it == cursor }
+                        state = state.copy(hasMoreComments = nextComment != null)
+                    }
+                    is WeiboResult.Failure -> {
+                        failedCommentAppend = append
+                        state = state.copy(error = result.result.userFailureMessage("暂时无法读取评论"))
+                    }
+                }
+                state = state.copy(loading = false)
+            }
+    }
+
+    private fun loadReposts(page: Int) {
+        repostsRequest?.cancel()
+        failedRepostPage = null
+        state = state.copy(repostsLoading = true, repostsError = null)
+        repostsRequest =
+            scope.launch {
+                when (val result = app.repository.statusReposts(post.id, page)) {
+                    is WeiboResult.Success -> {
+                        repostsLoaded = true
+                        val items = result.value.visiblePosts
+                        reposts = if (page == 1) items else (reposts + items).distinctBy(Status::id)
+                        nextRepostPage = result.value.nextPage
+                        state = state.copy(hasMoreReposts = nextRepostPage != null)
+                    }
+                    is WeiboResult.Failure -> {
+                        failedRepostPage = page
+                        state = state.copy(repostsError = result.result.userFailureMessage("暂时无法读取转发列表"))
+                    }
+                }
+                state = state.copy(repostsLoading = false)
+            }
+    }
+
+    private fun loadLikes(page: Int) {
+        likesRequest?.cancel()
+        failedLikesPage = null
+        state = state.copy(likesLoading = true, likesError = null)
+        likesRequest =
+            scope.launch {
+                when (val result = app.repository.statusLikes(post.id, page)) {
+                    is WeiboResult.Success -> {
+                        val authors = result.value.users.map { Author(it.id, it.name, it.avatar) }
+                        likesLoaded = true
+                        val merged = if (page == 1) authors else (state.likes + authors).distinctBy(Author::id)
+                        nextLikesPage = result.value.nextPage
+                        state = state.copy(likes = merged, hasMoreLikes = nextLikesPage != null)
+                    }
+                    is WeiboResult.Failure -> {
+                        failedLikesPage = page
+                        state = state.copy(likesError = result.result.userFailureMessage("暂时无法读取点赞列表"))
+                    }
+                }
+                state = state.copy(likesLoading = false)
+            }
+    }
+
+    private fun loadReplies(
+        floorId: String,
+        append: Boolean,
+    ) {
+        val cursor = nextReply.takeIf { append }
+        if (!append) nextReply = null
+        repliesRequest?.cancel()
+        if (!append) replies = null
+        state = state.copy(subFloor = SubFloorUiState(floorId, loading = true))
+        repliesRequest =
+            scope.launch {
+                val result = app.repository.replies(post.id, post.author.id, floorId, cursor, state.sort.order)
+                val updated =
+                    when (result) {
+                        is WeiboResult.Success -> {
+                            replies = (replies.orEmpty() + result.value.comments).distinctBy(Comment::id)
+                            nextReply = result.value.nextCursor?.takeUnless { it == cursor }
+                            SubFloorUiState(floorId, hasMore = nextReply != null)
+                        }
+                        is WeiboResult.Failure ->
+                            SubFloorUiState(floorId, error = result.result.userFailureMessage("暂时无法读取回复"))
+                    }
+                state = state.copy(subFloor = updated)
+            }
+    }
+
+    private val commentLikeWrites = mutableSetOf<String>()
+
+    private fun likeComment(item: CommentItem) {
+        if (!commentLikeWrites.add(item.id)) return
+        scope.launch {
+            try {
+                val result = app.source.api.setCommentLike(item.id, !item.liked)
+                if (result.success) {
+                    val count = (item.likeCount + if (item.liked) -1 else 1).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+                    comments = comments.map { it.withLike(item.id, !item.liked, count) }
+                    replies = replies?.map { it.withLike(item.id, !item.liked, count) }
+                } else {
+                    app.notice(result.userFailureMessage("评论点赞未完成，请重试"))
+                }
+            } finally {
+                commentLikeWrites.remove(item.id)
+            }
+        }
+    }
+}
+
+private fun initialCommentSort(latest: Boolean) = if (latest) CommentSort.Latest else CommentSort.Hot
+
+private val CommentSort.order: CommentOrder
+    get() = if (this == CommentSort.Hot) CommentOrder.Hot else CommentOrder.Latest
+
+private fun Comment.withLike(
+    target: String,
+    enabled: Boolean,
+    count: Int,
+): Comment =
+    if (id == target) {
+        copy(liked = enabled, likesCount = count)
+    } else {
+        copy(replies = replies.map { it.withLike(target, enabled, count) })
+    }

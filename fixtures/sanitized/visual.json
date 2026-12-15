@@ -1,0 +1,117 @@
+{
+  "ok": 1,
+  "data": {
+    "statuses": [
+      {
+        "id": 986,
+        "mblogid": "986",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {"id": 6005, "screen_name": "离线影像笔记", "profile_image_url": "/media/avatar.jpg"},
+        "text_raw": "动态照片验收 livefixture",
+        "pic_infos": {
+          "live-1": {"largest": {"url": "/media/live-cover-1.jpg"}, "livephoto": {"video_url": "/media/live-motion.mp4"}},
+          "static": {"largest": {"url": "/media/live-cover.jpg?live=still"}},
+          "live-2": {"largest": {"url": "/media/live-cover-2.jpg"}, "livephoto": {"video_url": "/media/live-motion-2.mp4"}}
+        }
+      },
+      {
+        "id": 984,
+        "mblogid": "984",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {"id": 6005, "screen_name": "离线影像笔记", "profile_image_url": "/media/avatar.jpg"},
+        "text_raw": "动态来源验收 live8kfixture",
+        "pic_infos": {
+          "only-8k": {"type": "livephoto", "largest": {"url": "/media/live-cover-1.jpg"}, "video_8k": "/media/live-motion.mp4"}
+        }
+      },
+      {
+        "id": 985,
+        "mblogid": "985",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {"id": 6005, "screen_name": "离线影像笔记", "profile_image_url": "/media/avatar.jpg"},
+        "text_raw": "画中画停播验收 pipfixture",
+        "page_info": {"page_id": "230444985", "page_pic": "/media/cover.jpg", "media_info": {"stream_url": "/media/pip-motion.mp4"}}
+      },
+      {
+        "id": 1985,
+        "mblogid": "1985",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {"id": 6005, "screen_name": "离线影像笔记", "profile_image_url": "/media/avatar.jpg"},
+        "text_raw": "倍速与静音恢复验收 speedmutefixture",
+        "page_info": {"page_id": "2304441985", "page_pic": "/media/cover.jpg", "media_info": {"stream_url": "/media/pip-motion-audible.mp4"}}
+      },
+      {
+        "id": 989,
+        "mblogid": "989",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {"id": 6005, "screen_name": "离线影像笔记", "profile_image_url": "/media/avatar.jpg"},
+        "text_raw": "动图验收 giffixture",
+        "pic_infos": {"animated": {"largest": {"url": "/media/animated.gif", "width": 240, "height": 240}}}
+      },
+      {
+        "id": 988,
+        "mblogid": "988",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {"id": 6005, "screen_name": "离线影像笔记", "profile_image_url": "/media/avatar.jpg"},
+        "text_raw": "存图画质验收 qualityfixture",
+        "pic_infos": {"quality": {"largest": {"url": "/media/quality-original.jpg", "width": 480, "height": 960}, "bmiddle": {"url": "/media/quality-preview.jpg", "width": 120, "height": 240}}}
+      },
+      {
+        "id": 987,
+        "mblogid": "987",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {"id": 6005, "screen_name": "离线影像笔记", "profile_image_url": "/media/avatar.jpg"},
+        "text_raw": "四图验收 galleryfixture",
+        "pic_infos": {
+          "gallery-1": {"largest": {"url": "/media/cover.jpg?gallery=1"}},
+          "gallery-2": {"largest": {"url": "/media/portrait.jpg?gallery=2"}},
+          "gallery-3": {"largest": {"url": "/media/cover.jpg?gallery=3"}},
+          "gallery-4": {"largest": {"url": "/media/portrait.jpg?gallery=4"}}
+        }
+      },
+      {
+        "id": 992,
+        "mblogid": "992",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {"id": 6005, "screen_name": "离线影像笔记", "profile_image_url": "/media/avatar.jpg", "verified": true},
+        "text_raw": "竖图验收 portraitfixture",
+        "pic_infos": {"portrait": {"largest": {"url": "/media/portrait.jpg", "width": 480, "height": 960}}}
+      },
+      {
+        "id": 991,
+        "mblogid": "991",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {"id": 6000, "screen_name": "离线测试员", "profile_image_url": "/media/avatar.jpg"},
+        "text_raw": "重复视频验收 repostfixture",
+        "page_info": {"page_id": "23044412345", "page_pic": "/media/cover.jpg", "media_info": {"stream_url": "/media/a.mp4"}},
+        "retweeted_status": {
+          "id": 990,
+          "mblogid": "990",
+          "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+          "user": {"id": 6005, "screen_name": "离线影像笔记", "profile_image_url": "/media/avatar.jpg", "verified": true},
+          "text_raw": "转发中的原视频",
+          "mix_media_info": {"items": [{"id": "1034:12345", "type": "video", "data": {"page_pic": "/media/cover.jpg", "media_info": {"stream_url_hd": "/media/b.mp4"}}}]}
+        }
+      },
+      {
+        "id": 1986,
+        "mblogid": "1986",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {"id": 6005, "screen_name": "离线影像笔记", "profile_image_url": "/media/avatar.jpg"},
+        "text_raw": "视频画质切换验收 videoqualityfixture",
+        "page_info": {
+          "page_id": "2304441986",
+          "page_pic": "/media/cover.jpg",
+          "media_info": {
+            "duration": 5,
+            "playback_list": [
+              {"play_info": {"url": "/media/a.mp4", "quality_label": "270p", "width": 480, "height": 270}},
+              {"play_info": {"url": "/media/video-quality-360.mp4", "quality_label": "360p", "width": 640, "height": 360}}
+            ]
+          }
+        }
+      }
+    ],
+    "max_id": "0"
+  }
+}

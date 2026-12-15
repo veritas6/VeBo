@@ -1,0 +1,674 @@
+package com.weiboreopen.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.weiboreopen.app.design.LocalWeiboColors
+import com.weiboreopen.app.design.ParallaxSwipeBackContainer
+import com.weiboreopen.app.design.SwipeBackOptions
+import com.weiboreopen.app.design.WeiboEmptyState
+import com.weiboreopen.app.design.WeiboHairlineDivider
+import com.weiboreopen.app.design.WeiboTypography
+import com.weiboreopen.app.ui.discover.DiscoverAction
+import com.weiboreopen.app.ui.discover.DiscoverBrowseTab
+import com.weiboreopen.app.ui.discover.DiscoverLists
+import com.weiboreopen.app.ui.discover.DiscoverScreen
+import com.weiboreopen.app.ui.discover.DiscoverUiState
+import com.weiboreopen.app.ui.discover.HotTopicRow
+import com.weiboreopen.app.ui.discover.SearchResultTab
+import com.weiboreopen.app.ui.profile.ProfileAction
+import com.weiboreopen.app.ui.profile.ProfileScreen
+import com.weiboreopen.app.ui.profile.ProfileSearchPager
+import com.weiboreopen.app.ui.profile.ProfileTab
+import com.weiboreopen.app.ui.profile.ProfileTimelineUiState
+import com.weiboreopen.app.ui.profile.ProfileUiState
+import com.weiboreopen.app.ui.profile.UserProfileUi
+import com.weiboreopen.core.Status
+import com.weiboreopen.core.UserProfile
+import com.weiboreopen.core.UserTimelineFilter
+import com.weiboreopen.core.WeiboResult
+import com.weiboreopen.core.WeiboWriteResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+@Suppress("LongParameterList") // Root router dispatches tabs and full-screen secondary routes.
+@Composable
+internal fun AppContent(
+    page: AppPage?,
+    tab: HomeTab,
+    state: M0State,
+    homeRetapTick: FeedRetap,
+    navigate: (AppPage) -> Unit,
+    back: () -> Unit,
+    onSettings: () -> Unit,
+    onBackHome: () -> Unit = {},
+) {
+    val canFetch = state.canReadTimeline
+    if (page == null) {
+        HomeTabContent(tab, state, canFetch, homeRetapTick, navigate, onSettings, onBackHome)
+    } else {
+        SecondaryPageContent(page, state, canFetch, navigate, back)
+    }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun HomeTabContent(
+    tab: HomeTab,
+    state: M0State,
+    canFetch: Boolean,
+    homeRetapTick: FeedRetap,
+    navigate: (AppPage) -> Unit,
+    onSettings: () -> Unit,
+    onBackHome: () -> Unit,
+) {
+    when (tab) {
+        HomeTab.Feed -> TimelineScreen(canFetch, homeRetapTick = homeRetapTick)
+        HomeTab.Messages -> MessagesPane(canFetch, retapTick = homeRetapTick)
+        HomeTab.Discover -> DiscoverPane(canFetch, retapTick = homeRetapTick)
+        HomeTab.Profile -> ProfilePane(null, state.online, canFetch, onSettings)
+        HomeTab.Settings -> SettingsPane(state, onBack = onBackHome, navigate = navigate)
+    }
+}
+
+@Composable
+private fun SecondaryPageContent(
+    page: AppPage,
+    state: M0State,
+    canFetch: Boolean,
+    navigate: (AppPage) -> Unit,
+    back: () -> Unit,
+) {
+    if (page is AppPage.Detail) return
+    if (page == AppPage.GroupManager) {
+        GroupManagePane(back)
+        return
+    }
+    key(page) {
+        ParallaxSwipeBackContainer(
+            onBack = back,
+            options =
+                SwipeBackOptions(
+                    allowFullWidthSwipe = page !is AppPage.Login,
+                ),
+        ) { exit ->
+            when (page) {
+                is AppPage.Detail, AppPage.GroupManager -> Unit
+                is AppPage.Profile ->
+                    AppSecondary("用户主页", exit, actions = { ProfileShareMenu(page.uid) }) {
+                        ProfilePane(page.uid, state.online, canFetch, exit)
+                    }
+                is AppPage.Search -> AppSecondary("搜索微博", exit) { DiscoverPane(canFetch, page) }
+                is AppPage.DirectChat -> DirectChatPane(page.peer, page.fallbackSummary, exit)
+                is AppPage.Relations -> RelationsPane(page.uid, page.followers, exit)
+                AppPage.DraftBox -> DraftBoxPane(exit)
+                AppPage.BrowseHistory -> BrowseHistoryPane(exit)
+                AppPage.Saved -> MyInteractionsPane(exit, state.online, canFetch)
+                AppPage.AccountManager -> AccountManagePane(state, navigate, exit)
+                is AppPage.Login -> LoginPage(page.addAccount, state, exit)
+                AppPage.Probe -> ProbePage(state, navigate, exit)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoginPage(
+    addAccount: Boolean,
+    state: M0State,
+    back: () -> Unit,
+) {
+    val app = LocalAppWorkspace.current
+    if (app.model.isFixtureAccountTrial) return
+    LoginScreen(
+        loggedIn = state.loggedIn && !addAccount,
+        busy = state.busy,
+        message = state.message,
+        onSession = { session -> app.model.saveSession(session, addNewAccount = addAccount) },
+        title = if (addAccount) "添加账号" else "官方登录",
+        onFinished = back,
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+@Composable
+private fun ProbePage(
+    state: M0State,
+    navigate: (AppPage) -> Unit,
+    back: () -> Unit,
+) {
+    if (!BuildConfig.DEBUG) return
+    val app = LocalAppWorkspace.current
+    AppSecondary("M0 探针台", back, titleIcon = R.drawable.ic_probe) {
+        ProbeScreen(
+            state,
+            app.model,
+            onLogin = { navigate(AppPage.Login()) },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+private fun AppSecondary(
+    title: String,
+    back: () -> Unit,
+    titleIcon: Int? = null,
+    actions: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalWeiboColors.current
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            com.weiboreopen.app.ui.components
+                .SocialIconButton(
+                    com.weiboreopen.app.ui.components.SocialGlyph.Back,
+                    back,
+                    tint = colors.textPrimary,
+                )
+            titleIcon?.let { Icon(painterResource(it), contentDescription = null, modifier = Modifier.size(18.dp)) }
+            Text(
+                title,
+                style = WeiboTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary,
+            )
+            if (actions != null) {
+                Spacer(Modifier.weight(1f))
+                actions()
+            }
+        }
+        WeiboHairlineDivider()
+        Box(Modifier.weight(1f)) { content() }
+    }
+}
+
+@Composable
+private fun DiscoverPane(
+    canFetch: Boolean,
+    route: AppPage.Search? = null,
+    retapTick: FeedRetap = FeedRetap(),
+) {
+    val app = LocalAppWorkspace.current
+    val scope = rememberSourceScope(app)
+    val owner =
+        remember(app, route?.entryId, scope) {
+            if (route == null) {
+                DiscoveryState(app, scope)
+            } else {
+                app.searchPages.getOrPut(route) {
+                    val parent = app.scope.coroutineContext
+                    DiscoveryState(app, CoroutineScope(parent + SupervisorJob(parent[Job])))
+                }
+            }
+        }
+    val initialQuery = route?.topic
+    val prefs by app.model.readerPreferences.collectAsState()
+    val hideBrowse = prefs.hideSearchHotTopics && initialQuery != null
+    val searchHistoryFlow = remember(app) { app.repository.observeSearchHistory() }
+    val history by searchHistoryFlow.collectAsState(initial = emptyList())
+    LaunchedEffect(owner, canFetch, initialQuery) {
+        if (canFetch) owner.ensureLoaded(initialQuery)
+    }
+    var handledRetap by remember(owner) { mutableStateOf(retapTick.sequence) }
+    LaunchedEffect(retapTick.sequence) {
+        if (route == null && retapTick.sequence > handledRetap) {
+            handledRetap = retapTick.sequence
+            owner.onRetap(refresh = retapTick.refresh)
+        }
+    }
+    if (canFetch) {
+        val uiState =
+            owner.state.copy(
+                recentSearches = history.takeIf { prefs.recordSearchHistory }.orEmpty(),
+                hideSearchHotTopics = hideBrowse,
+            )
+        key(app) { DiscoverScreen(uiState, owner::perform, owner.lists) }
+    } else {
+        WeiboEmptyState("登录后可以浏览热搜和搜索微博")
+    }
+}
+
+internal class DiscoveryState(
+    private val app: AppWorkspace,
+    private val scope: CoroutineScope,
+    private val writeFollow: suspend (String, Boolean) -> WeiboWriteResult = app.repository::setFollow,
+) {
+    var state by mutableStateOf(DiscoverUiState())
+        private set
+    private var searchJob: Job? = null
+    private var userSearchJob: Job? = null
+    private var searchRevision = 0L
+    private val pendingFollows = mutableSetOf<String>()
+    private var hotFeedLoaded = false
+    private var initialized = false
+    private val browsePosition = LazyListState()
+    private var postPosition by mutableStateOf(LazyListState())
+    private var userPosition by mutableStateOf(LazyListState())
+    private var searchBatch by mutableStateOf<CardBatch<List<Status>>?>(null)
+    private var hotBatch by mutableStateOf<CardBatch<List<Status>>?>(null)
+
+    val lists: DiscoverLists
+        get() =
+            DiscoverLists(
+                browsePosition,
+                postPosition,
+                userPosition,
+                searchBatch
+                    ?.takeIf { it.data == state.searchResults }
+                    ?.cards
+                    ?.values
+                    ?.toList()
+                    .orEmpty(),
+                hotBatch
+                    ?.takeIf { it.data == state.hotFeed }
+                    ?.cards
+                    ?.values
+                    ?.toList()
+                    .orEmpty(),
+            )
+
+    init {
+        scope.launch { app.observeCards(snapshotFlow { state.searchResults }) { it }.collect { searchBatch = it } }
+        scope.launch { app.observeCards(snapshotFlow { state.hotFeed }) { it }.collect { hotBatch = it } }
+    }
+
+    fun ensureLoaded(initialQuery: String?) {
+        if (initialized) return
+        initialized = true
+        if (initialQuery.isNullOrBlank()) scope.launch { hot() } else search(initialQuery)
+    }
+
+    fun close() = scope.cancel()
+
+    suspend fun onRetap(refresh: Boolean) {
+        val activeList =
+            if (state.query.isBlank()) {
+                browsePosition
+            } else if (state.searchTab == SearchResultTab.Users) {
+                userPosition
+            } else {
+                postPosition
+            }
+        if (activeList.layoutInfo.totalItemsCount > 0) activeList.animateScrollToItem(0)
+        if (refresh && state.query.isBlank()) {
+            if (state.browseTab == DiscoverBrowseTab.HotTopics) hot() else hotFeed()
+        }
+    }
+
+    fun perform(action: DiscoverAction) {
+        when (action) {
+            is DiscoverAction.ChangeQuery -> state = state.copy(query = action.query)
+            is DiscoverAction.SubmitSearch -> search(action.query)
+            DiscoverAction.ClearRecent -> scope.launch { app.repository.clearSearchHistory() }
+            is DiscoverAction.DeleteRecent -> scope.launch { app.repository.deleteSearchHistory(action.query) }
+            DiscoverAction.RefreshHot -> scope.launch { hot() }
+            else -> performTabOrUser(action)
+        }
+    }
+
+    private fun performTabOrUser(action: DiscoverAction) {
+        when (action) {
+            is DiscoverAction.SelectBrowseTab -> {
+                state = state.copy(browseTab = action.tab)
+                if (action.tab == DiscoverBrowseTab.HotFeed && !hotFeedLoaded) scope.launch { hotFeed() }
+            }
+            DiscoverAction.RefreshHotFeed -> scope.launch { hotFeed() }
+            is DiscoverAction.SelectSearchTab -> {
+                state = state.copy(searchTab = action.tab)
+                val activeQuery = state.visibleSearchQuery
+                if (action.tab == SearchResultTab.Users && activeQuery != null && state.userResults.isEmpty()) {
+                    searchUsers(activeQuery)
+                }
+            }
+            is DiscoverAction.OpenUser -> if (action.uid.isNotBlank()) app.navigate(AppPage.Profile(action.uid))
+            is DiscoverAction.ToggleFollowUser -> toggleFollow(action.uid, action.follow)
+            else -> Unit
+        }
+    }
+
+    suspend fun hot() {
+        if (state.hotLoading) return
+        state = state.copy(hotLoading = true, hotError = null)
+        state =
+            when (val result = app.repository.hotSearch()) {
+                is WeiboResult.Success ->
+                    state.copy(
+                        hotTopics =
+                            result.value.map {
+                                HotTopicRow.fromHeat(it.rank, it.word, it.rawNum, it.labelName)
+                            },
+                    )
+                is WeiboResult.Failure -> state.copy(hotError = "暂时无法读取热搜")
+            }.copy(hotLoading = false)
+    }
+
+    suspend fun hotFeed() {
+        if (state.hotFeedLoading) return
+        state = state.copy(hotFeedLoading = true, hotFeedError = null)
+        state =
+            when (val result = app.repository.hotFeed()) {
+                is WeiboResult.Success -> {
+                    hotFeedLoaded = true
+                    state.copy(hotFeed = result.value.visiblePosts)
+                }
+                is WeiboResult.Failure -> state.copy(hotFeedError = "暂时无法读取热门动态")
+            }.copy(hotFeedLoading = false)
+    }
+
+    fun search(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        searchJob?.cancel()
+        userSearchJob?.cancel()
+        searchRevision++
+        postPosition = LazyListState()
+        userPosition = LazyListState()
+        state = state.beginSearch(trimmed)
+        if (app.model.readerPreferences.value.recordSearchHistory) {
+            scope.launch { app.repository.recordSearchHistory(trimmed) }
+        }
+        searchJob =
+            scope.launch {
+                state =
+                    when (val result = app.repository.search(trimmed)) {
+                        is WeiboResult.Success -> state.copy(searchResults = result.value.visiblePosts)
+                        is WeiboResult.Failure -> state.copy(searchError = "搜索失败，请重试")
+                    }.copy(searching = false)
+            }
+        if (state.searchTab == SearchResultTab.Users) searchUsers(trimmed)
+    }
+
+    private fun searchUsers(query: String) {
+        userSearchJob?.cancel()
+        state = state.copy(usersSearching = true, usersError = null)
+        userSearchJob =
+            scope.launch {
+                state =
+                    when (val result = app.repository.searchUsers(query)) {
+                        is WeiboResult.Success -> state.copy(userResults = result.value.users)
+                        is WeiboResult.Failure -> state.copy(usersError = "用户搜索失败，请重试")
+                    }.copy(usersSearching = false)
+            }
+    }
+
+    private fun toggleFollow(
+        uid: String,
+        follow: Boolean,
+    ) {
+        val before = state.visibleUsers.firstOrNull { it.id == uid }?.following ?: return
+        if (before == follow || !pendingFollows.add(uid)) return
+        val revision = searchRevision
+        updateFollowRow(uid, follow)
+        scope.launch {
+            try {
+                if (writeFollow(uid, follow).success) {
+                    app.confirmRelationFollow(uid, follow)
+                } else if (revision == searchRevision) {
+                    updateFollowRow(uid, before)
+                    app.notice("关注状态更新失败，请重试")
+                }
+            } finally {
+                pendingFollows.remove(uid)
+            }
+        }
+    }
+
+    private fun updateFollowRow(
+        uid: String,
+        following: Boolean,
+    ) {
+        val updated = state.userResults.map { if (it.id == uid) it.copy(following = following) else it }
+        state = state.copy(userResults = updated)
+    }
+}
+
+@Composable
+private fun ProfilePane(
+    requestedUid: String?,
+    online: Boolean,
+    canFetch: Boolean,
+    onSettings: () -> Unit,
+) {
+    val app = LocalAppWorkspace.current
+    val scope = rememberSourceScope(app)
+    val owner =
+        remember(app, requestedUid, scope) {
+            ProfileState(app, scope, requestedUid, online, onSettings)
+        }
+    LaunchedEffect(owner, canFetch, app.publishedCount) { if (canFetch) owner.load() }
+    if (canFetch) {
+        val profileId = owner.state.profile?.id
+        val uiState =
+            owner.state.copy(
+                isSpecialFollow = profileId != null && app.specialFollows[profileId] == true,
+                inProfileSearchQuery = owner.search.query,
+                inProfileSearch = owner.search.timeline,
+            )
+        key(app) {
+            ProfileScreen(uiState, owner::perform, app.model.images)
+        }
+    } else {
+        WeiboEmptyState("登录后可以查看个人主页和收藏")
+    }
+}
+
+private class ProfileState(
+    private val app: AppWorkspace,
+    private val scope: CoroutineScope,
+    private val requestedUid: String?,
+    private val online: Boolean,
+    private val onSettings: () -> Unit,
+) {
+    var state by mutableStateOf(ProfileUiState(tab = ProfileTab.Posts))
+        private set
+    private val next = mutableMapOf<ProfileTab, Int>()
+    private var uid: String? = null
+    val search = ProfileSearchPager(scope, app.repository::searchUserStatuses)
+
+    fun perform(action: ProfileAction) {
+        when (action) {
+            ProfileAction.RetryProfile -> scope.launch { load() }
+            ProfileAction.OpenSettings -> onSettings()
+            is ProfileAction.SelectTab -> {
+                state = state.copy(tab = action.tab)
+                if (action.tab !in next) scope.launch { loadPage(action.tab, 1) }
+            }
+            is ProfileAction.LoadMore ->
+                next[action.tab]?.takeIf { it > 0 }?.let { page -> scope.launch { loadPage(action.tab, page) } }
+            is ProfileAction.RetryTimeline -> scope.launch { loadPage(action.tab, next[action.tab] ?: 1) }
+            is ProfileAction.SetFollowing -> scope.launch { follow(action) }
+            else -> performProfileExtras(action)
+        }
+    }
+
+    private fun performProfileExtras(action: ProfileAction) {
+        when (action) {
+            is ProfileAction.OpenFollowing -> app.navigate(AppPage.Relations(action.userId, followers = false))
+            is ProfileAction.OpenFollowers -> app.navigate(AppPage.Relations(action.userId, followers = true))
+            ProfileAction.OpenGroupManager -> app.navigate(AppPage.GroupManager)
+            is ProfileAction.ToggleSpecialFollow -> toggleSpecial(action.userId, action.enabled)
+            is ProfileAction.SearchUserPosts -> {
+                if (state.profile?.id == action.userId) search.submit(action.userId, action.query)
+            }
+            ProfileAction.ClearUserSearch -> search.clear()
+            ProfileAction.LoadMoreSearch -> search.loadMore()
+            is ProfileAction.OpenAlbumPicture -> app.media = MediaPage.Images(action.pictures, action.index)
+            else -> Unit
+        }
+    }
+
+    suspend fun load() {
+        if (state.profileLoading) return
+        state = state.copy(profileLoading = true, profileError = null)
+        val target =
+            requestedUid
+                ?: app.ownUid
+                ?: if (online) (app.source.api.currentUserId() as? WeiboResult.Success)?.value else FIXTURE_PROFILE_UID
+        uid = target
+        val result = target?.let { app.repository.userProfile(it) }
+        state =
+            when (result) {
+                is WeiboResult.Success -> {
+                    val user = result.value
+                    val ownUid =
+                        if (requestedUid == null) {
+                            target
+                        } else {
+                            app.ownUid ?: if (online) {
+                                (app.source.api.currentUserId() as? WeiboResult.Success)?.value
+                            } else {
+                                FIXTURE_PROFILE_UID
+                            }
+                        }
+                    val isSelf = user.id == ownUid
+                    if (isSelf) {
+                        app.model.syncActiveAccountProfile(app.source, user.id, user.name, user.avatar)
+                    }
+                    state.copy(profile = user.toUi(isSelf))
+                }
+                else -> state.copy(profileError = "暂时无法读取个人主页")
+            }.copy(profileLoading = false)
+        if (state.profile != null) loadPage(state.visibleTab, 1)
+    }
+
+    private suspend fun loadPage(
+        tab: ProfileTab,
+        page: Int,
+    ) {
+        val target = uid?.takeIf { tab != ProfileTab.Favorites || state.profile?.isSelf == true } ?: return
+        val previous = timeline(tab)
+        if (previous.loading) return
+        update(tab, previous.copy(loading = true, error = null))
+        val refreshed =
+            when (val result = fetchTabPage(tab, target, page)) {
+                is WeiboResult.Success -> {
+                    val items = result.value.visiblePosts.filter { tab != ProfileTab.Media || it.media.isNotEmpty() }
+                    val more = result.value.nextPage ?: (page + 1).takeIf { result.value.nextCursor != null }
+                    next[tab] = more ?: 0
+                    ProfileTimelineUiState(
+                        items = if (page == 1) items else (previous.items + items).distinctBy { it.id },
+                        hasMore = more != null,
+                    )
+                }
+                is WeiboResult.Failure -> previous.copy(loading = false, error = "暂时无法读取微博")
+            }
+        update(tab, refreshed)
+    }
+
+    private suspend fun fetchTabPage(
+        tab: ProfileTab,
+        target: String,
+        page: Int,
+    ) = when (tab) {
+        ProfileTab.Favorites -> app.repository.favorites(page)
+        ProfileTab.Liked -> app.repository.userLikedStatuses(target, page)
+        ProfileTab.Posts -> app.repository.userTimeline(target, page, feature = UserTimelineFilter.All)
+        ProfileTab.Original -> app.repository.userTimeline(target, page, feature = UserTimelineFilter.Original)
+        ProfileTab.Media -> app.repository.userTimeline(target, page, feature = UserTimelineFilter.Images)
+        ProfileTab.Videos -> app.repository.userTimeline(target, page, feature = UserTimelineFilter.Videos)
+    }
+
+    private fun timeline(tab: ProfileTab): ProfileTimelineUiState =
+        when (tab) {
+            ProfileTab.Posts -> state.posts
+            ProfileTab.Favorites -> state.favorites
+            ProfileTab.Media -> state.media
+            ProfileTab.Original -> state.original
+            ProfileTab.Videos -> state.videos
+            ProfileTab.Liked -> state.liked
+        }
+
+    private fun update(
+        tab: ProfileTab,
+        timeline: ProfileTimelineUiState,
+    ) {
+        state =
+            when (tab) {
+                ProfileTab.Posts -> state.copy(posts = timeline)
+                ProfileTab.Favorites -> state.copy(favorites = timeline)
+                ProfileTab.Media -> state.copy(media = timeline)
+                ProfileTab.Original -> state.copy(original = timeline)
+                ProfileTab.Videos -> state.copy(videos = timeline)
+                ProfileTab.Liked -> state.copy(liked = timeline)
+            }
+    }
+
+    private suspend fun follow(action: ProfileAction.SetFollowing) {
+        val previous = state.profile ?: return
+        if (state.updatingFollow) return
+        state = state.copy(profile = previous.copy(isFollowing = action.following), updatingFollow = true)
+        val result = app.repository.setFollow(action.userId, action.following)
+        if (!result.success) {
+            state = state.copy(profile = previous)
+            app.notice("关注状态更新失败，请重试")
+        } else {
+            app.confirmRelationFollow(action.userId, action.following)
+        }
+        state = state.copy(updatingFollow = false)
+    }
+
+    private fun toggleSpecial(
+        userId: String,
+        enabled: Boolean,
+    ) {
+        scope.launch {
+            val result = app.repository.setSpecialFollow(userId, enabled)
+            if (result.success) {
+                app.specialFollows[userId] = enabled
+                app.notice(if (enabled) "已设为特别关注" else "已取消特别关注")
+            } else {
+                app.notice("特别关注更新失败，请重试")
+            }
+        }
+    }
+}
+
+internal const val FIXTURE_PROFILE_UID = "6005"
+
+internal fun UserProfile.toUi(isSelf: Boolean) =
+    UserProfileUi(
+        id,
+        name,
+        avatar,
+        description,
+        verifiedReason,
+        followersCount,
+        friendsCount.toLong(),
+        statusesCount.toLong(),
+        isSelf,
+        following,
+        followMe,
+        verified,
+        verificationType = verificationType,
+    )

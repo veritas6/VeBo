@@ -1,0 +1,267 @@
+package com.weiboreopen.core
+
+import android.content.Context
+import android.media.MediaCodecList
+import android.os.SystemClock
+import android.view.Surface
+import androidx.annotation.OptIn
+import androidx.compose.runtime.Immutable
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+
+@Immutable
+data class PlaybackEvidence(
+    val clip: Int = -1,
+    val firstFrameMs: Long? = null,
+    val decoder: String? = null,
+    val width: Int = 0,
+    val height: Int = 0,
+    val failed: Boolean = false,
+    val hardwareAccelerated: Boolean? = null,
+    val recovering: Boolean = false,
+    val videoOutputReady: Boolean = false,
+) {
+    val rendered: Boolean get() = firstFrameMs != null && decoder != null && minOf(width, height) > 0
+}
+
+@OptIn(UnstableApi::class)
+class SingleExoPlayerManager(
+    context: Context,
+    loopbackOrigin: String?,
+    userAgent: () -> String,
+) {
+    private val mutableEvidence = MutableStateFlow(PlaybackEvidence())
+    private var startedMs = 0L
+    private var playlist = emptyList<String>()
+    private val codecTypes by lazy {
+        MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.associate { it.name to it.isHardwareAccelerated }
+    }
+    private var generation = 0L
+    private var refreshUrls: (suspend () -> List<String>)? = null
+    private var recovery = VideoUrlRecovery()
+    private var refreshJob: Job? = null
+    private var videoOutput: Surface? = null
+    private val window =
+        androidx.media3.common.Timeline
+            .Window()
+
+    val evidence = mutableEvidence.asStateFlow()
+    var playbackSessionId = 0L
+        private set
+    private val playerInstance =
+        lazy {
+            val http =
+                OkHttpClient
+                    .Builder()
+                    .followRedirects(false)
+                    .followSslRedirects(false)
+                    .addInterceptor(SinaRefererInterceptor(userAgent, loopbackOrigin, followMediaRedirects = true))
+                    .build()
+            val dataSource = OkHttpDataSource.Factory(http).setDefaultRequestProperties(mapOf("Referer" to WEIBO_HOME))
+            val mediaSource = DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(MediaLoadErrorPolicy)
+            ExoPlayer
+                .Builder(context)
+                .setMediaSourceFactory(mediaSource)
+                .build()
+                .apply {
+                    addAnalyticsListener(PlayerEvidenceListener())
+                    addListener(PlaybackFailureListener())
+                }
+        }
+    val player: Player get() = playerInstance.value
+
+    fun attachVideoOutput(surface: Surface) {
+        videoOutput = surface
+        mutableEvidence.value = mutableEvidence.value.copy(videoOutputReady = false)
+        player.setVideoSurface(surface)
+    }
+
+    fun detachVideoOutput(surface: Surface) {
+        if (videoOutput !== surface) return
+        videoOutput = null
+        mutableEvidence.value = mutableEvidence.value.copy(videoOutputReady = false)
+        player.clearVideoSurface(surface)
+    }
+
+    fun play(
+        urls: List<String>,
+        clip: Int = 0,
+    ) = play(urls, clip, null)
+
+    fun play(
+        urls: List<String>,
+        clip: Int,
+        refreshUrls: (suspend () -> List<String>)?,
+    ) {
+        playbackSessionId++
+        playlist = urls.toList()
+        this.refreshUrls = refreshUrls
+        select(clip)
+    }
+
+    fun select(clip: Int) {
+        refreshJob?.cancel()
+        recovery = VideoUrlRecovery()
+        startClip(clip)
+    }
+
+    private fun startClip(
+        clip: Int,
+        position: Long = 0,
+        playWhenReady: Boolean = true,
+    ) {
+        val url = playlist.getOrNull(clip) ?: return
+        generation++
+        startedMs = SystemClock.elapsedRealtime()
+        mutableEvidence.value = PlaybackEvidence(clip = clip)
+        player.stop()
+        player.setMediaItem(
+            MediaItem
+                .Builder()
+                .setUri(url)
+                .setMediaId(generation.toString())
+                .build(),
+            position,
+        )
+        player.prepare()
+        player.playWhenReady = playWhenReady
+    }
+
+    val hasActiveMedia: Boolean get() = playlist.isNotEmpty() || refreshUrls != null
+
+    fun pause() {
+        if (playerInstance.isInitialized()) player.pause()
+    }
+
+    fun stop() {
+        clearSessionBindings()
+        if (playerInstance.isInitialized()) {
+            player.stop()
+            player.clearMediaItems()
+        }
+    }
+
+    fun release() {
+        clearSessionBindings()
+        if (playerInstance.isInitialized()) {
+            videoOutput?.let(::detachVideoOutput)
+            player.stop()
+            player.clearMediaItems()
+            player.release()
+        }
+    }
+
+    private fun clearSessionBindings() {
+        generation++
+        refreshJob?.cancel()
+        refreshJob = null
+        playlist = emptyList()
+        refreshUrls = null
+        recovery = VideoUrlRecovery()
+        mutableEvidence.value = PlaybackEvidence()
+    }
+
+    private fun recoverVideo(error: PlaybackException) {
+        val refresh = refreshUrls
+        if (refresh == null || !recovery.start(error.mediaHttpStatus(), error.isSignedMediaFailure())) {
+            reportFailure()
+            return
+        }
+        val failedGeneration = generation
+        val clip = mutableEvidence.value.clip
+        val expiredUrl = playlist.getOrNull(clip)
+        val position = player.currentPosition
+        mutableEvidence.value = mutableEvidence.value.copy(recovering = true, videoOutputReady = false)
+        refreshJob =
+            CoroutineScope(Dispatchers.Main).launch {
+                val fresh = runCatching { refresh() }.getOrDefault(emptyList())
+                currentCoroutineContext().ensureActive()
+                if (generation != failedGeneration ||
+                    player.currentMediaItem?.mediaId != failedGeneration.toString()
+                ) {
+                    return@launch
+                }
+                if (recovery.replacement(fresh, clip, expiredUrl) == null) {
+                    reportFailure()
+                } else {
+                    playlist = fresh.toList()
+                    startClip(clip, position, player.playWhenReady)
+                }
+            }
+    }
+
+    private fun reportFailure() {
+        mutableEvidence.value = mutableEvidence.value.copy(failed = true, recovering = false, videoOutputReady = false)
+    }
+
+    private inner class PlaybackFailureListener : Player.Listener {
+        override fun onPlayerError(error: PlaybackException) {
+            if (player.currentMediaItem?.mediaId == generation.toString() && player.playerError === error) {
+                recoverVideo(error)
+            }
+        }
+    }
+
+    private fun active(event: AnalyticsListener.EventTime): Boolean =
+        !event.timeline.isEmpty &&
+            event.timeline
+                .getWindow(event.windowIndex, window)
+                .mediaItem.mediaId == generation.toString()
+
+    private inner class PlayerEvidenceListener : AnalyticsListener {
+        override fun onVideoDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long,
+        ) {
+            if (active(eventTime)) {
+                mutableEvidence.value =
+                    mutableEvidence.value.copy(
+                        decoder = decoderName,
+                        hardwareAccelerated = codecTypes[decoderName],
+                    )
+            }
+        }
+
+        override fun onVideoSizeChanged(
+            eventTime: AnalyticsListener.EventTime,
+            videoSize: VideoSize,
+        ) {
+            if (active(eventTime)) {
+                mutableEvidence.value = mutableEvidence.value.copy(width = videoSize.width, height = videoSize.height)
+            }
+        }
+
+        override fun onRenderedFirstFrame(
+            eventTime: AnalyticsListener.EventTime,
+            output: Any,
+            renderTimeMs: Long,
+        ) {
+            val prior = mutableEvidence.value
+            if (!active(eventTime) || renderTimeMs < startedMs) return
+            if (prior.recovering || prior.failed) return
+            mutableEvidence.value =
+                prior.copy(
+                    firstFrameMs = prior.firstFrameMs ?: renderTimeMs - startedMs,
+                    videoOutputReady = prior.videoOutputReady || output === videoOutput,
+                )
+        }
+    }
+}

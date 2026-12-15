@@ -1,0 +1,182 @@
+package com.weiboreopen.core
+
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+internal data class ParsedMedium(
+    val media: PostMedia,
+    val meta: MediaMeta,
+)
+
+private val pictureTypes = setOf("pic", "image", "livephoto", "live_photo", "dynamic", "gif")
+private val livePictureTypes = setOf("livephoto", "live_photo", "dynamic")
+private val imageSizes = listOf("largest", "mw2000", "large", "original", "bmiddle", "thumbnail")
+internal val namedPlaybackHeights =
+    mapOf(
+        "mp4_1080p_mp4" to 1080,
+        "hevc_mp4_1080p" to 1080,
+        "mp4_720p_mp4" to 720,
+        "mp4_hd_url" to 720,
+        "hevc_mp4_hd" to 720,
+        "h265_mp4_hd" to 720,
+        "stream_url_hd" to 720,
+        "mp4_sd_url" to 480,
+        "stream_url" to 480,
+        "hls_url" to null,
+    )
+private val qualityHeight = Regex("[0-9]+(?=p|$)", RegexOption.IGNORE_CASE)
+
+internal class PostMediaPayloads(
+    private val loopbackOrigin: String?,
+) {
+    fun media(fields: Map<String, JsonElement>): List<ParsedMedium> {
+        val mixed = fields["mix_media_info"].fields["items"].rows.mapNotNull(::mixedItem)
+        if (mixed.isNotEmpty()) return mixed
+        val pictures = fields["pic_infos"].fields.values.mapNotNull { picture(it.fields) }
+        return pictures + listOfNotNull(video(fields["page_info"].fields))
+    }
+
+    fun commentImage(fields: Map<String, JsonElement>): String? = commentImages(fields).firstOrNull()
+
+    fun commentImages(fields: Map<String, JsonElement>): List<String> {
+        val pictures = fields["pic_infos"].fields
+        val ordered = fields["pic_ids"].rows.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        val urls = ordered.mapNotNull { commentPicture(pictures[it]) }
+        return urls
+            .ifEmpty { pictures.values.mapNotNull(::commentPicture) }
+            .ifEmpty {
+                listOfNotNull(
+                    mediaUrl(fields.text("pic_url"), loopbackOrigin),
+                    commentPicture(fields["pic"]),
+                    commentPicture(fields["pic_info"]),
+                )
+            }.distinct()
+    }
+
+    private fun commentPicture(value: JsonElement?): String? =
+        (picture(value.fields)?.media as? PostMedia.Picture)?.url
+            ?: mediaUrl((value as? JsonPrimitive)?.contentOrNull, loopbackOrigin)
+
+    private fun mixedItem(item: JsonElement): ParsedMedium? {
+        val fields = item.fields
+        val data = fields["data"].fields.ifEmpty { fields }
+        return if (fields.text("type") in pictureTypes) picture(fields + data) else video(fields + data)
+    }
+
+    private fun picture(fields: Map<String, JsonElement>): ParsedMedium? {
+        val variant =
+            imageSizes.map { fields[it].fields }.firstOrNull {
+                mediaUrl(it.text("url"), loopbackOrigin) !=
+                    null
+            }
+        val image = mediaUrl((variant ?: fields).text("url"), loopbackOrigin) ?: return null
+        val live = fields["livephoto"].fields
+        val sources = listOf(live.text("video_url"), live.text("url"), fields.text("video"), fields.text("livephoto"))
+        val liveSource =
+            sources.firstNotNullOfOrNull(::livePhotoUrl)
+                ?: if (fields.text("type") in livePictureTypes) {
+                    livePhotoUrl(fields.text("video_8k"))
+                } else {
+                    null
+                }
+        val focus = fields["focus_point"].fields
+        val small =
+            listOf("bmiddle", "thumbnail", "large").firstNotNullOfOrNull { key ->
+                mediaUrl(fields[key].fields.text("url"), loopbackOrigin)
+            }
+        return ParsedMedium(
+            PostMedia.Picture(image, liveSource, pictureFocus(focus), small),
+            MediaMeta(
+                cutType = (variant?.text("cut_type") ?: fields.text("cut_type"))?.toIntOrNull(),
+                isLongPic =
+                    fields.flag("is_long_pic") == true ||
+                        fields.flag("isLongPic") == true ||
+                        fields.text("type") == "longpic",
+                isGif =
+                    fields.flag("is_gif") == true ||
+                        fields.text("type") == "gif" ||
+                        image.substringBefore('?').endsWith(".gif", true),
+                width = variant.positiveDimension("width") ?: fields.positiveDimension("width"),
+                height = variant.positiveDimension("height") ?: fields.positiveDimension("height"),
+            ),
+        )
+    }
+
+    private fun livePhotoUrl(raw: String?): String? {
+        val normalized = mediaUrl(raw, loopbackOrigin) ?: return null
+        val wrapper = normalized.toHttpUrlOrNull()
+        return if (wrapper?.host == "video.weibo.com" && wrapper.encodedPath == "/media/play") {
+            mediaUrl(wrapper.queryParameter("livephoto"), loopbackOrigin)
+        } else {
+            normalized
+        }
+    }
+
+    private fun pictureFocus(focus: Map<String, JsonElement>): PictureFocus? =
+        if (focus.isEmpty()) {
+            null
+        } else {
+            PictureFocus(
+                x = (focus.text("x") ?: focus.text("left"))?.toFloatOrNull(),
+                y = (focus.text("y") ?: focus.text("top"))?.toFloatOrNull(),
+                width = focus.text("width")?.toFloatOrNull(),
+                height = focus.text("height")?.toFloatOrNull(),
+            )
+        }
+
+    private fun video(fields: Map<String, JsonElement>): ParsedMedium? {
+        val info = fields["media_info"].fields.ifEmpty { fields }
+        val variants =
+            (info["playback_list"] ?: fields["playback_list"]).rows.flatMap { item ->
+                playback(item.fields["play_info"].fields.ifEmpty { item.fields })
+            } + playback(info)
+        if (variants.isEmpty()) return null
+        val cover =
+            fields.text("page_pic") ?: fields["page_pic"].fields.text("url")
+                ?: info.text("poster") ?: fields.text("url")
+        val sorted = variants.sortedByDescending(::resolution).distinctBy(Playback::url)
+        return ParsedMedium(
+            PostMedia.Video(mediaUrl(cover, loopbackOrigin), sorted, videoObjectId(fields, info)),
+            MediaMeta(
+                isGif = info.text("type") == "gif" || info.flag("is_gif") == true,
+                durationSeconds =
+                    info
+                        .text("duration")
+                        ?.toDoubleOrNull()
+                        ?.takeIf { it.isFinite() && it >= 0 }
+                        ?.toInt(),
+            ),
+        )
+    }
+
+    private fun videoObjectId(
+        fields: Map<String, JsonElement>,
+        info: Map<String, JsonElement>,
+    ): String? =
+        listOf(info.text("object_id"), info.text("fid"), fields.text("page_id"), fields.text("id"))
+            .firstOrNull { !it.isNullOrBlank() }
+            ?.removePrefix("1034:")
+            ?.removePrefix("230444")
+            ?.takeIf(String::isNotBlank)
+
+    private fun playback(fields: Map<String, JsonElement>): List<Playback> {
+        val label = fields.text("quality_label") ?: fields.text("label") ?: fields.text("quality")
+        val inline =
+            mediaUrl(fields.text("url"), loopbackOrigin)?.let {
+                Playback(it, label, fields.text("width")?.toIntOrNull(), fields.text("height")?.toIntOrNull())
+            }
+        val named =
+            namedPlaybackHeights.mapNotNull { (key, height) ->
+                mediaUrl(fields.text(key), loopbackOrigin)?.let { Playback(it, height?.let { "${it}p" }, null, null) }
+            }
+        return listOfNotNull(inline) + named
+    }
+
+    private fun resolution(playback: Playback): Int =
+        playback.quality?.let { qualityHeight.find(it)?.value?.toIntOrNull() } ?: playback.height ?: 0
+}
+
+private fun Map<String, JsonElement>?.positiveDimension(key: String): Int? =
+    this?.text(key)?.toIntOrNull()?.takeIf { it > 0 }

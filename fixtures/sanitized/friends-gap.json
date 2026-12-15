@@ -1,0 +1,40 @@
+{
+  "ok": 1,
+  "data": {
+    "statuses": [
+      {
+        "id": 1010,
+        "mblogid": "1010",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {
+          "id": 6005,
+          "screen_name": "离线影像笔记",
+          "profile_image_url": "/media/avatar.jpg"
+        },
+        "text_raw": "补齐页里的短句。"
+      },
+      {
+        "id": 1006,
+        "mblogid": "1006",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {
+          "id": 6006,
+          "screen_name": "推广样本",
+          "profile_image_url": "/media/avatar.jpg"
+        },
+        "text_raw": "这条广告用于检查过滤结果。",
+        "promotion": {
+          "type": 1
+        },
+        "mblogtype": 2,
+        "ad_state": 1,
+        "title": {
+          "text": "广告"
+        },
+        "is_paid": true,
+        "ad_marked": true
+      }
+    ],
+    "max_id": "1005"
+  }
+}

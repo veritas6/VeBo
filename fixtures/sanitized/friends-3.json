@@ -1,0 +1,60 @@
+{
+  "ok": 1,
+  "data": {
+    "statuses": [
+      {
+        "id": 995,
+        "mblogid": "995",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {
+          "id": 6005,
+          "screen_name": "离线影像笔记",
+          "profile_image_url": "/media/avatar.jpg"
+        },
+        "text_raw": "四图宫格的离线样本。",
+        "pic_infos": {
+          "sample-0": {
+            "largest": {
+              "url": "/media/cover.jpg?photo=0",
+              "cut_type": 1
+            },
+            "type": "longpic"
+          },
+          "sample-1": {
+            "largest": {
+              "url": "/media/cover.jpg?photo=1",
+              "cut_type": 1
+            },
+            "type": "pic"
+          },
+          "sample-2": {
+            "largest": {
+              "url": "/media/cover.jpg?photo=2",
+              "cut_type": 1
+            },
+            "type": "pic"
+          },
+          "sample-3": {
+            "largest": {
+              "url": "/media/cover.jpg?photo=3",
+              "cut_type": 1
+            },
+            "type": "pic"
+          }
+        }
+      },
+      {
+        "id": 994,
+        "mblogid": "994",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {
+          "id": 6005,
+          "screen_name": "离线影像笔记",
+          "profile_image_url": "/media/avatar.jpg"
+        },
+        "text_raw": "离线时间线到这里结束。"
+      }
+    ],
+    "max_id": "0"
+  }
+}

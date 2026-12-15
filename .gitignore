@@ -1,0 +1,40 @@
+# Gradle & Android build artifacts
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+# AndroidX staging copy. The canonical baseline rules are in app/src/main/baseline-prof.txt.
+/app/src/main/generated/baselineProfiles/baseline-prof.txt
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Keystores & secrets (NEVER commit)
+*.jks
+*.keystore
+*.p12
+*.pem
+*secret*
+*cookie*
+*session*.json
+!**/fixtures/sanitized/**
+
+# Local test & capture scratch (raw captures stay ignored; only sanitized fixtures committed)
+captures/raw/
+artifacts/
+!artifacts/refinement/*.md
+scripts/__pycache__/
+.pi/
+lookback.txt
+*.hprof
+*.log

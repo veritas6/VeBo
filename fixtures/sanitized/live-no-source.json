@@ -1,0 +1,20 @@
+{
+  "ok": 1,
+  "data": {
+    "statuses": [
+      {
+        "id": 7901,
+        "mblogid": "7901",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {"id": 6005, "screen_name": "离线影像笔记"},
+        "text_raw": "动态照片无播放源验收",
+        "mix_media_info": {
+          "items": [
+            {"type": "livephoto", "data": {"largest": {"url": "/media/live-cover-1.jpg"}, "livephoto": {}}},
+            {"type": "pic", "data": {"largest": {"url": "/media/live-cover.jpg"}}}
+          ]
+        }
+      }
+    ]
+  }
+}

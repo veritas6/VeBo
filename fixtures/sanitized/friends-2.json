@@ -1,0 +1,122 @@
+{
+  "ok": 1,
+  "data": {
+    "statuses": [
+      {
+        "id": 1000,
+        "mblogid": "1000",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {
+          "id": 6000,
+          "screen_name": "离线测试员",
+          "profile_image_url": "/media/avatar.jpg"
+        },
+        "text_raw": "这是翻页后的第一条微博。[期待]",
+        "retweeted_status": {
+          "id": 999,
+          "mblogid": "999",
+          "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+          "user": {
+            "id": 5999,
+            "screen_name": "离线图像笔记",
+            "profile_image_url": "/media/avatar.jpg"
+          },
+          "text_raw": "转发样本的原文。"
+        }
+      },
+      {
+        "id": 998,
+        "mblogid": "998",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {
+          "id": 6005,
+          "screen_name": "离线影像笔记",
+          "profile_image_url": "/media/avatar.jpg"
+        },
+        "text_raw": "九宫格的离线样本。",
+        "pic_infos": {
+          "sample-0": {
+            "largest": {
+              "url": "/media/cover.jpg?photo=0",
+              "cut_type": 1
+            },
+            "type": "longpic"
+          },
+          "sample-1": {
+            "largest": {
+              "url": "/media/cover.jpg?photo=1",
+              "cut_type": 1
+            },
+            "type": "pic"
+          },
+          "sample-2": {
+            "largest": {
+              "url": "/media/cover.jpg?photo=2",
+              "cut_type": 1
+            },
+            "type": "pic"
+          },
+          "sample-3": {
+            "largest": {
+              "url": "/media/cover.jpg?photo=3",
+              "cut_type": 1
+            },
+            "type": "pic"
+          },
+          "sample-4": {
+            "largest": {
+              "url": "/media/cover.jpg?photo=4",
+              "cut_type": 1
+            },
+            "type": "pic"
+          },
+          "sample-5": {
+            "largest": {
+              "url": "/media/cover.jpg?photo=5",
+              "cut_type": 1
+            },
+            "type": "pic"
+          },
+          "sample-6": {
+            "largest": {
+              "url": "/media/cover.jpg?photo=6",
+              "cut_type": 1
+            },
+            "type": "pic"
+          },
+          "sample-7": {
+            "largest": {
+              "url": "/media/cover.jpg?photo=7",
+              "cut_type": 1
+            },
+            "type": "pic"
+          },
+          "sample-8": {
+            "largest": {
+              "url": "/media/cover.jpg?photo=8",
+              "cut_type": 1
+            },
+            "type": "pic"
+          }
+        }
+      },
+      {
+        "id": 997,
+        "mblogid": "997",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {
+          "id": 6005,
+          "screen_name": "离线影像笔记",
+          "profile_image_url": "/media/avatar.jpg"
+        },
+        "text_raw": "这条转发引用了已删除的微博。",
+        "retweeted_status": {
+          "id": 996,
+          "deleted": 1,
+          "text_raw": "原微博已删除"
+        }
+      }
+    ],
+    "max_id": "997"
+  }
+}

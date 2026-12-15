@@ -1,0 +1,84 @@
+{
+  "ok": 1,
+  "data": {
+    "id": 1005,
+    "mblogid": "1005",
+    "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+    "user": {
+      "id": 6005,
+      "screen_name": "离线影像笔记",
+      "profile_image_url": "/media/avatar.jpg"
+    },
+    "text_raw": "两段 AVC 测试画面。第一段是动态彩色图样，第二段是静态彩条。[开拍] #视频样本#",
+    "mix_media_info": {
+      "items": [
+        {
+          "type": "video",
+          "data": {
+            "page_pic": "/media/cover.jpg",
+            "media_info": {
+              "playback_list": [
+                {
+                  "play_info": {
+                    "url": "/media/a.mp4",
+                    "width": 480,
+                    "height": 270,
+                    "quality_label": "清晰"
+                  }
+                }
+              ],
+              "duration": "6"
+            }
+          }
+        },
+        {
+          "type": "pic",
+          "data": {
+            "largest": {
+              "url": "/media/cover.jpg"
+            },
+            "focus_point": {
+              "x": 0.55,
+              "y": 0.4
+            }
+          }
+        },
+        {
+          "type": "video",
+          "data": {
+            "page_pic": "/media/cover.jpg",
+            "media_info": {
+              "playback_list": [
+                {
+                  "play_info": {
+                    "url": "/media/b.mp4",
+                    "width": 640,
+                    "height": 360,
+                    "quality_label": "清晰"
+                  }
+                }
+              ],
+              "duration": "6"
+            }
+          }
+        }
+      ]
+    },
+    "favorited": false,
+    "liked": false,
+    "comments_count": 5,
+    "reposts_count": 3,
+    "attitudes_count": 12,
+    "region_name": "发布于 测试地区",
+    "source": "<a>离线样本</a>",
+    "edit_count": 1,
+    "url_struct": [
+      {
+        "short_url": "https://t.cn/fixture",
+        "url_title": "视频样本",
+        "url_type_pic": "/media/cover.jpg",
+        "url_type": "39"
+      }
+    ]
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "ok": 1,
+  "data": {
+    "realtime": [
+      {
+        "rank": 1,
+        "word": "城市散步路线",
+        "raw_hot": 1200,
+        "label_name": "沸"
+      },
+      {
+        "rank": 2,
+        "word": "周末影像记录",
+        "raw_hot": 1130,
+        "label_name": "热"
+      },
+      {
+        "rank": 3,
+        "word": "春季阅读计划",
+        "raw_hot": 1060,
+        "label_name": "新"
+      },
+      {
+        "rank": 4,
+        "word": "博物馆新展",
+        "raw_hot": 990
+      },
+      {
+        "rank": 5,
+        "word": "合成推广词",
+        "raw_hot": 920,
+        "is_ad": 1,
+        "label_name": "广告"
+      },
+      {
+        "rank": 6,
+        "word": "咖啡馆手记",
+        "raw_hot": 850
+      },
+      {
+        "rank": 7,
+        "word": "独立游戏试玩",
+        "raw_hot": 780
+      },
+      {
+        "rank": 8,
+        "word": "古典乐唱片",
+        "raw_hot": 710
+      },
+      {
+        "rank": 9,
+        "word": "夜间拍摄技巧",
+        "raw_hot": 640
+      },
+      {
+        "rank": 10,
+        "word": "修复老照片",
+        "raw_hot": 570
+      },
+      {
+        "rank": 11,
+        "word": "种植香草",
+        "raw_hot": 500
+      },
+      {
+        "rank": 12,
+        "word": "城市骑行",
+        "raw_hot": 430
+      }
+    ]
+  }
+}

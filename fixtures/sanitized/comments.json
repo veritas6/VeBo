@@ -1,0 +1,34 @@
+{
+  "ok": 1,
+  "data": [
+    {
+      "id": 301,
+      "text_raw": "第二段是彩条，分辨率和第一段不同。",
+      "user": {
+        "id": 6005,
+        "screen_name": "离线影像笔记",
+        "profile_image_url": "/media/avatar.jpg"
+      },
+      "comments": [
+        {
+          "id": 401,
+          "text_raw": "已复核。[开拍]",
+          "user": {
+            "id": 6004,
+            "screen_name": "离线编辑部",
+            "profile_image_url": "/media/avatar.jpg"
+          }
+        }
+      ],
+      "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+      "like_counts": 3,
+      "liked": 1,
+      "floor_number": 1,
+      "region_name": "发布于 测试地区",
+      "pic_url": "/media/cover.jpg",
+      "total_number": 1,
+      "isLikedByMblogAuthor": true
+    }
+  ],
+  "max_id": "301"
+}

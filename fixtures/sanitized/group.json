@@ -1,0 +1,99 @@
+{
+  "ok": 1,
+  "data": {
+    "statuses": [
+      {
+        "id": 1005,
+        "mblogid": "1005",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {
+          "id": 6005,
+          "screen_name": "离线影像笔记",
+          "profile_image_url": "/media/avatar.jpg"
+        },
+        "text_raw": "两段 AVC 测试画面。第一段是动态彩色图样，第二段是静态彩条。[开拍] #视频样本#",
+        "mix_media_info": {
+          "items": [
+            {
+              "type": "video",
+              "data": {
+                "page_pic": "/media/cover.jpg",
+                "media_info": {
+                  "playback_list": [
+                    {
+                      "play_info": {
+                        "url": "/media/a.mp4",
+                        "width": 480,
+                        "height": 270,
+                        "quality_label": "清晰"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "type": "pic",
+              "data": {
+                "largest": {
+                  "url": "/media/cover.jpg"
+                },
+                "focus_point": {
+                  "x": 0.55,
+                  "y": 0.4
+                }
+              }
+            },
+            {
+              "type": "video",
+              "data": {
+                "page_pic": "/media/cover.jpg",
+                "media_info": {
+                  "playback_list": [
+                    {
+                      "play_info": {
+                        "url": "/media/b.mp4",
+                        "width": 640,
+                        "height": 360,
+                        "quality_label": "清晰"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "favorited": false,
+        "liked": false,
+        "comments_count": 2
+      },
+      {
+        "id": 1003,
+        "mblogid": "1003",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {
+          "id": 6003,
+          "screen_name": "离线图像笔记",
+          "profile_image_url": "/media/avatar.jpg"
+        },
+        "text_raw": "静态封面和动态片段使用同一个焦点。",
+        "pic_infos": {
+          "sample-pic": {
+            "largest": {
+              "url": "/media/cover.jpg"
+            },
+            "focus_point": {
+              "x": 0.55,
+              "y": 0.4
+            },
+            "livephoto": {
+              "video_url": "/media/a.mp4"
+            }
+          }
+        }
+      }
+    ],
+    "max_id": "0"
+  }
+}

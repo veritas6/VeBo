@@ -1,0 +1,15 @@
+{
+  "ok": 1,
+  "data": [
+    {
+      "id": 301,
+      "user": {"id": 6005, "screen_name": "父评论"},
+      "text_raw": "A<br>B &amp; C",
+      "text": "不得替换原文",
+      "comments": [
+        {"id": 401, "user": {"id": 6004, "screen_name": "子回复"}, "text": "A<br>B &amp; C"}
+      ],
+      "total_number": 1
+    }
+  ]
+}

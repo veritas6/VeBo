@@ -1,0 +1,20 @@
+{
+  "ok": 1,
+  "data": {
+    "user": {
+      "id": 6005,
+      "screen_name": "离线影像笔记",
+      "profile_image_url": "/media/avatar.jpg",
+      "cover_image": "/media/cover.jpg",
+      "description": "合成用户，用于离线验收。",
+      "verified_reason": "离线影像账号",
+      "verified": true,
+      "followers_count": 162,
+      "friends_count": 34,
+      "statuses_count": 28,
+      "following": false,
+      "follow_me": true,
+      "location": "测试地区"
+    }
+  }
+}

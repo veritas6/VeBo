@@ -1,0 +1,294 @@
+package com.weiboreopen.app.media
+
+import android.content.pm.PackageManager
+import android.os.Looper
+import android.view.SurfaceView
+import android.view.TextureView
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.weiboreopen.core.Playback
+import com.weiboreopen.core.PostMedia
+import com.weiboreopen.core.SingleExoPlayerManager
+import com.weiboreopen.core.WeiboAjaxClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.util.concurrent.atomic.AtomicInteger
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class PipVideoSurfaceTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun enteringAndExpandingPipKeepTheSameAttachedVideoOutputAndMedia() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val origin = server.url("/").toString().trimEnd('/')
+            val manager = SingleExoPlayerManager(RuntimeEnvironment.getApplication(), origin) { "test" }
+            val videos = listOf(PostMedia.Video(null, listOf(Playback("$origin/media/a.mp4", "720p", 1280, 720))))
+            val inPip = mutableStateOf(false)
+            lateinit var root: View
+            try {
+                compose.setContent {
+                    val view = LocalView.current
+                    SideEffect { root = view.rootView }
+                    MaterialTheme {
+                        MultiVideoPlayerOverlay(
+                            videos,
+                            0,
+                            manager,
+                            VideoPlayerActions({}, {}, {}, { null }),
+                            defaultFullscreen = false,
+                            inPictureInPictureMode = inPip.value,
+                        )
+                    }
+                }
+                lateinit var output: View
+                var playbackId = 0L
+                compose.runOnIdle {
+                    output = root.videoOutputs().single()
+                    assertTrue(output is TextureView)
+                    playbackId = manager.playbackSessionId
+                    inPip.value = true
+                }
+                compose.runOnIdle {
+                    assertSame(output, root.videoOutputs().single())
+                    assertEquals(playbackId, manager.playbackSessionId)
+                    inPip.value = false
+                }
+                compose.runOnIdle {
+                    assertSame(output, root.videoOutputs().single())
+                    assertEquals(playbackId, manager.playbackSessionId)
+                }
+            } finally {
+                compose.runOnIdle { manager.release() }
+            }
+        }
+    }
+
+    @Test
+    fun qualityMenuAnnouncesTheCurrentOptionAfterSwitching() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val origin = server.url("/").toString().trimEnd('/')
+            val manager = SingleExoPlayerManager(RuntimeEnvironment.getApplication(), origin) { "test" }
+            val variants =
+                listOf(
+                    Playback("$origin/media/360.mp4", "360p", 640, 360),
+                    Playback("$origin/media/270.mp4", "270p", 480, 270),
+                )
+            try {
+                compose.setContent {
+                    MaterialTheme {
+                        MultiVideoPlayerOverlay(
+                            listOf(PostMedia.Video(null, variants)),
+                            0,
+                            manager,
+                            VideoPlayerActions({}, {}, {}, { null }),
+                            defaultFullscreen = false,
+                        )
+                    }
+                }
+                compose.onNodeWithText("360P").performClick()
+                qualityOption("360P").assertIsSelected()
+                qualityOption("270P").assertIsNotSelected().performClick()
+                compose.onNodeWithText("270P").performClick()
+                qualityOption("270P").assertIsSelected()
+                qualityOption("360P").assertIsNotSelected()
+            } finally {
+                compose.runOnIdle { manager.release() }
+            }
+        }
+    }
+
+    private fun qualityOption(label: String) = compose.onNode(hasText(label) and hasAnyAncestor(isPopup()))
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun narrowVideoTransportKeepsPlayNearLeadingEdgeAndAllTargetsVisible() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE, true)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val origin = server.url("/").toString().trimEnd('/')
+            val manager = SingleExoPlayerManager(app, origin) { "test" }
+            val videos = listOf(PostMedia.Video(null, listOf(Playback("$origin/media/a.mp4", "720p", 1280, 720))))
+            try {
+                compose.setContent {
+                    MaterialTheme {
+                        MultiVideoPlayerOverlay(
+                            videos,
+                            0,
+                            manager,
+                            VideoPlayerActions({}, {}, {}, { null }),
+                            defaultFullscreen = false,
+                            onRequestPip = { true },
+                        )
+                    }
+                }
+                val transport = compose.onNodeWithTag("videoTransport")
+                val pill = transport.getBoundsInRoot()
+                val play = compose.onNode(hasContentDescription("播放") or hasContentDescription("暂停"))
+                val speed = compose.onNodeWithText("1.0×")
+                val quality = compose.onNodeWithText("720P")
+                val fullscreen = compose.onNodeWithContentDescription("切换全屏")
+                val controls = listOf(play, speed, quality, fullscreen)
+                controls.forEach { control ->
+                    val bounds = control.assertIsDisplayed().getBoundsInRoot()
+                    assertTrue(bounds.right - bounds.left >= 48.dp)
+                    assertTrue(bounds.bottom - bounds.top >= 48.dp)
+                    assertTrue(bounds.left >= pill.left && bounds.right <= pill.right)
+                }
+                assertTrue(play.getBoundsInRoot().right <= speed.getBoundsInRoot().left)
+                assertTrue(speed.getBoundsInRoot().right <= quality.getBoundsInRoot().left)
+                assertTrue(quality.getBoundsInRoot().right <= fullscreen.getBoundsInRoot().left)
+                compose.onNodeWithContentDescription("更多视频选项").assertIsDisplayed().performClick()
+                compose.onNodeWithText("静音").assertIsDisplayed()
+                compose.onNodeWithText("画中画").assertIsDisplayed()
+                compose.onNodeWithText("保存视频").assertIsDisplayed()
+                compose.onNodeWithText("投屏播放").assertIsDisplayed()
+            } finally {
+                compose.runOnIdle { manager.release() }
+            }
+        }
+    }
+
+    @Test
+    fun forbiddenManagedVideoDoesNotRefreshOrReloadWhenSelectingTheClipAgain() = verifyDeniedVideo(403)
+
+    @Test
+    fun requestTooLongManagedVideoDoesNotRefreshOrReloadWhenSelectingTheClipAgain() = verifyDeniedVideo(414)
+
+    private fun verifyDeniedVideo(status: Int) {
+        MockWebServer().use { server ->
+            val requests = AtomicInteger()
+            val detailRequests = AtomicInteger()
+            server.dispatcher = deniedClipDispatcher(requests, detailRequests, status)
+            server.start()
+            val origin = "http://127.0.0.1:${server.port}"
+            val api = WeiboAjaxClient(origin, allowLoopback = true)
+            val urls = listOf("$origin/media/denied.mp4", "$origin/media/other.mp4")
+            val videos = urls.map { PostMedia.Video(null, listOf(Playback(it, "720p", 1280, 720))) }
+            val manager = SingleExoPlayerManager(RuntimeEnvironment.getApplication(), origin) { "test" }
+            val refreshes = AtomicInteger()
+            val loginRequests = AtomicInteger()
+            val actions =
+                VideoPlayerActions(
+                    {},
+                    {},
+                    {},
+                    {
+                        api.show("985")
+                        null
+                    },
+                    onPlayClip = { index, _ ->
+                        manager.play(urls, index) {
+                            refreshes.incrementAndGet()
+                            api.show("985")
+                            emptyList()
+                        }
+                    },
+                    onOfficialLogin = { loginRequests.incrementAndGet() },
+                )
+            val message = "微博拒绝播放此视频，可返回或选择其他视频"
+            try {
+                compose.setContent {
+                    MaterialTheme { MultiVideoPlayerOverlay(videos, 0, manager, actions, defaultFullscreen = false) }
+                }
+                awaitVideoDenial(message)
+                assertEquals(1, requests.get())
+                assertEquals(0, refreshes.get())
+                assertEquals(0, detailRequests.get())
+                compose.onNodeWithText(message).assertIsDisplayed()
+                compose.onNodeWithText("刷新并重试").assertDoesNotExist()
+                compose.onNodeWithText("视频 2").performClick()
+                compose.waitUntil(5_000) { server.requestCount > requests.get() }
+                compose.onNodeWithText("视频 1").performClick()
+                compose.onNodeWithText(message).assertIsDisplayed()
+                compose.runOnIdle { assertEquals(false, manager.hasActiveMedia) }
+                assertEquals(1, requests.get())
+                assertEquals(0, refreshes.get())
+                assertEquals(0, loginRequests.get())
+                compose.onNodeWithText("前往官方登录").performClick()
+                assertEquals(1, loginRequests.get())
+                assertEquals(1, requests.get())
+                assertEquals(0, detailRequests.get())
+            } finally {
+                compose.runOnIdle { manager.release() }
+            }
+        }
+    }
+
+    private fun awaitVideoDenial(message: String) {
+        compose.waitUntil(20_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText("刷新并重试").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun deniedClipDispatcher(
+        requests: AtomicInteger,
+        detailRequests: AtomicInteger,
+        status: Int,
+    ): Dispatcher =
+        object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                when (request.path) {
+                    "/media/denied.mp4" -> {
+                        requests.incrementAndGet()
+                        MockResponse().setResponseCode(status)
+                    }
+
+                    "/ajax/statuses/show?id=985" -> {
+                        detailRequests.incrementAndGet()
+                        MockResponse().setBody("{}")
+                    }
+
+                    else -> MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+                }
+        }
+
+    private fun View.videoOutputs(): List<View> =
+        when (this) {
+            is SurfaceView, is TextureView -> listOf(this)
+            is ViewGroup -> (0 until childCount).flatMap { getChildAt(it).videoOutputs() }
+            else -> emptyList()
+        }
+}

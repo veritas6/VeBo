@@ -1,0 +1,22 @@
+{
+  "ok": 1,
+  "data": {
+    "statuses": [
+      {"id": 8110, "mblogid": "8110", "created_at": "Mon Nov 23 09:20:00 +0800 2026", "user": {"id": 6100, "screen_name": "离线阅读样本"}, "text_raw": "读序控制卡十：短正文。"},
+      {"id": 8109, "mblogid": "8109", "created_at": "Mon Nov 23 09:20:00 +0800 2026", "user": {"id": 6100, "screen_name": "离线阅读样本"}, "text_raw": "读序控制卡九：横图中等高度。", "pic_infos": {"p1": {"largest": {"url": "/media/cover.jpg?reading=8109"}}}},
+      {"id": 8108, "mblogid": "8108", "created_at": "Mon Nov 23 09:20:00 +0800 2026", "user": {"id": 6100, "screen_name": "离线阅读样本"}, "text_raw": "读序锚点乙。\n非均高阅读验收的完整卡片。", "pic_infos": {"p1": {"largest": {"url": "/media/cover.jpg?reading=8108"}}}},
+      {"id": 8107, "mblogid": "8107", "created_at": "Mon Nov 23 09:20:00 +0800 2026", "user": {"id": 6100, "screen_name": "离线阅读样本"}, "text_raw": "读序控制卡七：短正文。"},
+      {"id": 8106, "mblogid": "8106", "created_at": "Mon Nov 23 09:20:00 +0800 2026", "user": {"id": 6100, "screen_name": "离线阅读样本"}, "text_raw": "读序控制卡六：实际竖图。", "pic_infos": {"p1": {"largest": {"url": "/media/portrait.jpg?reading=8106"}}}},
+      {"id": 8105, "mblogid": "8105", "created_at": "Mon Nov 23 09:20:00 +0800 2026", "user": {"id": 6100, "screen_name": "离线阅读样本"}, "text_raw": "读序控制卡五：独立的短正文。"},
+      {"id": 8104, "mblogid": "8104", "created_at": "Mon Nov 23 09:20:00 +0800 2026", "user": {"id": 6100, "screen_name": "离线阅读样本"}, "text_raw": "读序锚点丙。\n非均高阅读验收的底部裁切卡。\n正文完整可读而媒体延伸到视口之外。\n每张图片都有独立的合成标识。\n切换方向不能丢失当前文字位置。\n观察稳定布局与实际消费距离。", "pic_infos": {
+        "p1": {"largest": {"url": "/media/cover.jpg?reading=8104-1"}}, "p2": {"largest": {"url": "/media/portrait.jpg?reading=8104-2"}}, "p3": {"largest": {"url": "/media/avatar.jpg?reading=8104-3"}},
+        "p4": {"largest": {"url": "/media/portrait.jpg?reading=8104-4"}}, "p5": {"largest": {"url": "/media/cover.jpg?reading=8104-5"}}, "p6": {"largest": {"url": "/media/avatar.jpg?reading=8104-6"}},
+        "p7": {"largest": {"url": "/media/avatar.jpg?reading=8104-7"}}, "p8": {"largest": {"url": "/media/portrait.jpg?reading=8104-8"}}, "p9": {"largest": {"url": "/media/cover.jpg?reading=8104-9"}}
+      }},
+      {"id": 8103, "mblogid": "8103", "created_at": "Mon Nov 23 09:20:00 +0800 2026", "user": {"id": 6100, "screen_name": "离线阅读样本"}, "text_raw": "读序控制卡三：实际横图。", "pic_infos": {"p1": {"largest": {"url": "/media/cover.jpg?reading=8103"}}}},
+      {"id": 8102, "mblogid": "8102", "created_at": "Mon Nov 23 09:20:00 +0800 2026", "user": {"id": 6100, "screen_name": "离线阅读样本"}, "text_raw": "读序控制卡二：短正文。"},
+      {"id": 8101, "mblogid": "8101", "created_at": "Mon Nov 23 09:20:00 +0800 2026", "user": {"id": 6100, "screen_name": "离线阅读样本"}, "text_raw": "读序控制卡一：实际竖图。", "pic_infos": {"p1": {"largest": {"url": "/media/portrait.jpg?reading=8101"}}}},
+      {"id": 8100, "mblogid": "8100", "created_at": "Mon Nov 23 09:20:00 +0800 2026", "user": {"id": 6100, "screen_name": "离线阅读样本"}, "text_raw": "读序控制卡零：短正文。"}
+    ]
+  }
+}

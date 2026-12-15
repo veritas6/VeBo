@@ -1,0 +1,228 @@
+package com.weiboreopen.core
+
+import com.weiboreopen.core.engine.DlnaCastEngine
+import com.weiboreopen.core.engine.FeedReadAnchor
+import com.weiboreopen.core.engine.FeedSortOrder
+import com.weiboreopen.core.engine.TimelineEntry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.net.HttpURLConnection.HTTP_FORBIDDEN
+import java.net.HttpURLConnection.HTTP_GONE
+import java.net.HttpURLConnection.HTTP_REQ_TOO_LONG
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+class WeiboRepositoryTest {
+    @Test
+    fun `reopen reads cache and preserves inverse anchor while filling a gap`() =
+        runBlocking {
+            openFixtures().use { server ->
+                val cache = MemoryTimelineCache()
+                val repo = timeline(server.origin, cache)
+                val feed = "friends"
+                assertTrue(repo.refresh(feed) is WeiboResult.Success)
+                assertTrue(repo.loadMore(feed) is WeiboResult.Success)
+                assertTrue(repo.loadMore(feed) is WeiboResult.Success)
+                repo.setFeedPreferences(feed, FeedPreferences(FeedSortOrder.OldestFirst))
+                repo.saveReadAnchor(FeedReadAnchor(feed, "1005", 19, 123))
+                val reopened = timeline(server.origin, cache)
+                val cached = reopened.observeFeed(feed).first()
+                assertEquals("994", cached.postIds().first())
+                assertEquals(1, cached.adBlockedCount)
+                assertEquals("1005", cached.postIds()[requireNotNull(cached.anchorIndex)])
+                assertEquals(19, cached.anchor?.anchorOffsetPx)
+                reopened.refresh(feed)
+                val gap =
+                    reopened
+                        .observeFeed(feed)
+                        .first()
+                        .entries
+                        .filterIsInstance<TimelineEntry.Gap>()
+                        .single()
+                        .gap
+                assertEquals("1014", gap.nextCursor)
+                reopened.fillGap(feed, gap.gapId)
+                val filled = reopened.observeFeed(feed).first()
+                assertTrue(filled.entries.none { it is TimelineEntry.Gap })
+                assertTrue("1010" in filled.postIds())
+                assertNull(filled.nextCursor)
+            }
+        }
+
+    @Test
+    fun `failed like exposes the pending value and rolls it back`() =
+        runBlocking {
+            MockWebServer().use { server ->
+                val finishWrite = CountDownLatch(1)
+                server.dispatcher =
+                    object : Dispatcher() {
+                        override fun dispatch(request: RecordedRequest): MockResponse {
+                            check(finishWrite.await(3, TimeUnit.SECONDS))
+                            return MockResponse().setBody("""{"ok":0,"msg":"操作失败"}""")
+                        }
+                    }
+                val payloads = WeiboPayloads()
+                val api = WeiboAjaxClient(server.localOrigin, allowLoopback = true)
+                val interactions =
+                    PostInteractions(api, payloads) { _, _, _ -> error("failed write must not be stored") }
+                val body = WeiboJson.parseToJsonElement("""{"id":12,"liked":false,"attitudes_count":4}""")
+                val post = requireNotNull(payloads.status(body))
+                val pending = async { interactions.set(post, WriteAction.Like, true) }
+                val optimistic = withTimeout(3_000) { interactions.optimistic.first { it.isNotEmpty() } }.applyTo(post)
+                assertEquals(true, optimistic.details.liked)
+                assertEquals(5, optimistic.attitudesCount)
+                finishWrite.countDown()
+                assertFalse(pending.await().success)
+                assertEquals(post, interactions.optimistic.value.applyTo(post))
+            }
+        }
+
+    @Test
+    fun `refresh initializes pagination for records migrated without a cursor`() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.enqueue(MockResponse().setBody("""{"data":{"statuses":[{"id":10}],"max_id":"token"}}"""))
+                val cache = MemoryTimelineCache()
+                val old = StatusEntity("10", "旧缓存", null).toStatus()
+                cache.update("friends") { it.copy(timeline = it.timeline.copy(posts = listOf(old))) }
+                val repo = timeline(server.localOrigin, cache)
+                repo.refresh("friends")
+                assertEquals("token", repo.observeFeed("friends").first().nextCursor)
+            }
+        }
+
+    @Test
+    fun `denied media responses stop recovery and a gone response refreshes once`() =
+        runBlocking {
+            MockWebServer().use { server ->
+                val payload = """{"ok":1,"data":{"id":12,"page_info":{"media_info":{"mp4_hd_url":"/media/b.mp4"}}}}"""
+                server.enqueue(MockResponse().setBody(payload))
+                val api = WeiboAjaxClient(server.localOrigin, allowLoopback = true)
+                val media = MediaRepository(api, WeiboPayloads(server.localOrigin), null, DlnaCastEngine())
+                val recovery = VideoUrlRecovery()
+                assertFalse(recovery.start(HTTP_FORBIDDEN))
+                assertFalse(recovery.start(HTTP_REQ_TOO_LONG))
+                assertEquals(0, server.requestCount)
+                assertTrue(recovery.start(HTTP_GONE))
+                val result = media.refreshVideoUrls("12") as WeiboResult.Success
+                assertEquals("/ajax/statuses/show?id=12", server.takeRequest().path)
+                assertEquals("${server.localOrigin}/media/b.mp4", recovery.replacement(result.value, 0, "expired"))
+                assertFalse(recovery.start(HTTP_GONE))
+                assertEquals(1, server.requestCount)
+            }
+        }
+
+    @Test
+    fun refreshLivePhotoMatchesTheCoverAfterPicturesReorder() =
+        runBlocking {
+            MockWebServer().use { server ->
+                val origin = server.localOrigin
+                val api = WeiboAjaxClient(origin, allowLoopback = true)
+                val media = MediaRepository(api, WeiboPayloads(origin), null, DlnaCastEngine())
+                val picture = PostMedia.Picture("$origin/a.jpg?original", "$origin/expired.mp4?Expires=1", null)
+                val payload =
+                    """
+                    {"ok":1,"data":{"id":12,"pic_infos":{
+                      "b":{"url":"/b.jpg","video":"/other.mp4"},
+                      "a":{"url":"/a.jpg?new","video":"/fresh.mp4?Expires=2"}
+                    }}}
+                    """.trimIndent()
+                server.enqueue(MockResponse().setBody(payload))
+
+                val result = media.refreshLivePhotoUrl("12", picture) as WeiboResult.Success
+
+                assertEquals("$origin/fresh.mp4?Expires=2", result.value)
+                assertEquals("/ajax/statuses/show?id=12", server.takeRequest().path)
+                assertEquals(1, server.requestCount)
+            }
+        }
+
+    @Test
+    fun `blocked caller dispatcher does not deadlock concurrent refresh mutex release`() {
+        MockWebServer().use { server ->
+            val firstStarted = CountDownLatch(1)
+            val releaseFirst = CountDownLatch(1)
+            val count = AtomicInteger(0)
+            server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        if (count.incrementAndGet() == 1) {
+                            firstStarted.countDown()
+                            check(releaseFirst.await(3, TimeUnit.SECONDS))
+                        }
+                        return MockResponse().setResponseCode(503)
+                    }
+                }
+            val repo = timeline(server.localOrigin, MemoryTimelineCache())
+            val executor = Executors.newSingleThreadExecutor()
+            val singleThread = executor.asCoroutineDispatcher()
+            try {
+                val first = CoroutineScope(singleThread).launch { repo.refresh("friends") }
+                assertTrue(firstStarted.await(3, TimeUnit.SECONDS))
+                val second =
+                    executor.submit<WeiboResult<FeedPage>> {
+                        runBlocking { withTimeout(3_000) { repo.refresh("friends") } }
+                    }
+                releaseFirst.countDown()
+                assertTrue(second.get(5, TimeUnit.SECONDS) is WeiboResult.Failure)
+                runBlocking { withTimeout(3_000) { first.join() } }
+            } finally {
+                singleThread.close()
+                executor.shutdownNow()
+            }
+        }
+    }
+
+    private fun timeline(
+        origin: String,
+        cache: TimelineCache,
+    ): TimelineRepository {
+        val api = WeiboAjaxClient(origin, allowLoopback = true)
+        val payloads = WeiboPayloads(origin)
+        val interactions = PostInteractions(api, payloads) { _, _, _ -> }
+        return TimelineRepository(api, payloads, cache, MutableStateFlow(emptyList()), interactions)
+    }
+
+    private fun RepositoryFeed.postIds(): List<String> =
+        entries.filterIsInstance<TimelineEntry.Post>().map { it.status.id }
+}
+
+internal fun openFixtures(): LoopbackFixtureServer {
+    val root = File("../fixtures/sanitized")
+    return LoopbackFixtureServer { path -> root.resolve(path).readBytes() }
+}
+
+internal val MockWebServer.localOrigin: String get() = "http://127.0.0.1:$port"
+
+private class MemoryTimelineCache : TimelineCache {
+    private val snapshots = MutableStateFlow(emptyMap<String, FeedSnapshot>())
+
+    override fun observe(feedKey: String) = snapshots.map { it[feedKey] ?: FeedSnapshot() }
+
+    override suspend fun read(feedKey: String): FeedSnapshot = snapshots.value[feedKey] ?: FeedSnapshot()
+
+    override suspend fun update(
+        feedKey: String,
+        transform: (FeedSnapshot) -> FeedSnapshot,
+    ) = snapshots.update { it + (feedKey to transform(it[feedKey] ?: FeedSnapshot())) }
+}

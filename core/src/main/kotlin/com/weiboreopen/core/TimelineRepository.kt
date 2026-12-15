@@ -1,0 +1,270 @@
+package com.weiboreopen.core
+
+import androidx.compose.runtime.Immutable
+import com.weiboreopen.core.engine.ContentFilterEngine
+import com.weiboreopen.core.engine.FeedReadAnchor
+import com.weiboreopen.core.engine.MuteRule
+import com.weiboreopen.core.engine.ReverseTimelineEngine
+import com.weiboreopen.core.engine.TimelineEntry
+import com.weiboreopen.core.engine.compareIds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection.HTTP_OK
+
+@Immutable
+sealed interface WeiboResult<out T> {
+    data class Success<T>(
+        val value: T,
+    ) : WeiboResult<T>
+
+    data class Failure(
+        val result: ApiResult,
+    ) : WeiboResult<Nothing>
+}
+
+@Immutable
+data class RepositoryFeed(
+    val entries: List<TimelineEntry>,
+    val preferences: FeedPreferences,
+    val anchor: FeedReadAnchor?,
+    val anchorIndex: Int?,
+    val nextCursor: String?,
+    val adBlockedCount: Int,
+    val ruleBlockedCount: Int,
+)
+
+interface WeiboTimeline {
+    fun observeFeed(feedKey: String): Flow<RepositoryFeed>
+
+    suspend fun refresh(
+        feedKey: String,
+        group: FeedGroup? = null,
+    ): WeiboResult<FeedPage>
+
+    suspend fun peekLatestPage(group: FeedGroup? = null): WeiboResult<FeedPage>
+
+    suspend fun applyRefreshPage(
+        feedKey: String,
+        page: FeedPage,
+    )
+
+    suspend fun loadMore(
+        feedKey: String,
+        group: FeedGroup? = null,
+    ): WeiboResult<FeedPage>
+
+    suspend fun fillGap(
+        feedKey: String,
+        gapId: String,
+        group: FeedGroup? = null,
+    ): WeiboResult<FeedPage>
+
+    suspend fun setFeedPreferences(
+        feedKey: String,
+        preferences: FeedPreferences,
+    )
+
+    suspend fun saveReadAnchor(anchor: FeedReadAnchor)
+
+    fun hide(statusId: String)
+
+    fun undoHide(statusId: String)
+}
+
+internal class TimelineRepository(
+    private val api: WeiboAjaxClient,
+    private val payloads: WeiboPayloads,
+    private val cache: TimelineCache,
+    private val rules: Flow<List<MuteRule>>,
+    private val interactions: PostInteractions,
+    private val rememberEmojis: suspend (kotlinx.serialization.json.JsonElement) -> Unit = {},
+) : WeiboTimeline {
+    private val feedRequests = Mutex()
+    private val hidden = MutableStateFlow(emptySet<String>())
+    private val loadingGaps = MutableStateFlow(emptySet<String>())
+
+    override fun observeFeed(feedKey: String): Flow<RepositoryFeed> =
+        combine(
+            cache.observe(feedKey),
+            rules,
+            hidden,
+            interactions.optimistic,
+            loadingGaps,
+        ) { snapshot, rules, hidden, overlays, loading ->
+            val filtered =
+                ContentFilterEngine.filterFeed(
+                    snapshot.timeline.posts.map { overlays.applyTo(it) },
+                    rules,
+                    hidden,
+                    snapshot.preferences.filterAds,
+                )
+            val engine = ReverseTimelineEngine(feedKey)
+            val gaps = snapshot.timeline.gaps.map { it.copy(isLoading = it.gapId in loading) }
+            val entries = engine.buildDisplayList(filtered.visiblePosts, gaps, snapshot.preferences.sortOrder)
+            RepositoryFeed(
+                entries,
+                snapshot.preferences,
+                snapshot.anchor,
+                snapshot.anchor?.let { engine.resolveAnchorIndex(entries, it) },
+                snapshot.timeline.nextCursor,
+                filtered.adBlockedCount,
+                filtered.ruleBlockedCount,
+            )
+        }.flowOn(Dispatchers.Default)
+
+    override suspend fun refresh(
+        feedKey: String,
+        group: FeedGroup?,
+    ): WeiboResult<FeedPage> =
+        withContext(Dispatchers.IO) {
+            feedRequests.withLock {
+                fetch(group, null).also { result ->
+                    if (result is WeiboResult.Success) {
+                        commitRefreshPage(feedKey, result.value)
+                    }
+                }
+            }
+        }
+
+    override suspend fun peekLatestPage(group: FeedGroup?): WeiboResult<FeedPage> =
+        withContext(Dispatchers.IO) {
+            feedRequests.withLock { fetch(group, null) }
+        }
+
+    override suspend fun applyRefreshPage(
+        feedKey: String,
+        page: FeedPage,
+    ) {
+        withContext(Dispatchers.IO) {
+            feedRequests.withLock { commitRefreshPage(feedKey, page) }
+        }
+    }
+
+    private suspend fun commitRefreshPage(
+        feedKey: String,
+        page: FeedPage,
+    ) {
+        cache.update(feedKey) { snapshot ->
+            val old = snapshot.timeline
+            val fresh =
+                ReverseTimelineEngine(
+                    feedKey,
+                ).mergeRefreshPage(old.posts, old.gaps, page.posts, page.nextCursor)
+            val oldest = old.posts.map(Status::id).minWithOrNull(::compareIds)
+            val extendsTail =
+                !snapshot.paginationInitialized ||
+                    oldest == null ||
+                    page.posts.any { compareIds(it.id, oldest) < 0 }
+            snapshot.copy(
+                timeline =
+                    fresh.copy(
+                        nextCursor = if (extendsTail) page.nextCursor else old.nextCursor,
+                    ),
+                paginationInitialized = true,
+            )
+        }
+    }
+
+    override suspend fun loadMore(
+        feedKey: String,
+        group: FeedGroup?,
+    ): WeiboResult<FeedPage> =
+        withContext(Dispatchers.IO) {
+            feedRequests.withLock {
+                val current = cache.read(feedKey)
+                val cursor = current.timeline.nextCursor
+                if (cursor == null && current.paginationInitialized) return@withLock emptyFeed
+                fetch(group, cursor).also { result ->
+                    if (result is WeiboResult.Success) {
+                        cache.update(feedKey) { snapshot ->
+                            val old = snapshot.timeline
+                            val page = result.value
+                            snapshot.copy(
+                                timeline =
+                                    old.copy(
+                                        posts = (page.posts + old.posts).distinctBy(Status::id),
+                                        nextCursor = page.nextCursor,
+                                    ),
+                                paginationInitialized = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+    override suspend fun fillGap(
+        feedKey: String,
+        gapId: String,
+        group: FeedGroup?,
+    ): WeiboResult<FeedPage> =
+        withContext(Dispatchers.IO) {
+            feedRequests.withLock {
+                val gap =
+                    cache
+                        .read(feedKey)
+                        .timeline.gaps
+                        .firstOrNull { it.gapId == gapId } ?: return@withLock emptyFeed
+                loadingGaps.update { it + gapId }
+                try {
+                    fetch(group, gap.nextCursor ?: gap.upperStatusId).also { result ->
+                        if (result is WeiboResult.Success) {
+                            cache.update(feedKey) { snapshot ->
+                                val page = result.value
+                                val merged =
+                                    ReverseTimelineEngine(
+                                        feedKey,
+                                    ).mergeGapFillPage(snapshot.timeline, gapId, page.posts, page.nextCursor)
+                                snapshot.copy(timeline = merged)
+                            }
+                        }
+                    }
+                } finally {
+                    loadingGaps.update { it - gapId }
+                }
+            }
+        }
+
+    override suspend fun setFeedPreferences(
+        feedKey: String,
+        preferences: FeedPreferences,
+    ) = cache.update(feedKey) { it.copy(preferences = preferences) }
+
+    override suspend fun saveReadAnchor(anchor: FeedReadAnchor) = cache.saveAnchor(anchor)
+
+    override fun hide(statusId: String) = hidden.update { it + statusId }
+
+    override fun undoHide(statusId: String) = hidden.update { it - statusId }
+
+    private suspend fun fetch(
+        group: FeedGroup?,
+        cursor: String?,
+    ): WeiboResult<FeedPage> {
+        val result = if (group == null) api.friends(maxId = cursor) else api.groupTimeline(group, cursor)
+        if (result is ApiResult.Success) rememberEmojis(result.payload)
+        return result.parse(payloads::feed)
+    }
+
+    private companion object {
+        val emptyFeed = WeiboResult.Success(FeedPage(emptyList(), null))
+    }
+}
+
+internal suspend fun <T> ApiResult.parse(transform: (kotlinx.serialization.json.JsonElement) -> T): WeiboResult<T> =
+    when (this) {
+        is ApiResult.Success ->
+            kotlinx.coroutines.withContext(
+                Dispatchers.Default,
+            ) { WeiboResult.Success(transform(payload)) }
+        else -> WeiboResult.Failure(this)
+    }
+
+internal fun unrecognizedResponse(): WeiboResult.Failure =
+    WeiboResult.Failure(ApiResult.Failure(HTTP_OK, 0, "响应缺少所需数据", FailureStage.Schema))

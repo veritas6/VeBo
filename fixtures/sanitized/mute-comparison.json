@@ -1,0 +1,32 @@
+{
+  "ok": 1,
+  "data": {
+    "statuses": [
+      {
+        "id": 7803,
+        "mblogid": "7803",
+        "created_at": "Mon Nov 23 09:20:00 +0800 2026",
+        "user": {"id": 7605, "screen_name": "规则样本", "profile_image_url": "/media/avatar.jpg"},
+        "text_raw": "规则甲：#规则主题#，指定来源与作者。",
+        "source": "<a>离线来源甲</a>"
+      },
+      {
+        "id": 7802,
+        "mblogid": "7802",
+        "created_at": "Mon Nov 23 09:19:00 +0800 2026",
+        "user": {"id": 17605, "screen_name": "前规则样本", "profile_image_url": "/media/avatar.jpg"},
+        "text_raw": "规则乙：规则主题只是普通正文。",
+        "source": "<a>离线来源乙</a>"
+      },
+      {
+        "id": 7801,
+        "mblogid": "7801",
+        "created_at": "Mon Nov 23 09:18:00 +0800 2026",
+        "user": {"id": 76050, "screen_name": "规则样本后", "profile_image_url": "/media/avatar.jpg"},
+        "text_raw": "规则丙：#规则主题扩展#，不是同一话题。",
+        "source": "<a>离线来源乙</a>"
+      }
+    ],
+    "max_id": "0"
+  }
+}

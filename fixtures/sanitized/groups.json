@@ -1,0 +1,38 @@
+{
+  "ok": 1,
+  "data": {
+    "groups": [
+      {
+        "gid": 500,
+        "title": "全部关注",
+        "type": "1",
+        "apipath": "feed/friendstimeline"
+      },
+      {
+        "list_id": 501,
+        "title": "数码研发",
+        "type": "20",
+        "fixture_can_rename": true,
+        "fixture_can_delete": true,
+        "apipath": "feed/friendstimeline"
+      },
+      {"list_id": 503, "title": "合成只读组", "type": "20", "fixture_can_rename": false, "fixture_can_delete": false},
+      {"list_id": 504, "title": "合成未知权限组", "type": "20"},
+      {"list_id": 505, "title": "合成仅可改名组", "type": "20", "fixture_can_rename": true, "fixture_can_delete": false},
+      {"list_id": 506, "title": "合成仅可删除组", "type": "20", "fixture_can_rename": false, "fixture_can_delete": true},
+      {
+        "gid": 509,
+        "title": "特别关注",
+        "type": "9",
+        "apipath": "feed/friendstimeline"
+      },
+      {
+        "gid": 502,
+        "title": "热门",
+        "type": "8888",
+        "container_id": "fixture-channel",
+        "api_path": "feed/hottimeline"
+      }
+    ]
+  }
+}

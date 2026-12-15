@@ -1,0 +1,14 @@
+config:
+  validation: true
+complexity:
+  TooManyFunctions:
+    ignorePrivate: true
+  LongParameterList:
+    functionThreshold: 7
+    constructorThreshold: 10
+style:
+  MagicNumber:
+    ignorePropertyDeclaration: true
+naming:
+  FunctionNaming:
+    ignoreAnnotated: [Composable]

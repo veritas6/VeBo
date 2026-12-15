@@ -1,0 +1,6 @@
+{
+  "ok": 1,
+  "data": {
+    "longTextContent": "一段长文的开头。[期待]<br>离开常读列表之后，翻页游标帮助我们继续上次的阅读。<br>这一段专用于验证长文解析和 HTML 换行。<br>摘要之外的阅读记录：链接 https://example.test/item [期待] 保留原文。<br>selectiontail"
+  }
+}

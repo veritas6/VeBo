@@ -1,0 +1,56 @@
+package com.weiboreopen.app.ui.components
+
+import androidx.compose.runtime.Immutable
+import com.weiboreopen.app.media.MediaPreviewMetadata
+import com.weiboreopen.core.Author
+import com.weiboreopen.core.PostMedia
+import com.weiboreopen.core.TextSpan
+
+@Immutable
+data class StatusCardItem(
+    val id: String,
+    val author: Author,
+    val timeLabel: String,
+    val spans: List<TextSpan>,
+    val ipLocation: String? = null,
+    val source: String? = null,
+    val editLabel: String? = null,
+    val isLongText: Boolean = false,
+    val media: List<PostMedia> = emptyList(),
+    val mediaMetadata: Map<Int, MediaPreviewMetadata> = emptyMap(),
+    val quote: StatusQuote? = null,
+    val engagement: StatusEngagement = StatusEngagement(),
+)
+
+@Immutable
+sealed interface StatusQuote {
+    @Immutable
+    data class Visible(
+        val status: StatusCardItem,
+    ) : StatusQuote
+
+    data object Unavailable : StatusQuote
+}
+
+@Immutable
+data class StatusEngagement(
+    val reposts: Long = 0,
+    val comments: Long = 0,
+    val likes: Long = 0,
+    val favorites: Long? = null,
+    val liked: Boolean = false,
+    val favorited: Boolean = false,
+)
+
+enum class StatusAction {
+    Repost,
+    Comment,
+    Like,
+    Favorite,
+}
+
+enum class StatusRemoval {
+    Hide,
+    MuteAuthor,
+    MuteKeyword,
+}
