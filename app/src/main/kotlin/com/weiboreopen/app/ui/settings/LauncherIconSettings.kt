@@ -43,11 +43,11 @@ internal fun LauncherIconSettings(modifier: Modifier = Modifier) {
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "启动图标样式",
+                    "夜读鸮",
                     color = colors.textPrimary,
                     style = WeiboTypography.bodyPrimary.copy(fontWeight = FontWeight.Medium),
                 )
-                SettingsNote("选择夜读鸮可恢复默认图标，桌面更新可能稍有延迟。")
+                SettingsNote("默认为经典款。切换后，桌面图标可能稍后更新。")
             }
             Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 LauncherIcon.entries.forEach { icon ->

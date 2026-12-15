@@ -10,8 +10,8 @@ internal enum class LauncherIcon(
     val previewDrawable: Int,
     private val alias: String,
 ) {
-    Default("夜读鸮", R.mipmap.ic_launcher_default, R.drawable.vebo_preview, "DefaultLauncher"),
-    Alternate("深色", R.mipmap.ic_launcher_alternate, R.drawable.ic_app_alternate, "AlternateLauncher"),
+    Default("经典", R.mipmap.ic_launcher_default, R.drawable.vebo_preview, "DefaultLauncher"),
+    Alternate("暗夜", R.mipmap.ic_launcher_alternate, R.drawable.vebo_preview_night, "AlternateLauncher"),
     ;
 
     private fun component(context: Context) = ComponentName(context.packageName, "${context.packageName}.$alias")
