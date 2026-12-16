@@ -1,5 +1,6 @@
 package com.weiboreopen.app.ui.components
 
+import com.weiboreopen.core.ArticlePreview
 import com.weiboreopen.core.Author
 import com.weiboreopen.core.LongImageMediaMode
 import com.weiboreopen.core.TextSpan
@@ -34,6 +35,19 @@ class LongImageDocumentTest {
         assertEquals("引用作者", doc.quoteAuthor)
         assertEquals("引用内容", doc.quoteText)
         assertNull(buildLongImageDocument(item.copy(quote = StatusQuote.Unavailable)).quoteText)
+    }
+
+    @Test
+    fun articleTitlesSurviveWithoutBitmapsAndCopyRetainsTheShortLink() {
+        val short = "https://t.cn/abc"
+        val article = ArticlePreview("标题", "https://weibo.com/ttarticle/p/show?id=123", "123", shortUrl = short)
+        val post = item.copy(article = article, spans = listOf(TextSpan.Plain("正文 "), TextSpan.Accent(short)))
+        val quote = item.copy(article = article.copy(title = "原博标题"))
+        val doc = buildLongImageDocument(post.copy(quote = StatusQuote.Visible(quote)))
+        assertEquals("正文", doc.bodyText)
+        assertEquals("标题", doc.articleTitle)
+        assertEquals("原博标题", doc.quoteArticleTitle)
+        assertEquals("正文 $short", post.spans.joinToString("") { it.text })
     }
 
     @Test

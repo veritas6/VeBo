@@ -173,13 +173,23 @@ class MessagePayloadContractTest {
     fun serviceLinksRetainOriginalTextAndExcludeUnsafeOrAmbiguousTargets() {
         val entry = DirectMessageEntry("s", "user", " http://t.cn/fixture ", null, false)
         assertEquals("https://t.cn/fixture", entry.singleLink?.url)
-        assertEquals("微博短链接", entry.singleLink?.label)
+        assertEquals("http://t.cn/fixture", entry.singleLink?.label)
         assertEquals(" http://t.cn/fixture ", entry.text)
         val mixed = entry.copy(text = "见 https://example.org/a(b)，还有 http://t.cn/test。")
         assertEquals(null, mixed.singleLink)
         assertEquals(listOf("https://example.org/a(b)", "https://t.cn/test"), mixed.links.map { it.url })
         assertTrue(entry.copy(text = "javascript:void(0) https://user@t.cn/fixture").links.isEmpty())
-        assertEquals("链接 · t.cn.example", entry.copy(text = "https://t.cn.example/x").singleLink?.label)
+        assertEquals("https://t.cn.example/x", entry.copy(text = "https://t.cn.example/x").singleLink?.label)
+    }
+
+    @Test
+    fun messageTokensKeepDisplayOffsetsAndRespectEmbeddedLinks() {
+        val raw = """🌅[笑cry] @小明 #早安# <a href="https://t.cn/x">@标题</a> https://example.org/#a#"""
+        val entry = DirectMessageEntry("s", "user", raw, null, false)
+        assertEquals(listOf("[笑cry]", "@小明", "#早安#"), entry.tokens.map { it.text })
+        entry.tokens.forEach { assertEquals(it.text, entry.displayText.substring(it.start, it.end)) }
+        assertEquals("@标题", entry.links.first().label)
+        assertEquals(raw, entry.text)
     }
 
     @Test

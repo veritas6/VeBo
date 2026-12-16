@@ -126,12 +126,16 @@ internal class PostMediaPayloads(
             )
         }
 
-    private fun video(fields: Map<String, JsonElement>): ParsedMedium? {
+    private fun video(fields: Map<String, JsonElement>): ParsedMedium? =
+        if (fields.isArticlePage()) null else parseVideo(fields)
+
+    private fun parseVideo(fields: Map<String, JsonElement>): ParsedMedium? {
         val info = fields["media_info"].fields.ifEmpty { fields }
+        val explicitVideo = fields.text("object_type") == "video" || fields.text("type") == "video"
         val variants =
             (info["playback_list"] ?: fields["playback_list"]).rows.flatMap { item ->
                 playback(item.fields["play_info"].fields.ifEmpty { item.fields })
-            } + playback(info)
+            } + playback(if (explicitVideo || info !== fields) info else info - "url")
         if (variants.isEmpty()) return null
         val cover =
             fields.text("page_pic") ?: fields["page_pic"].fields.text("url")

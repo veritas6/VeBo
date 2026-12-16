@@ -33,12 +33,22 @@ internal fun Status.samePost(other: Status): Boolean =
 internal val Status.hasFullText: Boolean
     get() = details.isLongText && details.isLongTextExpanded && text.isNotBlank() && !isDeleted
 
+internal fun Status.withPreviousArticle(previous: Status?): Status {
+    val priorRevision = previous?.takeIf { !it.isDeleted && samePost(it) && editCount == it.editCount }
+    if (priorRevision == null || isDeleted) return this
+    val original = repost?.withPreviousArticle(priorRevision.repost)
+    val prior = priorRevision.article.takeIf { priorRevision.repost?.id == original?.id }
+    return copy(article = article.mergeArticle(prior), repost = original).withOwnedMedia()
+}
+
 internal fun Status.withCachedLongText(cached: Status?): Status {
-    if (cached == null || !details.isLongText || hasFullText) return this
+    if (cached == null || !details.isLongText || hasFullText) return withPreviousArticle(cached)
     val sameRevision = !isDeleted && cached.hasFullText && samePost(cached) && editCount == cached.editCount
     val useCachedMedia = media.size < cached.media.size
     return if (sameRevision) {
         copy(
+            article = article.mergeArticle(cached.article.takeIf { cached.repost?.id == repost?.id }),
+            repost = cached.repost?.takeIf { it.isDeleted } ?: repost?.withPreviousArticle(cached.repost),
             text = cached.text,
             textIsRaw = cached.textIsRaw,
             details = details.copy(isLongTextExpanded = true),
@@ -47,7 +57,7 @@ internal fun Status.withCachedLongText(cached: Status?): Status {
             urlCards = (urlCards + cached.urlCards).distinctBy(UrlCard::url),
         ).withOwnedMedia()
     } else {
-        this
+        withPreviousArticle(cached)
     }
 }
 

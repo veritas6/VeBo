@@ -197,7 +197,7 @@ private fun MediaGridTile(
     }
 }
 
-private class PreviewAdmission(
+internal class PreviewAdmission(
     val allowed: Boolean,
     val modifier: Modifier,
 )
@@ -211,7 +211,7 @@ private class DeferredPreview {
 }
 
 @Composable
-private fun rememberPreviewAdmission(
+internal fun rememberPreviewAdmission(
     source: String?,
     defer: Boolean,
 ): PreviewAdmission {
@@ -235,7 +235,7 @@ private fun observedTimelineScrolling(asset: String?) =
     rememberUpdatedState(asset != null && LocalTimelineImageMotion.current?.invoke() == true)
 
 @Composable
-private fun previewRequest(
+internal fun previewRequest(
     source: String?,
     animate: Boolean,
     load: Boolean,

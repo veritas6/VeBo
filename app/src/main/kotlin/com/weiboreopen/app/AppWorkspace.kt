@@ -444,14 +444,14 @@ internal class AppWorkspace(
         post.repost?.let(::rememberAuthor)
     }
 
-    private fun openAuthor(
+    fun openAuthor(
         user: String,
-        post: Status,
+        post: Status? = null,
     ) {
         val uid =
             when (user) {
-                post.author.name -> post.author.id
-                post.repost?.author?.name -> post.repost?.author?.id
+                post?.author?.name -> post.author.id
+                post?.repost?.author?.name -> post.repost?.author?.id
                 else -> authors[user] ?: user.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
             }
         if (!uid.isNullOrBlank()) {
@@ -738,10 +738,12 @@ internal fun rememberEmojiCatalog(app: AppWorkspace): EmojiCatalog? {
 internal fun rememberCardItem(post: Status): StatusCardItem? {
     val app = LocalAppWorkspace.current
     val catalog = rememberEmojiCatalog(app)
-    val item by produceState(app.cardItems.get(post to catalog), app, post, catalog) {
-        value = withContext(Dispatchers.Default) { app.prepareCard(post, catalog) }
+    return androidx.compose.runtime.key(app, post, catalog) {
+        val item by produceState(app.cardItems.get(post to catalog)) {
+            value = withContext(Dispatchers.Default) { app.prepareCard(post, catalog) }
+        }
+        item
     }
-    return item
 }
 
 private suspend fun AppWorkspace.prepareCard(
@@ -758,6 +760,7 @@ internal suspend fun Status.toCardItem(emojis: Map<String, Emoji>): StatusCardIt
         author = author,
         timeLabel = createdAt?.let(TimeFormat::format).orEmpty(),
         spans = RichText.parse(text, emojis, textIsRaw),
+        article = article,
         ipLocation = normalizeRegion(regionName),
         source = sourceLabel,
         editLabel = "已编辑".takeIf { editCount > 0 },

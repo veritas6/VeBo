@@ -193,7 +193,7 @@ internal class DetailPosts(
     ): WeiboResult<Status> {
         val saved =
             cache.update(post) { latest ->
-                val body = latest?.takeIf { it.hasFullText && it.editCount == post.editCount } ?: previous
+                val body = latest?.takeIf { it.hasFullText && it.editCount == post.editCount } ?: previous ?: latest
                 if (post.canUpdate(latest)) post.refreshedWith(body) else null
             }
         return saved?.let { WeiboResult.Success(it) } ?: unrecognizedResponse()
@@ -203,6 +203,6 @@ internal class DetailPosts(
         if (current?.hasFullText == true && current.editCount == editCount && !isDeleted) {
             copy(details = details.copy(isLongText = true)).withCachedLongText(current)
         } else {
-            this
+            withPreviousArticle(current)
         }
 }

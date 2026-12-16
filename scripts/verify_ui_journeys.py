@@ -1602,9 +1602,8 @@ def dm_read_versions(j):
     j.tap("消息")
     j.check("dm-empty-before", *initial)
     j.tap(a)
-    j.check("dm-empty-history", a, "最新消息摘要", "合成会话消息",
-            "未返回历史记录，仅显示会话列表里的最新消息。", "复制摘要",
-            absent=("还没有聊天记录，打个招呼吧。", "暂时无法加载私信记录"))
+    j.check("dm-empty-history", a, "合成会话消息", "未返回更多历史记录",
+            absent=("最新消息摘要", "复制摘要", "网页版查看", "还没有聊天记录，打个招呼吧。", "暂时无法加载私信记录"))
     j.tap("返回")
     j.check("dm-empty-summary-read", "私信", a, b, b_badge, "未读消息 7 条",
             absent=(a_badge, "未读消息 8 条"))

@@ -133,6 +133,7 @@ data class Status(
     val mediaMeta: List<MediaMeta> = emptyList(),
     val isDeleted: Boolean = false,
     val textIsRaw: Boolean = false,
+    val article: ArticlePreview? = null,
 ) {
     val videos: List<PostMedia.Video> get() = media.filterIsInstance<PostMedia.Video>()
 }

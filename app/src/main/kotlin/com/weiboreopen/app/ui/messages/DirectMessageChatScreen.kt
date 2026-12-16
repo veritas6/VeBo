@@ -1,15 +1,12 @@
 package com.weiboreopen.app.ui.messages
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,8 +53,6 @@ import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.PressMenuState
 import com.weiboreopen.app.design.WeiboAdaptiveContainer
-import com.weiboreopen.app.design.WeiboButton
-import com.weiboreopen.app.design.WeiboButtonVariant
 import com.weiboreopen.app.design.WeiboDestructiveDialog
 import com.weiboreopen.app.design.WeiboDropdownMenu
 import com.weiboreopen.app.design.WeiboEmptyState
@@ -72,6 +67,7 @@ import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.core.Author
 import com.weiboreopen.core.DirectMessageEntry
 import com.weiboreopen.core.DirectMessageThread
+import com.weiboreopen.core.Emoji
 
 @Suppress("LongParameterList") // Public screen contract exposes independent state and callbacks.
 @Composable
@@ -94,6 +90,8 @@ fun DirectMessageChatScreen(
     onCopyMessage: ((String) -> Unit)? = null,
     onOpenLink: ((String) -> Unit)? = null,
     onOpenWebMessages: (() -> Unit)? = null,
+    emojis: Map<String, Emoji> = emptyMap(),
+    onReference: ((String) -> Unit)? = null,
 ) {
     var draft by rememberSaveable(peer.id) { mutableStateOf("") }
     var submitted by rememberSaveable(peer.id) { mutableStateOf<String?>(null) }
@@ -122,11 +120,9 @@ fun DirectMessageChatScreen(
                         sentRefreshFailed = sentRefreshFailed,
                         onRetry = onRetry,
                         fallbackSummary = fallbackSummary,
-                        onOpenLink = onOpenLink,
                         onOpenWebMessages = onOpenWebMessages,
-                        onCopySummary = onCopyMessage,
                     ),
-                actions = ChatBubbleActions(onCopyMessage, onDeleteMessage, onOpenLink),
+                actions = ChatBubbleActions(onCopyMessage, onDeleteMessage, onOpenLink, emojis, onReference),
                 modifier = Modifier.weight(1f),
             )
             error?.let {
@@ -151,15 +147,16 @@ private data class ChatHistoryState(
     val sentRefreshFailed: Boolean,
     val onRetry: (() -> Unit)?,
     val fallbackSummary: DirectMessageThread? = null,
-    val onOpenLink: ((String) -> Unit)? = null,
     val onOpenWebMessages: (() -> Unit)? = null,
-    val onCopySummary: ((String) -> Unit)? = null,
 )
 
-private data class ChatBubbleActions(
+internal data class ChatBubbleActions(
     val onCopy: ((String) -> Unit)? = null,
     val onDelete: ((DirectMessageEntry) -> Unit)? = null,
     val onOpen: ((String) -> Unit)? = null,
+    val emojis: Map<String, Emoji> = emptyMap(),
+    val onReference: ((String) -> Unit)? = null,
+    val onWeb: (() -> Unit)? = null,
 )
 
 @Composable
@@ -223,7 +220,7 @@ private fun ChatMessages(
         ) {
             if (messages.isEmpty() || history.readError != null) {
                 item(key = "feedback", contentType = "feedback") {
-                    ChatHistoryFeedback(history)
+                    ChatHistoryFeedback(history, bubbleMax, actions)
                 }
             }
             items(messages.asReversed(), key = { "entry:${it.id}" }, contentType = { "chat-bubble" }) { entry ->
@@ -234,7 +231,11 @@ private fun ChatMessages(
 }
 
 @Composable
-private fun ChatHistoryFeedback(history: ChatHistoryState) {
+private fun ChatHistoryFeedback(
+    history: ChatHistoryState,
+    bubbleMax: Dp,
+    actions: ChatBubbleActions,
+) {
     val summary = history.fallbackSummary?.takeIf { it.lastText.isNotBlank() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (history.sentRefreshFailed) {
@@ -254,71 +255,20 @@ private fun ChatHistoryFeedback(history: ChatHistoryState) {
                     { history.onRetry?.invoke() },
                     retryAllowed = history.onRetry != null,
                 )
-            summary != null -> ChatFallbackSummaryCard(summary, history)
-            else -> WeiboEmptyState("还没有聊天记录，打个招呼吧。")
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ChatFallbackSummaryCard(
-    summary: DirectMessageThread,
-    history: ChatHistoryState,
-) {
-    val colors = LocalWeiboColors.current
-    val shape = RoundedCornerShape(WeiboRadius.panel)
-    val linkUrl = summary.links.firstOrNull()?.url
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        MessageTime(summary.updatedAt)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(colors.surfaceElevated, shape)
-                .border(0.5.dp, colors.borderSubtle, shape)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("最新消息摘要", style = WeiboTypography.caption, color = colors.textSecondary)
-            val heading = summary.singleLink?.let { "${summary.peer.name} · ${it.label}" } ?: summary.preview
-            Text(heading, style = WeiboTypography.bodyPrimary, color = colors.textPrimary)
-            Text(
-                "未返回历史记录，仅显示会话列表里的最新消息。",
-                style = WeiboTypography.bodySecondary,
-                color = colors.textSecondary,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val onOpenLink = history.onOpenLink
-                if (linkUrl != null && onOpenLink != null) {
-                    WeiboButton(
-                        label = "打开链接",
-                        onClick = { onOpenLink(linkUrl) },
-                        variant = WeiboButtonVariant.Primary,
-                    )
-                }
-                history.onOpenWebMessages?.let { openWeb ->
-                    WeiboButton(
-                        label = "网页版查看",
-                        onClick = openWeb,
-                        variant = WeiboButtonVariant.Tonal,
-                    )
-                }
-                history.onCopySummary?.let { copy ->
-                    WeiboButton(
-                        label = "复制摘要",
-                        onClick = { copy(summary.lastText) },
-                        variant = WeiboButtonVariant.Ghost,
-                    )
-                }
+            summary != null -> {
+                val entry =
+                    remember(summary) {
+                        DirectMessageEntry("summary", summary.peer.id, summary.lastText, summary.updatedAt, false)
+                    }
+                Text(
+                    "未返回更多历史记录",
+                    Modifier.padding(bottom = 8.dp),
+                    style = WeiboTypography.caption,
+                    color = LocalWeiboColors.current.textSecondary,
+                )
+                ChatBubble(entry, bubbleMax, actions.copy(onDelete = null, onWeb = history.onOpenWebMessages))
             }
+            else -> WeiboEmptyState("还没有聊天记录，打个招呼吧。")
         }
     }
 }
@@ -342,7 +292,7 @@ private fun ChatBubble(
 ) {
     val colors = LocalWeiboColors.current
     val hapticsEnabled = LocalReaderStyle.current.mediaReading.hapticsEnabled
-    val hasActions = actions.onCopy != null || actions.onDelete != null
+    val hasActions = actions.onCopy != null || actions.onDelete != null || actions.onWeb != null
     val menu = remember(entry.id) { PressMenuState() }
     var confirmDelete by remember(entry.id) { mutableStateOf(false) }
     val shape = chatBubbleShape(entry.fromSelf)
@@ -355,7 +305,7 @@ private fun ChatBubble(
         Box(if (hasActions) menu.pressObserver else Modifier) {
             MessageBubbleBody(
                 entry = entry,
-                onOpen = actions.onOpen,
+                actions = actions,
                 onMenu = if (hasActions) menu::open else null,
                 hapticsEnabled = hapticsEnabled,
                 modifier =
@@ -398,6 +348,15 @@ private fun BoxScope.ChatBubbleMenu(
                 onClick = {
                     menu.dismiss()
                     onCopy(entry.text)
+                },
+            )
+        }
+        actions.onWeb?.let { openWeb ->
+            DropdownMenuItem(
+                text = { Text("网页版查看") },
+                onClick = {
+                    menu.dismiss()
+                    openWeb()
                 },
             )
         }

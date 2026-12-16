@@ -1,9 +1,11 @@
 package com.weiboreopen.app
 
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -23,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLog
@@ -61,6 +64,7 @@ class LikedReadDiagnosticTest {
                 server.enqueue(MockResponse().setResponseCode(404).setBody("fixture response must stay private"))
                 compose.onNodeWithText("重试").performClick()
                 compose.waitUntil(5_000) {
+                    flushUiUpdates()
                     server.requestCount >= 4 && compose.onAllNodesWithText("重试").fetchSemanticsNodes().isNotEmpty()
                 }
                 awaitText("暂时无法读取点赞记录")
@@ -99,7 +103,17 @@ class LikedReadDiagnosticTest {
         }
     }
 
+    private fun flushUiUpdates() {
+        // Publish state from loopback callbacks before the pager's next composition.
+        shadowOf(Looper.getMainLooper()).idle()
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeByFrame()
+    }
+
     private fun awaitText(label: String) {
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) {
+            flushUiUpdates()
+            compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }

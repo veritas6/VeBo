@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalWeiboColors
-import com.weiboreopen.app.design.MagneticSegmentedControl
 import com.weiboreopen.app.design.WeiboButton
 import com.weiboreopen.app.design.WeiboButtonVariant
 import com.weiboreopen.app.design.WeiboEmptyState
@@ -48,12 +47,14 @@ import com.weiboreopen.app.ui.components.ReadingSelectionContainer
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.app.ui.components.StatusAction
+import com.weiboreopen.app.ui.discover.SegmentedPages
 import com.weiboreopen.app.ui.messages.MessageHeader
 import com.weiboreopen.app.ui.messages.MessageTime
 import com.weiboreopen.core.ApiResult
 import com.weiboreopen.core.SentCommentEntity
 import com.weiboreopen.core.Status
 import com.weiboreopen.core.WeiboResult
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -86,52 +87,76 @@ internal fun MyInteractionsPane(
     val owner = owners.getValue(tab)
     val favorites = rememberActivityCards(owners.getValue(SavedTab.Favorites), StatusAction.Favorite)
     val likes = rememberActivityCards(owners.getValue(SavedTab.Likes), StatusAction.Like)
-    val position = positions[tab.ordinal]
-    val query = owner.query
-    val available = canFetch || tab == SavedTab.Comments
-    ObserveActivityOwners(owners.getValue(SavedTab.Comments), owner, tab, available)
+    ObserveActivityOwners(owners.getValue(SavedTab.Comments), owner, tab, canFetch || tab == SavedTab.Comments)
     SecondaryPaneSurface {
         Column(Modifier.fillMaxSize()) {
             MessageHeader("收藏/赞/评论", SocialGlyph.Back, back, Modifier.background(LocalWeiboColors.current.surface))
-            MagneticSegmentedControl(SavedTab.entries.map { it.label }, tab.ordinal, {
-                tab = SavedTab.entries[it]
-            }, Modifier.padding(12.dp))
-            if (!available) {
-                WeiboEmptyState("登录后可以查看收藏和赞。")
-                return@Column
-            }
-            ActivitySearchField(tab, query) {
-                if (tab == SavedTab.Comments) owner.resetCommentWindow()
-                owner.query = it
-                scope.launch { position.scrollToItem(0) }
-            }
-            if (tab == SavedTab.Comments) {
-                Text(
-                    "本机成功发送记录 · 不含其他客户端历史",
-                    Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                    style = WeiboTypography.caption,
-                    color = LocalWeiboColors.current.textSecondary,
-                )
-            }
-            key(tab) {
+            SegmentedPages(
+                labels = SavedTab.entries.map { it.label },
+                selected = tab.ordinal,
+                select = { tab = SavedTab.entries[it] },
+                layout = { input, tabs, body ->
+                    Column(input.fillMaxSize()) {
+                        tabs(Modifier.padding(12.dp))
+                        body()
+                    }
+                },
+            ) { index ->
+                val page = SavedTab.entries[index]
                 val cards =
-                    when (tab) {
+                    when (page) {
                         SavedTab.Favorites -> favorites
                         SavedTab.Likes -> likes
                         SavedTab.Comments -> emptyList()
                     }
-                MyActivityList(
-                    owner,
-                    tab,
-                    position,
-                    cards,
-                    openComment = { row -> scope.launch { openCommentOriginal(app, row) } },
-                    more = {
-                        if (tab == SavedTab.Comments) owner.moreComments() else scope.launch { owner.load(tab, true) }
-                    },
-                )
+                ActivityPage(page, owners.getValue(page), positions[index], cards, canFetch, scope)
             }
         }
+    }
+}
+
+@Composable
+private fun ActivityPage(
+    tab: SavedTab,
+    owner: MyActivityOwner,
+    position: LazyListState,
+    cards: List<PreparedStatusCard>,
+    canFetch: Boolean,
+    scope: CoroutineScope,
+) {
+    if (!canFetch && tab != SavedTab.Comments) {
+        WeiboEmptyState("登录后可以查看收藏和赞。")
+        return
+    }
+    val app = LocalAppWorkspace.current
+    Column(Modifier.fillMaxSize()) {
+        ActivitySearchField(tab, owner.query) {
+            if (tab == SavedTab.Comments) owner.resetCommentWindow()
+            owner.query = it
+            scope.launch { position.scrollToItem(0) }
+        }
+        if (tab == SavedTab.Comments) {
+            Text(
+                "本机成功发送记录 · 不含其他客户端历史",
+                Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                style = WeiboTypography.caption,
+                color = LocalWeiboColors.current.textSecondary,
+            )
+        }
+        if (tab != SavedTab.Comments && !owner.loaded && cards.isEmpty()) {
+            WeiboLoadingSkeleton()
+            return@Column
+        }
+        MyActivityList(
+            owner,
+            tab,
+            position,
+            cards,
+            openComment = { row -> scope.launch { openCommentOriginal(app, row) } },
+            more = {
+                if (tab == SavedTab.Comments) owner.moreComments() else scope.launch { owner.load(tab, true) }
+            },
+        )
     }
 }
 
@@ -223,7 +248,8 @@ internal class MyActivityOwner(
     var commentRetry by mutableIntStateOf(0)
         private set
     private var loadedCommentQuery: String? = null
-    private var loaded = false
+    var loaded by mutableStateOf(false)
+        private set
     private var nextPage = 1
     private var generation = 0
 

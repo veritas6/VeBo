@@ -110,6 +110,30 @@
             ]
           }
         }
+      },
+      {
+        "id": 1987,
+        "user": {"id": 6005, "screen_name": "离线阅读"},
+        "text_raw": "文章样本 articlefixture https://t.cn/Fixture1",
+        "page_info": {
+          "object_type": "article", "page_id": "2309401987",
+          "page_title": "城市里的候鸟，如何找到每年停歇的那片湿地？",
+          "page_pic": {"url": "/media/cover.jpg"}
+        },
+        "url_struct": [{"short_url": "https://t.cn/Fixture1", "long_url": "//weibo.com/article/m/show/id/2309401987"}]
+      },
+      {
+        "id": 1988,
+        "user": {"id": 6006, "screen_name": "离线转发"},
+        "text_raw": "图文与引用 articlefixture",
+        "pic_infos": {"picture-1": {"large": {"url": "/media/portrait.jpg"}}},
+        "page_info": {
+          "type": "article", "page_id": "2309401988", "title": "湿地观察笔记", "page_pic": "/media/cover.jpg"
+        },
+        "retweeted_status": {
+          "id": 1989, "user": {"id": 6005, "screen_name": "离线阅读"}, "text_raw": "原博",
+          "page_info": {"type": "article", "page_id": "2309401989", "title": "候鸟迁徙路线", "page_pic": "/media/avatar.jpg"}
+        }
       }
     ],
     "max_id": "0"

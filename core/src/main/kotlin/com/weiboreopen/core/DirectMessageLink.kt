@@ -46,7 +46,7 @@ internal class MessageDisplay(
                     append(title)
                 } else {
                     val start = length
-                    val label = title.ifBlank { target.host }
+                    val label = title.ifBlank { target.toString() }
                     append(label)
                     val address = target.newBuilder().scheme("https").build()
                     embedded.add(DirectMessageLink(start, length, address.toString(), label))
@@ -76,8 +76,7 @@ internal fun directMessageLinks(text: String): List<DirectMessageLink> =
         val parsed = token.toHttpUrlOrNull() ?: return@mapNotNull null
         if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return@mapNotNull null
         val target = parsed.newBuilder().scheme("https").build()
-        val label = if (target.host == "t.cn") "微博短链接" else "链接 · ${target.host}"
-        DirectMessageLink(start, start + token.length, target.toString(), label)
+        DirectMessageLink(start, start + token.length, target.toString(), token)
     }
 
 internal fun List<DirectMessageLink>.onlyLink(text: String): DirectMessageLink? =

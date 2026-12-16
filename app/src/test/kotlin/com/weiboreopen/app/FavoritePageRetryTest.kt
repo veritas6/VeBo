@@ -29,8 +29,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.lifecycle.ViewModelProvider
 import com.weiboreopen.core.ApiResult
 import com.weiboreopen.core.WriteAction
@@ -98,6 +102,24 @@ class FavoritePageRetryTest {
     fun cleanup() {
         if (::workspace.isInitialized) workspace.clear()
         compose.runOnIdle { compose.activity.viewModelStore.clear() }
+    }
+
+    @Test
+    fun swipeSavedTabsAndReturnToScrolledFavorites() {
+        mountFavorites()
+        scrollTo("加载更多")
+        val original = bodies()
+        assertTrue(original.isNotEmpty())
+        compose.onRoot().performTouchInput { swipeLeft() }
+        compose.onNodeWithText("搜索已加载的点赞").assertIsDisplayed()
+        compose.onRoot().performTouchInput { swipeLeft() }
+        compose.onNodeWithText("搜索评论").assertIsDisplayed()
+        compose.onRoot().performTouchInput { swipeRight() }
+        compose.onNodeWithText("搜索已加载的点赞").assertIsDisplayed()
+        compose.onNodeWithText("收藏").performClick()
+        compose.onNodeWithText("搜索已加载的收藏").assertIsDisplayed()
+        assertEquals(original, bodies())
+        assertEquals(1, events().count { it.startsWith("favorites_page=1 ") })
     }
 
     @Test

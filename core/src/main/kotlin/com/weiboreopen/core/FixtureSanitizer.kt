@@ -12,6 +12,12 @@ class FixtureSanitizer(
 ) {
     private val ids = linkedMapOf<String, String>()
     private val videos = linkedMapOf<String, String>()
+    private val articleIds = linkedMapOf<String, String>()
+    private val shortIds = linkedMapOf<String, String>()
+
+    private fun syntheticId(id: String) = articleIds.getOrPut(id) { "230940${ID_BASE + articleIds.size}" }
+
+    private fun syntheticShort(url: String) = shortIds.getOrPut(url) { "https://t.cn/Fixture${shortIds.size}" }
 
     fun sanitize(
         value: JsonElement,
@@ -59,7 +65,21 @@ class FixtureSanitizer(
         key: String,
     ): JsonElement {
         val source = value.contentOrNull ?: return JsonNull
-        return when (key) {
+        val target = if (key in articleLinks) articleId(source) else null
+        return when {
+            target != null -> JsonPrimitive("//weibo.com/article/m/show/id/${syntheticId(target)}")
+            key in shortFields && short.matches(source) -> JsonPrimitive(syntheticShort(source))
+            key in setOf("page_id", "object_id") -> JsonPrimitive(syntheticId(source.substringAfterLast(':')))
+            key in setOf("page_title", "url_title") -> JsonPrimitive("离线文章标题")
+            else -> cleanMediaValue(key, source)
+        }
+    }
+
+    private fun cleanMediaValue(
+        key: String,
+        source: String,
+    ): JsonElement =
+        when (key) {
             in identity -> JsonPrimitive(if (source == "0") "0" else ids.getOrPut(source) { "${ID_BASE + ids.size}" })
             in imageUrls -> JsonPrimitive("/media/cover.jpg")
             in avatarUrls -> JsonPrimitive("/media/avatar.jpg")
@@ -70,7 +90,6 @@ class FixtureSanitizer(
                 )
             else -> cleanNonMediaValue(key, source)
         }
-    }
 
     private fun cleanNonMediaValue(
         key: String,
@@ -83,7 +102,7 @@ class FixtureSanitizer(
             "created_at" -> JsonPrimitive("Mon Nov 23 09:20:00 +0800 2026")
             "title" -> JsonPrimitive(if (source in adTitles) source else "离线分组")
             in contentFields -> JsonPrimitive(if (source in adTitles) source else redactContent(source))
-            "type" -> cleanType(source)
+            "type", "object_type" -> cleanType(source)
             "quality", "quality_label", "label" -> JsonPrimitive("样本画质")
             "promotion" -> JsonPrimitive(source !in setOf("0", "false", ""))
             else -> safeScalar(source)
@@ -113,7 +132,8 @@ class FixtureSanitizer(
                     .map { it.value }
                     .filter { it in publicShortcodes }
                     .toList()
-            (listOf("已脱敏的样本文本") + codes).joinToString(" ")
+            val links = short.findAll(paragraph).map { syntheticShort(it.value) }.toList()
+            (listOf("已脱敏的样本文本") + codes + links).joinToString(" ")
         }
 
     private fun emojiConfig(): JsonObject {
@@ -139,7 +159,11 @@ class FixtureSanitizer(
                     check(key in fields || pictureId.matches(key))
                     checkSafe(item)
                 }
-            is JsonPrimitive -> check(!prohibited.containsMatchIn(value.contentOrNull.orEmpty()))
+            is JsonPrimitive -> {
+                val content = value.contentOrNull.orEmpty()
+                val checked = short.replace(content) { if (it.value in shortIds.values) "" else it.value }
+                check(!prohibited.containsMatchIn(checked))
+            }
         }
     }
 
@@ -166,9 +190,25 @@ class FixtureSanitizer(
             namedPlaybackHeights.keys + setOf("video_url", "video")
         val contentFields = setOf("text", "text_raw", "longTextContent")
         val adTitles = setOf("广告", "商业推广", "赞助", "推广")
-        val mediaTypes = setOf("pic", "image", "video", "livephoto", "live_photo", "dynamic")
+        val short = Regex("""https?://t\.cn/[A-Za-z0-9_-]+""")
+        val shortFields = setOf("short_url", "page_url", "url")
+        val articleLinks = setOf("page_url", "url", "ori_url", "long_url")
+        val articleFields =
+            setOf(
+                "object_type",
+                "page_title",
+                "url_title",
+                "page_id",
+                "object_id",
+                "url_struct",
+                "urlStruct",
+                "short_url",
+                "deleted",
+            )
+        val mediaTypes = setOf("pic", "image", "video", "livephoto", "live_photo", "dynamic", "article", "ttarticle")
         val fields =
-            identity + imageUrls + avatarUrls + videoUrls + contentFields + groupApiPathKeys +
+            articleFields + articleLinks + identity + imageUrls + avatarUrls + videoUrls +
+                contentFields + groupApiPathKeys +
                 setOf(
                     "ok",
                     "data",

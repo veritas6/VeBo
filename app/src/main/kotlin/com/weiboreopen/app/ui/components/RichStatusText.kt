@@ -84,13 +84,13 @@ fun RichStatusText(
     }
 }
 
-private class RichLinkTouchGate {
+internal class RichLinkTouchGate {
     var allowsClick = true
 }
 
 // Compose's inline link target can overlap neighboring glyphs. Observe the same
 // pointer stream before its click handler; do not consume events used by selection.
-private fun Modifier.observeLinkTouches(
+internal fun Modifier.observeLinkTouches(
     gate: RichLinkTouchGate,
     selectable: Boolean,
 ): Modifier =
@@ -198,7 +198,7 @@ private fun inlineStatusContent(spans: List<TextSpan>): Map<String, InlineTextCo
 
 private fun String.isWebLink(): Boolean = startsWith("https://") || startsWith("http://")
 
-private fun inlineEmoji(span: TextSpan.InlineEmoji): InlineTextContent =
+internal fun inlineEmoji(span: TextSpan.InlineEmoji): InlineTextContent =
     InlineTextContent(Placeholder(18.sp, 18.sp, PlaceholderVerticalAlign.TextCenter)) {
         AsyncImage(model = span.url, contentDescription = span.text, modifier = Modifier.fillMaxSize())
     }

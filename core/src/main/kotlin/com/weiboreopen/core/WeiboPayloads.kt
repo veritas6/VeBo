@@ -119,6 +119,12 @@ class WeiboPayloads(
 
     fun status(payload: JsonElement): Status? = feedStatus(payload.content ?: payload)
 
+    private fun original(value: JsonElement?): Status? {
+        if (value == null) return null
+        return status(value, repostAllowed = false)
+            ?: status(JsonObject(mapOf("deleted" to JsonPrimitive(true))), repostAllowed = false)
+    }
+
     private fun status(
         value: JsonElement?,
         repostAllowed: Boolean,
@@ -129,15 +135,17 @@ class WeiboPayloads(
             fields.text("idstr") ?: fields.text("id") ?: fields.text("mid") ?: "deleted".takeIf { deleted }
                 ?: return null
         val media = postMedia.media(fields)
+        val repost = if (repostAllowed) original(fields["retweeted_status"]) else null
         return Status(
             id = id,
+            article = fields.articlePreview(loopbackOrigin),
             mblogId = fields.text("mblogid") ?: fields.text("bid") ?: id,
             author = author(fields["user"]),
             text = fields.text("text_raw") ?: fields.text("text").orEmpty(),
             createdAt = parseCreatedAt(fields.text("created_at")),
             details = details(fields),
             media = media.map(ParsedMedium::media),
-            repost = if (repostAllowed) status(fields["retweeted_status"], repostAllowed = false) else null,
+            repost = repost,
             repostsCount = fields.count("reposts_count"),
             commentsCount = fields.count("comments_count"),
             attitudesCount = fields.count("attitudes_count"),
@@ -210,6 +218,8 @@ class WeiboPayloads(
                 media = if (media.isEmpty()) post.media else media.map(ParsedMedium::media),
                 mediaMeta = if (media.isEmpty()) post.mediaMeta else media.map(ParsedMedium::meta),
                 urlCards = if (cards.isEmpty()) post.urlCards else cards,
+                article = fields.articlePreview(loopbackOrigin).mergeArticle(post.article),
+                repost = original(fields["retweeted_status"])?.withPreviousArticle(post.repost) ?: post.repost,
             ).withOwnedMedia()
     }
 

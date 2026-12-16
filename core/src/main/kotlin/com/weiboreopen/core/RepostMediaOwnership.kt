@@ -2,12 +2,18 @@ package com.weiboreopen.core
 
 /** The outer repost may repeat the original's media. Keep the original's ownership and indices. */
 internal fun Status.withOwnedMedia(): Status {
-    val original = repost?.takeUnless { it.isDeleted } ?: return this
+    val status =
+        if (isDeleted || repost?.isDeleted == true || article?.sameArticle(repost?.article) == true) {
+            copy(article = null)
+        } else {
+            this
+        }
+    val original = repost?.takeUnless { it.isDeleted } ?: return status
     val owned = media.indices.filter { index -> original.media.none { media[index].sameMedium(it) } }
     return if (owned.size == media.size) {
-        this
+        status
     } else {
-        copy(media = owned.map(media::get), mediaMeta = owned.map { mediaMeta.getOrNull(it) ?: MediaMeta() })
+        status.copy(media = owned.map(media::get), mediaMeta = owned.map { mediaMeta.getOrNull(it) ?: MediaMeta() })
     }
 }
 

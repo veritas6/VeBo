@@ -636,6 +636,10 @@ internal fun DirectChatPane(
             app.notice("已复制")
         },
         onOpenLink = app::openLink,
+        emojis = rememberEmojiCatalog(app)?.entries.orEmpty(),
+        onReference = { token ->
+            if (token.startsWith('@')) app.openAuthor(token.drop(1)) else app.navigate(AppPage.Search(token.trim('#')))
+        },
         onOpenWebMessages = { app.openLink("https://weibo.com/messages") },
         onDeleteMessage = chat::deleteMessage,
         onDeleteThread = { chat.deleteThread(back) },

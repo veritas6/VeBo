@@ -81,6 +81,8 @@ object RichText {
             }
         }
 
+    internal fun messageTokens(text: String): Sequence<MatchResult> = special.findAll(text)
+
     internal fun linksIn(text: String): List<Pair<Int, String>> =
         links.findAll(text).map { it.range.first to trimUrlToken(it.value) }.toList()
 

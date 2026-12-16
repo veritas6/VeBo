@@ -204,8 +204,8 @@ class DirectMessageChatInputTest {
                 )
             }
         }
-        compose.onNodeWithText(incoming).assertDoesNotExist()
-        val link = compose.onNodeWithText("微博短链接")
+        compose.onNodeWithText("微博短链接").assertDoesNotExist()
+        val link = compose.onNodeWithText(incoming)
         link.performTouchInput { click() }
         link.performTouchInput { longClick() }
         compose.onNodeWithText("删除消息").assertExists()
@@ -226,7 +226,7 @@ class DirectMessageChatInputTest {
     }
 
     @Test
-    fun emptyOfficialThreadShowsSummaryCardWithNormalizedHttpsLinkAndActions() {
+    fun emptyOfficialThreadShowsSummaryBubbleWithNormalizedHttpsLinkAndActions() {
         val peer = Author("official-hot", "热搜简报", null)
         val summary =
             DirectMessageThread(
@@ -255,16 +255,21 @@ class DirectMessageChatInputTest {
                     onCopyMessage = { copiedText = it },
                     onOpenLink = { openedLink = it },
                     onOpenWebMessages = { webOpened = true },
+                    onDeleteMessage = {},
                 )
             }
         }
-        compose.onNodeWithText("最新消息摘要").assertIsDisplayed()
-        compose.onNodeWithText("http://t.cn/AXQUCKkG").assertDoesNotExist()
-        compose.onNodeWithText("热搜简报 · 微博短链接").assertIsDisplayed()
+        compose.onNodeWithText("最新消息摘要").assertDoesNotExist()
+        compose.onNodeWithText("未返回更多历史记录").assertIsDisplayed()
         compose.onNodeWithText("还没有聊天记录，打个招呼吧。").assertDoesNotExist()
-        compose.onNodeWithText("打开链接").performClick()
+        compose.onNodeWithText("网页版查看").assertDoesNotExist()
+        val bubble = compose.onNodeWithText(summary.lastText)
+        bubble.performTouchInput { click() }
+        bubble.performTouchInput { longClick() }
+        compose.onNodeWithText("删除消息").assertDoesNotExist()
         compose.onNodeWithText("网页版查看").performClick()
-        compose.onNodeWithText("复制摘要").performClick()
+        bubble.performTouchInput { longClick() }
+        compose.onNodeWithText("复制").performClick()
         compose.runOnIdle {
             assertEquals("https://t.cn/AXQUCKkG", openedLink)
             assertEquals(true, webOpened)

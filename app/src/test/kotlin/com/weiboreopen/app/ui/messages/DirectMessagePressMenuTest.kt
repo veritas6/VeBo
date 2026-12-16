@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.weiboreopen.core.Author
 import com.weiboreopen.core.DirectMessageEntry
 import com.weiboreopen.core.DirectMessageThread
+import com.weiboreopen.core.Emoji
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -140,7 +141,7 @@ class DirectMessagePressMenuTest {
     @Test
     fun accessibilityRetainsAllLinkActionsAndCentersMessageMenuForConfirmedDelete() {
         showChat()
-        val link = compose.onNodeWithText("微博短链接")
+        val link = compose.onNodeWithText(single.text)
         assertEquals("打开链接", link.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         link.performClick()
         val bubble = compose.onNodeWithText(mixed.text)
@@ -170,12 +171,37 @@ class DirectMessagePressMenuTest {
         return compose.onNodeWithText(peer.name)
     }
 
-    private fun showChat() {
+    @Test
+    fun inlineEmojiPreservesMentionTopicAndUrlTapPositions() {
+        val entry = plain.copy(text = "[笑cry] @小明 #早安# https://t.cn/x")
+        showChat(listOf(entry))
+        val bubble = compose.onNodeWithText(entry.text)
+        val text = compose.onNodeWithText(entry.text, useUnmergedTree = true)
+        val results = mutableListOf<TextLayoutResult>()
+        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val layout = results.single()
+        assertEquals(1, layout.placeholderRects.size)
+        val origin = text.fetchSemanticsNode().boundsInRoot.topLeft - bubble.fetchSemanticsNode().boundsInRoot.topLeft
+        bubble.performTouchInput {
+            listOf("小", "早", "t.cn").forEach {
+                click(origin + layout.getBoundingBox(entry.text.indexOf(it)).center)
+            }
+        }
+        assertEquals(listOf("@小明", "#早安#", "https://t.cn/x"), opened)
+        assertEquals(3, bubble.fetchSemanticsNode().config[SemanticsActions.CustomActions].size)
+        bubble.performTouchInput { longClick() }
+        compose.onNodeWithText("复制").performClick()
+        assertEquals(listOf(entry.text), copied)
+    }
+
+    private fun showChat(entries: List<DirectMessageEntry> = listOf(plain, single, mixed)) {
         compose.setContent {
             MaterialTheme {
                 DirectMessageChatScreen(
                     peer = peer,
-                    messages = listOf(plain, single, mixed),
+                    messages = entries,
+                    emojis = mapOf("[笑cry]" to Emoji("[笑cry]", "https://127.0.0.1/fixture.png")),
+                    onReference = { opened.add(it) },
                     loading = false,
                     sending = false,
                     sentCount = 0,

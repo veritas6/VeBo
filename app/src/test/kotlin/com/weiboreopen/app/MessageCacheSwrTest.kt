@@ -99,8 +99,8 @@ class MessageCacheSwrTest {
                 }
             }
         }
-        awaitText("微博短链接")
-        compose.onNodeWithText(raw).assertDoesNotExist()
+        awaitText(raw)
+        compose.onNodeWithText("微博短链接").assertDoesNotExist()
     }
 
     @Test

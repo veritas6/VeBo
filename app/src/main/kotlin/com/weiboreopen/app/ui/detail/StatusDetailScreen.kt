@@ -255,7 +255,7 @@ private fun StatusTabList(
     ) {
         item(key = "status:${status.id}", contentType = "status") {
             StatusContent(
-                status.copy(spans = detail.displaySpans),
+                if (detail.displaySpans === status.spans) status else status.copy(spans = detail.displaySpans),
                 detailStatusActions(status, actions),
                 presentation =
                     StatusBodyPresentation(

@@ -2,9 +2,11 @@ package com.weiboreopen.app.ui.components
 
 import androidx.compose.runtime.Immutable
 import com.weiboreopen.app.media.MediaPreviewMetadata
+import com.weiboreopen.core.ArticlePreview
 import com.weiboreopen.core.Author
 import com.weiboreopen.core.PostMedia
 import com.weiboreopen.core.TextSpan
+import com.weiboreopen.core.articleDisplaySpans
 
 @Immutable
 data class StatusCardItem(
@@ -21,7 +23,10 @@ data class StatusCardItem(
     val quote: StatusQuote? = null,
     val engagement: StatusEngagement = StatusEngagement(),
     val inlineText: InlineFullText? = null,
-)
+    val article: ArticlePreview? = null,
+) {
+    val visibleSpans = spans.articleDisplaySpans(article)
+}
 
 @Immutable
 data class InlineFullText(

@@ -133,16 +133,18 @@ internal fun Status.rowsWithExcerpt(excerpt: Status): List<StatusEntity> {
 private suspend fun WeiboDatabase.feedProjection(full: Status): Status {
     if (!full.details.isLongTextExpanded) return full
     val excerpt = timelineRows().readStatus(excerptKey(full.id))?.toStatus()
-    return if (excerpt == null || excerpt.editCount != full.editCount) {
+    return if (excerpt == null || !excerpt.samePost(full) || excerpt.editCount != full.editCount) {
         full
     } else {
-        full.copy(
-            text = excerpt.text,
-            textIsRaw = excerpt.textIsRaw,
-            media = excerpt.media,
-            mediaMeta = excerpt.mediaMeta,
-            urlCards = excerpt.urlCards,
-            details = full.details.copy(isLongTextExpanded = false),
-        )
+        full
+            .copy(
+                article = full.article.mergeArticle(excerpt.article),
+                text = excerpt.text,
+                textIsRaw = excerpt.textIsRaw,
+                media = excerpt.media,
+                mediaMeta = excerpt.mediaMeta,
+                urlCards = excerpt.urlCards,
+                details = full.details.copy(isLongTextExpanded = false),
+            ).withOwnedMedia()
     }
 }

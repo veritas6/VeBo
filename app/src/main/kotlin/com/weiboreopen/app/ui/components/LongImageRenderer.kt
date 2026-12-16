@@ -25,6 +25,8 @@ data class LongImageDocument(
     val quoteAuthor: String? = null,
     val quoteText: String? = null,
     val footer: String = "本地生成长图",
+    val articleTitle: String? = null,
+    val quoteArticleTitle: String? = null,
 )
 
 fun buildLongImageDocument(
@@ -41,9 +43,11 @@ fun buildLongImageDocument(
                 item.source,
                 item.editLabel,
             ).filter(String::isNotBlank).joinToString(" · "),
-        bodyText = checkedLongImageText(item.spans.joinToString("") { it.text }, maxChars),
+        bodyText = checkedLongImageText(item.visibleSpans.joinToString("") { it.text }, maxChars),
+        articleTitle = item.article?.title,
+        quoteArticleTitle = quote?.article?.title,
         quoteAuthor = quote?.author?.name,
-        quoteText = quote?.let { checkedLongImageText(it.spans.joinToString("") { span -> span.text }, maxChars) },
+        quoteText = quote?.let { checkedLongImageText(it.visibleSpans.joinToString("") { s -> s.text }, maxChars) },
     )
 }
 
@@ -223,12 +227,42 @@ private fun textLayout(
     return layout
 }
 
+data class ArticleCovers(
+    val post: Bitmap? = null,
+    val quote: Bitmap? = null,
+)
+
+private class ExportArticle(
+    title: String,
+    val cover: Bitmap?,
+    width: Int,
+    top: Int,
+    color: Int,
+) {
+    private val start = top + SECTION_GAP
+    private val tile = TileRect(0, start, width, start + width * COVER_HEIGHT / SINGLE_TILE_WIDTH_RATIO, true)
+    private val caption = textLayout("文章 · $title", width, BODY_SIZE, color, QUOTE_LINES, true)
+    private val captionTop = if (cover == null) start else tile.bottom + HEADER_GAP
+    val bottom = captionTop + caption.height
+
+    fun draw(
+        canvas: Canvas,
+        left: Int,
+    ) {
+        cover?.let { canvas.drawCenterCroppedTile(tile, it, left, Paint(Paint.FILTER_BITMAP_FLAG)) }
+        canvas.drawLayout(caption, left, captionTop)
+    }
+}
+
+private const val COVER_HEIGHT = 9
+
 private class ExportLayout(
     document: LongImageDocument,
     palette: ExportPalette,
     mediaMode: LongImageMediaMode,
     images: List<Bitmap>,
     quoteImages: List<Bitmap>,
+    covers: ArticleCovers,
 ) {
     private val imageGap = if (mediaMode == LongImageMediaMode.Expanded) EXPANDED_IMAGE_GAP else GRID_TILE_GAP
     val author = textLayout(document.authorName, CONTENT_WIDTH, AUTHOR_SIZE, palette.primary, AUTHOR_LINES, true)
@@ -247,7 +281,12 @@ private class ExportLayout(
             mode = mediaMode,
             imageDimensions = images.map { it.width to it.height },
         )
-    private val postMediaBottom = tiles.lastOrNull()?.bottom ?: bodyBottom
+    private val mediaEnd = tiles.lastOrNull()?.bottom ?: bodyBottom
+    val article =
+        document.articleTitle?.let {
+            ExportArticle(it, covers.post, CONTENT_WIDTH, mediaEnd, palette.primary)
+        }
+    private val postMediaBottom = article?.bottom ?: mediaEnd
     val quote =
         document.quoteAuthor?.let {
             textLayout(
@@ -272,10 +311,12 @@ private class ExportLayout(
         } else {
             emptyList()
         }
-    val quoteBottom =
-        quote?.let {
-            (quoteTiles.lastOrNull()?.bottom ?: (quoteTop + QUOTE_PADDING + it.height)) + QUOTE_PADDING
+    private val quoteEnd = quoteTiles.lastOrNull()?.bottom ?: (quoteTop + QUOTE_PADDING + (quote?.height ?: 0))
+    val quoteArticle =
+        document.quoteArticleTitle?.let {
+            ExportArticle(it, covers.quote, LONG_IMAGE_QUOTE_CONTENT_WIDTH, quoteEnd, palette.primary)
         }
+    val quoteBottom = quote?.let { (quoteArticle?.bottom ?: quoteEnd) + QUOTE_PADDING }
     private val contentBottom = quoteBottom ?: postMediaBottom
     val dividerTop = contentBottom + SECTION_GAP
     val footerTop = dividerTop + FOOTER_GAP
@@ -290,11 +331,21 @@ fun renderStatusLongImagePng(
     maxHeight: Int = MAX_HEIGHT,
     mediaMode: LongImageMediaMode = LongImageMediaMode.Thumbnail,
     quoteBitmaps: List<Bitmap> = emptyList(),
+): ByteArray =
+    ArticleCovers().renderStatusLongImagePng(document, darkTheme, bitmaps, maxHeight, mediaMode, quoteBitmaps)
+
+internal fun ArticleCovers.renderStatusLongImagePng(
+    document: LongImageDocument,
+    darkTheme: Boolean,
+    bitmaps: List<Bitmap> = emptyList(),
+    maxHeight: Int = MAX_HEIGHT,
+    mediaMode: LongImageMediaMode = LongImageMediaMode.Thumbnail,
+    quoteBitmaps: List<Bitmap> = emptyList(),
 ): ByteArray {
     val palette = exportPalette(darkTheme)
     val images = bitmaps.filterNot(Bitmap::isRecycled).take(MAX_LONG_IMAGE_MEDIA)
     val quoteImages = quoteBitmaps.filterNot(Bitmap::isRecycled).take(MAX_LONG_IMAGE_MEDIA)
-    val layout = ExportLayout(document, palette, mediaMode, images, quoteImages)
+    val layout = ExportLayout(document, palette, mediaMode, images, quoteImages, this)
     require(layout.height <= maxHeight.coerceAtMost(MAX_HEIGHT))
     val bitmap = Bitmap.createBitmap(IMAGE_WIDTH, layout.height, Bitmap.Config.ARGB_8888)
     return try {
@@ -320,6 +371,7 @@ private fun drawExport(
     canvas.drawLayout(layout.meta, MARGIN, layout.metaTop)
     canvas.drawLayout(layout.body, MARGIN, layout.bodyTop)
     canvas.drawExportImages(layout.tiles, images, offsetLeft = MARGIN)
+    layout.article?.draw(canvas, MARGIN)
     layout.quote?.let { quote ->
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.quoteSurface }
         canvas.drawRoundRect(
@@ -332,6 +384,7 @@ private fun drawExport(
             paint,
         )
         canvas.drawLayout(quote, MARGIN + QUOTE_PADDING, layout.quoteTop + QUOTE_PADDING)
+        layout.quoteArticle?.draw(canvas, MARGIN + QUOTE_PADDING)
         canvas.drawExportImages(layout.quoteTiles, quoteImages, offsetLeft = MARGIN + QUOTE_PADDING)
     }
     val divider = Paint().apply { color = palette.border }

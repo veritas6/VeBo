@@ -22,6 +22,7 @@ internal data class TimelineTextKey(
     val ownerId: String,
     val postId: String,
     val editCount: Int,
+    val quoteUnavailable: Boolean,
 )
 
 private val Status.needsFullText: Boolean get() = details.isLongText && !details.isLongTextExpanded
@@ -83,12 +84,15 @@ internal fun rememberTimelineCard(
 ): PreparedStatusCard {
     val post = card.post
     val body = rememberTimelineBody(post.id, post, card.item, keepPosition)
-    val quote = card.item.quote
+    val quote = body.quote
     val original = post.repost
     val displayed =
         if (quote is StatusQuote.Visible && original != null && original.details.isLongText) {
             val text = rememberTimelineBody(post.id, original, quote.status, keepPosition)
-            body.copy(quote = StatusQuote.Visible(text))
+            body.copy(
+                article = body.article?.takeUnless { it.sameArticle(text.article) },
+                quote = StatusQuote.Visible(text),
+            )
         } else {
             body
         }
@@ -104,7 +108,7 @@ private fun rememberTimelineBody(
 ): StatusCardItem {
     val app = LocalAppWorkspace.current
     val auto = LocalReaderStyle.current.feedReading.expandFullText
-    val revision = TimelineTextKey(ownerId, post.id, post.editCount)
+    val revision = TimelineTextKey(ownerId, post.id, post.editCount, post.repost?.isDeleted == true)
     val state =
         remember(app, revision, auto) {
             app.timelineText.get(revision)?.takeIf { it.expandByDefault == auto }
@@ -131,7 +135,14 @@ private fun rememberTimelineBody(
                 }
             }
         }
-    return item.copy(spans = parsed?.spans ?: item.spans, isLongText = post.needsFullText, inlineText = inline)
+    val displayed = parsed ?: item
+    return item.copy(
+        spans = displayed.spans,
+        article = displayed.article,
+        quote = displayed.quote,
+        isLongText = post.needsFullText,
+        inlineText = inline,
+    )
 }
 
 @Composable

@@ -28,6 +28,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.ReaderStyle
+import com.weiboreopen.core.ArticlePreview
 import com.weiboreopen.core.Author
 import com.weiboreopen.core.FeedReadingPreferences
 import com.weiboreopen.core.PostMedia
@@ -71,6 +72,20 @@ class StatusCardTapTest {
             onOpenRepostDetail = { events += "quote $it" },
         )
     private val card get() = compose.onNodeWithTag("card")
+
+    @Test
+    fun quoteArticleSeparatesTapFromHoldSwipeAndPadding() {
+        val article = ArticlePreview("文章标题", "https://weibo.com/ttarticle/p/show?id=123", "123")
+        val repost = post.copy(quote = StatusQuote.Visible(original.copy(article = article)))
+        val handlers = actions.copy(text = actions.text.copy(onUrlClick = { events += it }))
+        compose.setContent { MaterialTheme { StatusCard(repost, handlers, Modifier.testTag("card")) } }
+        val target = compose.onNodeWithText(article.title)
+        target.performTouchInput { longClick() }
+        target.performTouchInput { swipe(centerLeft, centerRight) }
+        target.performTouchInput { click() }
+        tapQuotePadding()
+        assertEvents(article.url, "quote original")
+    }
 
     @Test
     fun marginsAndHeaderGapOpenPostOnceEvenWithEngagementHidden() {

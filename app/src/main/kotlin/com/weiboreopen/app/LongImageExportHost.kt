@@ -7,6 +7,7 @@ import coil3.request.allowHardware
 import coil3.size.Precision
 import coil3.size.Scale
 import coil3.toBitmap
+import com.weiboreopen.app.ui.components.ArticleCovers
 import com.weiboreopen.app.ui.components.LONG_IMAGE_CONTENT_WIDTH
 import com.weiboreopen.app.ui.components.LONG_IMAGE_EXPANDED_MAX_HEIGHT
 import com.weiboreopen.app.ui.components.LONG_IMAGE_QUOTE_CONTENT_WIDTH
@@ -87,6 +88,11 @@ private suspend fun AppWorkspace.renderFullPostLongImage(
             .take(MAX_LONG_IMAGE_MEDIA)
     val bitmaps = loadLongImageBitmaps(postPictures, mediaMode, LONG_IMAGE_CONTENT_WIDTH, imageLoader)
     val quoteBitmaps = loadLongImageBitmaps(quotePictures, mediaMode, LONG_IMAGE_QUOTE_CONTENT_WIDTH, imageLoader)
+    val covers =
+        ArticleCovers(
+            loadCover(full.article, imageLoader),
+            loadCover(full.repost?.takeUnless(Status::isDeleted)?.article, imageLoader),
+        )
     return try {
         val fullItem =
             if (full === original) {
@@ -100,7 +106,7 @@ private suspend fun AppWorkspace.renderFullPostLongImage(
                 )
             }
         val document = buildLongImageDocument(fullItem)
-        renderStatusLongImagePng(
+        covers.renderStatusLongImagePng(
             document = document,
             darkTheme = darkTheme,
             bitmaps = bitmaps,
@@ -110,6 +116,8 @@ private suspend fun AppWorkspace.renderFullPostLongImage(
     } finally {
         bitmaps.forEach(Bitmap::recycle)
         quoteBitmaps.forEach(Bitmap::recycle)
+        covers.post?.recycle()
+        covers.quote?.recycle()
     }
 }
 
@@ -131,21 +139,37 @@ private suspend fun AppWorkspace.loadLongImageBitmaps(
         }
     return pictures.mapNotNull { picture ->
         val url = if (useGridThumbnail) picture.preferredUrl(small = true) else picture.url
-        runCatching {
-            val request =
-                ImageRequest
-                    .Builder(context)
-                    .data(url)
-                    .size(targetWidth, targetHeight)
-                    .scale(Scale.FIT)
-                    .precision(Precision.INEXACT)
-                    .memoryCachePolicy(CachePolicy.DISABLED)
-                    .allowHardware(false)
-                    .build()
-            loader
-                .execute(request)
-                .image
-                ?.toBitmap()
-        }.getOrNull()
+        loadExportBitmap(url, targetWidth, targetHeight, loader)
     }
 }
+
+private suspend fun AppWorkspace.loadCover(
+    article: com.weiboreopen.core.ArticlePreview?,
+    loader: coil3.ImageLoader?,
+): Bitmap? =
+    (article?.cover ?: article?.thumbnail)?.let {
+        loadExportBitmap(it, LONG_IMAGE_CONTENT_WIDTH, LONG_IMAGE_CONTENT_WIDTH, loader ?: model.images)
+    }
+
+private suspend fun AppWorkspace.loadExportBitmap(
+    url: String,
+    targetWidth: Int,
+    targetHeight: Int,
+    loader: coil3.ImageLoader,
+): Bitmap? =
+    runCatching {
+        val request =
+            ImageRequest
+                .Builder(context)
+                .data(url)
+                .size(targetWidth, targetHeight)
+                .scale(Scale.FIT)
+                .precision(Precision.INEXACT)
+                .memoryCachePolicy(CachePolicy.DISABLED)
+                .allowHardware(false)
+                .build()
+        loader
+            .execute(request)
+            .image
+            ?.toBitmap()
+    }.getOrNull()

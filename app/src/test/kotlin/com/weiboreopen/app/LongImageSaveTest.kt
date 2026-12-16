@@ -14,13 +14,19 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.weiboreopen.app.ui.components.ArticleCard
+import com.weiboreopen.app.ui.components.ArticleCovers
+import com.weiboreopen.app.ui.components.LongImageDocument
+import com.weiboreopen.app.ui.components.RichTextActions
 import com.weiboreopen.app.ui.components.StatusCard
+import com.weiboreopen.app.ui.components.StatusCardItem
 import com.weiboreopen.app.ui.components.StatusMoreCapabilities
 import com.weiboreopen.app.ui.components.StatusMoreSheet
 import com.weiboreopen.app.ui.components.buildLongImageDocument
 import com.weiboreopen.app.ui.components.renderStatusLongImagePng
 import com.weiboreopen.app.ui.settings.PictureSettings
 import com.weiboreopen.core.AdSignals
+import com.weiboreopen.core.ArticlePreview
 import com.weiboreopen.core.Author
 import com.weiboreopen.core.LongImageMediaMode
 import com.weiboreopen.core.PictureReadingPreferences
@@ -66,6 +72,33 @@ import java.io.File
 class LongImageSaveTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun articleCoversRenderSeparatelyForPostAndQuote() {
+        val doc = LongImageDocument("作者", "时间", "正文", "引用", "原文", articleTitle = "文章一", quoteArticleTitle = "文章二")
+        val post = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val quote = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        val bytes = ArticleCovers(post, quote).renderStatusLongImagePng(doc, false)
+        val png = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val column = (0 until png.height).map { png.getPixel(png.width / 2, it) }
+        assertTrue(Color.RED in column)
+        assertTrue(column.indexOf(Color.BLUE) > column.lastIndexOf(Color.RED))
+        png.recycle()
+        post.recycle()
+        quote.recycle()
+    }
+
+    @Test
+    fun noCoverStillOpensArticleFromTitle() {
+        val article = ArticlePreview("离线标题", "https://weibo.com/ttarticle/p/show?id=123", "123")
+        val item = StatusCardItem("1", Author("2", "作者", null), "", emptyList(), article = article)
+        val opened = mutableListOf<String>()
+        compose.setContent {
+            ArticleCard(item, RichTextActions({}, {}, { opened.add(it) }), enabled = true)
+        }
+        compose.onNodeWithText(article.title).performClick()
+        assertEquals(listOf(article.url), opened)
+    }
 
     @Test
     fun foldedPostSavesFullText() {

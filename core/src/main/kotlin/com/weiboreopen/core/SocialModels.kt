@@ -63,6 +63,23 @@ data class DirectMessageEntry(
     val displayText = display.body
     val links = display.links
     val singleLink = links.onlyLink(displayText)
+    val tokens =
+        RichText
+            .messageTokens(displayText)
+            .filter { match ->
+                match.value.first() in "[@#" &&
+                    links.none { it.start <= match.range.last && match.range.first < it.end }
+            }.map { MessageToken(it.range.first, it.value) }
+            .toList()
+}
+
+@Immutable
+data class MessageToken(
+    val start: Int,
+    val text: String,
+) {
+    val end get() = start + text.length
+    val isEmoji get() = text.startsWith('[')
 }
 
 @Immutable

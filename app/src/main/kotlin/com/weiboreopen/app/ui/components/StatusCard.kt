@@ -264,13 +264,16 @@ private fun StatusPostBody(
 ) {
     val animateSize = Motion.springOrSnap<androidx.compose.ui.unit.IntSize>(Motion.Standard, rememberReducedMotion())
     Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing)) {
-        Column(
-            Modifier.animateContentSize(animateSize).alpha(layout.textAlpha),
-            verticalArrangement = Arrangement.spacedBy(WeiboSpacing.xSmall),
-        ) {
-            StatusBody(item, actions, layout)
+        if (item.visibleSpans.isNotEmpty() || item.isLongText || item.article == null) {
+            Column(
+                Modifier.animateContentSize(animateSize).alpha(layout.textAlpha),
+                verticalArrangement = Arrangement.spacedBy(WeiboSpacing.xSmall),
+            ) {
+                StatusBody(item, actions, layout)
+            }
         }
         StatusMedia(item, actions)
+        ArticleCard(item, actions.text, layout.enabled, detail = !layout.presentation.showEngagement)
         StatusQuoteBlock(item.quote, actions, layout)
     }
 }
@@ -334,9 +337,9 @@ private fun StatusBody(
     layout: StatusLayoutSpec,
 ) {
     val presentation = layout.presentation
-    var overflow by remember(item.id, item.spans, layout.maxLines) { mutableStateOf(false) }
+    var overflow by remember(item.id, item.visibleSpans, layout.maxLines) { mutableStateOf(false) }
     RichStatusText(
-        item.spans,
+        item.visibleSpans,
         actions.text,
         modifier =
             if (presentation.showEngagement) {
@@ -589,14 +592,17 @@ private fun StatusQuoteBlock(
                 QuoteAuthorLine(status.author, layout.textAlpha) {
                     actions.text.onUserClick(status.author.id.ifBlank { status.author.name })
                 }
-                RichStatusText(
-                    status.spans,
-                    actions.text,
-                    modifier = Modifier.alpha(layout.textAlpha),
-                    style = LocalReaderStyle.current.scaledBodySecondary().copy(color = colors.textPrimary),
-                )
+                if (status.visibleSpans.isNotEmpty()) {
+                    RichStatusText(
+                        status.visibleSpans,
+                        actions.text,
+                        modifier = Modifier.alpha(layout.textAlpha),
+                        style = LocalReaderStyle.current.scaledBodySecondary().copy(color = colors.textPrimary),
+                    )
+                }
                 if (status.isLongText) FullTextAction(status.inlineText, layout.enabled) { open(status.id) }
                 StatusMedia(status, actions)
+                ArticleCard(status, actions.text, layout.enabled, quoted = true)
             }
         }
     }

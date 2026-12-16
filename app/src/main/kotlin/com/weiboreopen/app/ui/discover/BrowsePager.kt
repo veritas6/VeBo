@@ -108,6 +108,19 @@ internal fun DiscoverPages(
     },
     content: @Composable (Int) -> Unit,
 ) {
+    SegmentedPages(labels, selected, select, layout = { input, tabs, body ->
+        CollapsingPages(header = { header(tabs) }, modifier = modifier.then(input), body = body)
+    }, content = content)
+}
+
+@Composable
+internal fun SegmentedPages(
+    labels: List<String>,
+    selected: Int,
+    select: (Int) -> Unit,
+    layout: @Composable (Modifier, @Composable (Modifier) -> Unit, @Composable () -> Unit) -> Unit,
+    content: @Composable (Int) -> Unit,
+) {
     val pager = rememberPagerState(initialPage = selected) { labels.size }
     val scope = rememberCoroutineScope()
     val reduced = rememberReducedMotion()
@@ -126,11 +139,9 @@ internal fun DiscoverPages(
         onDispose { if (home?.browseDrag === start) home.browseDrag = null }
     }
     val input = if (active && home == null) Modifier.browseSwipe(motion, reduced) else Modifier
-    CollapsingPages(modifier = modifier.then(input), header = {
-        header { tabModifier ->
-            CompositionLocalProvider(LocalTabPosition provides { motion.position }) {
-                MagneticSegmentedControl(labels, pager.currentPage, motion::choose, tabModifier)
-            }
+    layout(input, { tabModifier ->
+        CompositionLocalProvider(LocalTabPosition provides { motion.position }) {
+            MagneticSegmentedControl(labels, pager.currentPage, motion::choose, tabModifier)
         }
     }) {
         HorizontalPager(
