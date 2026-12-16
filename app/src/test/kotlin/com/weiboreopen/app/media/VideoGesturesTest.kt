@@ -28,6 +28,7 @@ class VideoGesturesTest {
         gestures.cancel()
         gestures.begin(0, 10000)
         gestures.beginSpeedBoost()
+        assertEquals(null, gestures.hud)
         gestures.cancel()
         gestures.begin(0, 10000)
         gestures.update(VideoGestureAxis.Seek, Offset(50f, 0f), 100f, 100f)

@@ -14,10 +14,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -124,10 +123,11 @@ class PipVideoSurfaceTest {
                         )
                     }
                 }
-                compose.onNodeWithText("360P").performClick()
+                compose.onNodeWithContentDescription("更多视频选项").performClick()
+                compose.onNodeWithText("清晰度").performClick()
                 qualityOption("360P").assertIsSelected()
                 qualityOption("270P").assertIsNotSelected().performClick()
-                compose.onNodeWithText("270P").performClick()
+                compose.onNodeWithText("清晰度").performClick()
                 qualityOption("270P").assertIsSelected()
                 qualityOption("360P").assertIsNotSelected()
             } finally {
@@ -136,7 +136,7 @@ class PipVideoSurfaceTest {
         }
     }
 
-    private fun qualityOption(label: String) = compose.onNode(hasText(label) and hasAnyAncestor(isPopup()))
+    private fun qualityOption(label: String) = compose.onNode(hasText(label) and hasTestTag("videoQuality"))
 
     @Test
     @Config(qualifiers = "w320dp-h640dp")
@@ -166,9 +166,9 @@ class PipVideoSurfaceTest {
                 val pill = transport.getBoundsInRoot()
                 val play = compose.onNode(hasContentDescription("播放") or hasContentDescription("暂停"))
                 val speed = compose.onNodeWithText("1.0×")
-                val quality = compose.onNodeWithText("720P")
+                val mute = compose.onNodeWithContentDescription("静音播放")
                 val fullscreen = compose.onNodeWithContentDescription("切换全屏")
-                val controls = listOf(play, speed, quality, fullscreen)
+                val controls = listOf(play, speed, mute, fullscreen, compose.onNodeWithContentDescription("画中画"))
                 controls.forEach { control ->
                     val bounds = control.assertIsDisplayed().getBoundsInRoot()
                     assertTrue(bounds.right - bounds.left >= 48.dp)
@@ -176,13 +176,18 @@ class PipVideoSurfaceTest {
                     assertTrue(bounds.left >= pill.left && bounds.right <= pill.right)
                 }
                 assertTrue(play.getBoundsInRoot().right <= speed.getBoundsInRoot().left)
-                assertTrue(speed.getBoundsInRoot().right <= quality.getBoundsInRoot().left)
-                assertTrue(quality.getBoundsInRoot().right <= fullscreen.getBoundsInRoot().left)
+                assertTrue(speed.getBoundsInRoot().right <= mute.getBoundsInRoot().left)
+                assertTrue(mute.getBoundsInRoot().right <= fullscreen.getBoundsInRoot().left)
                 compose.onNodeWithContentDescription("更多视频选项").assertIsDisplayed().performClick()
+                compose.onNodeWithText("清晰度").assertIsDisplayed()
+                compose.onNodeWithText("720P").assertIsDisplayed()
+                compose.onNodeWithText("1.5×").assertIsDisplayed().performClick()
                 compose.onNodeWithText("静音").assertIsDisplayed()
                 compose.onNodeWithText("画中画").assertIsDisplayed()
                 compose.onNodeWithText("保存视频").assertIsDisplayed()
                 compose.onNodeWithText("投屏播放").assertIsDisplayed()
+                compose.onNodeWithText("静音").performClick()
+                compose.onNodeWithText("1.5×").assertIsDisplayed()
             } finally {
                 compose.runOnIdle { manager.release() }
             }

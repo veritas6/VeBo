@@ -8,9 +8,14 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.text.TextLayoutResult
 import com.weiboreopen.app.design.WeiboDesignTheme
 import com.weiboreopen.app.ui.discover.DiscoverAction
 import com.weiboreopen.app.ui.discover.DiscoverBrowsePositions
@@ -42,6 +47,51 @@ class PullToRefreshConsistencyTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val discoveryList = hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)
+
+    @Test
+    fun standaloneSearchHasOneHeaderAndOnlyTheRanking() {
+        var closed = false
+        val actions = mutableListOf<DiscoverAction>()
+        val hidden = mutableStateOf(false)
+        val lists = DiscoverLists(LazyListState(), LazyListState(), LazyListState(), emptyList(), emptyList())
+        compose.setContent {
+            WeiboDesignTheme(darkTheme = true) {
+                DiscoverScreen(
+                    DiscoverUiState(
+                        recentSearches = listOf("星空", "海边", "晚风", "月光"),
+                        hotTopics = listOf(HotTopicRow(1, "星河", "1200", null)),
+                        hideSearchHotTopics = hidden.value,
+                    ),
+                    { actions.add(it) },
+                    lists,
+                    onBack = { closed = true },
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("搜索用户和微博").assertExists()
+        compose.onNodeWithText("搜索微博").assertDoesNotExist()
+        compose.onNodeWithText("热门动态").assertDoesNotExist()
+        compose.onNodeWithText("星河").assertExists()
+        val heading = mutableListOf<TextLayoutResult>()
+        val topic = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("热搜榜").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(heading) }
+        val topicText = compose.onNodeWithText("星河", useUnmergedTree = true)
+        topicText.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(topic) }
+        val topicStyle = topic[0].layoutInput.style
+        val headingStyle = heading[0].layoutInput.style
+        assertEquals(topicStyle.color, headingStyle.color)
+        compose.runOnIdle { hidden.value = true }
+        compose.onNodeWithText("热搜榜").assertDoesNotExist()
+        compose.onNodeWithText("查看全部 4 条").assertDoesNotExist()
+        val first = compose.onNodeWithText("星空")
+        val second = compose.onNodeWithText("海边")
+        assertEquals(first.fetchSemanticsNode().boundsInRoot.top, second.fetchSemanticsNode().boundsInRoot.top)
+        first.performClick()
+        compose.onNodeWithContentDescription("删除搜索记录：海边").performClick()
+        assertEquals(listOf(DiscoverAction.SubmitSearch("星空"), DiscoverAction.DeleteRecent("海边")), actions)
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.runOnIdle { assertTrue(closed) }
+    }
 
     @Test
     fun shortHotFeedDoesNotClampTheTopicViewport() {

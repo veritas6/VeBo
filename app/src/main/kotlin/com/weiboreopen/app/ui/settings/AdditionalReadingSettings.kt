@@ -79,7 +79,7 @@ internal fun ReadingSwitch(
         Text(
             title,
             Modifier.weight(1f),
-            style = WeiboTypography.bodyPrimary,
+            style = WeiboTypography.controlLabel,
             color = LocalWeiboColors.current.textPrimary,
         )
         WeiboSwitch(checked, onChange, modifier = Modifier.semantics { contentDescription = title })

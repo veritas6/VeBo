@@ -512,7 +512,7 @@ class SelectorTest(unittest.TestCase):
             field = (f'<node package="{PACKAGE}" class="android.widget.EditText" '
                      f'text="{text}" content-desc="" focused="{str(focused).lower()}" '
                      'bounds="[138,302][1016,386]"/>')
-            return tree(node(desc='返回'), node('搜索微博'), field, node(desc='搜索微博'), *extra)
+            return tree(node(desc='返回'), node('搜索用户和微博'), field, node(desc='搜索用户和微博'), *extra)
 
         search_button = (f'<node package="{PACKAGE}" clickable="true" enabled="true" '
                          'bounds="[900,132][1080,258]">'
@@ -637,7 +637,7 @@ class SelectorTest(unittest.TestCase):
         with patch('verify_ui_journeys.active_ui', side_effect=[home, sheet]), \
                 patch.object(j, 'require_fixture_foreground'), \
                 patch('verify_ui_journeys.time.monotonic', side_effect=[0, 0, 13]):
-            with self.assertRaisesRegex(HarnessError, '返回, 搜索微博'):
+            with self.assertRaisesRegex(HarnessError, '返回, 搜索用户和微博'):
                 search_fixture(j, 'giffixture', '动图验收 giffixture')
         j.adb.shell.assert_called_once_with('input', 'tap', '1017', '195')
         self.assertEqual(["search-home-before", "search-tap", "wait-timeout"],

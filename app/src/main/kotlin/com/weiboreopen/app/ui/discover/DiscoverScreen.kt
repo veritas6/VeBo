@@ -1,6 +1,7 @@
 package com.weiboreopen.app.ui.discover
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +17,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -53,6 +57,7 @@ import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.design.pressScaleClickable
 import com.weiboreopen.app.design.trailingFooterItem
 import com.weiboreopen.app.ui.components.CompactSearchField
+import com.weiboreopen.app.ui.components.SearchFieldStyle
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.app.ui.components.SocialIconButton
@@ -65,6 +70,7 @@ internal fun DiscoverScreen(
     onAction: (DiscoverAction) -> Unit,
     lists: DiscoverLists,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -81,11 +87,14 @@ internal fun DiscoverScreen(
             CompactSearchField(
                 state.query,
                 { onAction(DiscoverAction.ChangeQuery(it)) },
-                "搜索微博",
+                "搜索用户和微博",
                 Modifier.padding(horizontal = WeiboSpacing.listHorizontal, vertical = WeiboSpacing.small),
                 onSubmit = { submit(state.query) },
+                style = SearchFieldStyle(onBack = onBack),
             )
-            if (state.query.isBlank()) {
+            if (state.isBrowsing && onBack != null) {
+                DiscoveryList(state, onAction, submit, lists, standalone = true)
+            } else if (state.isBrowsing) {
                 BrowsePager(state, lists, onAction, recent = {
                     if (state.recentSearches.isNotEmpty()) RecentSearches(state, onAction, submit)
                 }) { page, position ->
@@ -107,11 +116,12 @@ private fun DiscoveryList(
     onSelect: (String) -> Unit,
     lists: DiscoverLists,
     modifier: Modifier = Modifier,
+    standalone: Boolean = false,
 ) {
     val cards = lists.hotCards
     val refreshHot = { onAction(DiscoverAction.RefreshHot) }
     val refreshFeed = { onAction(DiscoverAction.RefreshHotFeed) }
-    val topicsTab = state.browseTab == DiscoverBrowseTab.HotTopics
+    val topicsTab = standalone || state.browseTab == DiscoverBrowseTab.HotTopics
     val refreshing = if (topicsTab) state.hotLoading else state.hotFeedLoading
     val onPullRefresh = if (topicsTab) refreshHot else refreshFeed
     WeiboPullToRefreshBox(
@@ -125,11 +135,24 @@ private fun DiscoveryList(
             state = lists.browse,
             contentPadding = PaddingValues(bottom = LocalHomeDockPadding.current),
         ) {
-            if (state.hideSearchHotTopics) {
-                if (state.recentSearches.isNotEmpty()) {
-                    item(key = "recent", contentType = "section") { RecentSearches(state, onAction, onSelect) }
+            if ((standalone || state.hideSearchHotTopics) && state.recentSearches.isNotEmpty()) {
+                item(key = "recent", contentType = "section") {
+                    RecentSearches(state, onAction, onSelect, compact = standalone)
                 }
-                return@LazyColumn
+            }
+            if (state.hideSearchHotTopics) return@LazyColumn
+            if (standalone) {
+                item(key = "ranking", contentType = "heading") {
+                    Row(Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "热搜榜",
+                            Modifier.weight(1f).semantics { heading() },
+                            color = LocalWeiboColors.current.textPrimary,
+                            style = WeiboTypography.titleMedium,
+                        )
+                        SocialIconButton(SocialGlyph.Refresh, refreshHot, label = "刷新热搜榜")
+                    }
+                }
             }
             if (topicsTab) {
                 hotTopics(state, refreshHot, onSelect)
@@ -202,6 +225,7 @@ private fun RecentSearches(
     onAction: (DiscoverAction) -> Unit,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     var clear by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -222,10 +246,14 @@ private fun RecentSearches(
             )
             SocialIconButton(SocialGlyph.Trash, { clear = true }, label = "清空搜索记录")
         }
-        (if (expanded) terms else terms.take(RECENT_PREVIEW_COUNT)).forEach { term ->
-            RecentSearchRow(term, { onSelect(term) }, { onAction(DiscoverAction.DeleteRecent(term)) })
+        if (compact) {
+            RecentChips(terms, onSelect) { onAction(DiscoverAction.DeleteRecent(it)) }
+        } else {
+            (if (expanded) terms else terms.take(RECENT_PREVIEW_COUNT)).forEach { term ->
+                RecentSearchRow(term, { onSelect(term) }, { onAction(DiscoverAction.DeleteRecent(term)) })
+            }
         }
-        if (terms.size > RECENT_PREVIEW_COUNT) {
+        if (!compact && terms.size > RECENT_PREVIEW_COUNT) {
             WeiboButton(
                 if (expanded) "收起记录" else "查看全部 ${terms.size} 条",
                 { expanded = !expanded },
@@ -240,6 +268,39 @@ private fun RecentSearches(
             onAction(DiscoverAction.ClearRecent)
             clear = false
         })
+    }
+}
+
+@Composable
+private fun RecentChips(
+    terms: List<String>,
+    onSelect: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    val colors = LocalWeiboColors.current
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.small),
+    ) {
+        terms.forEach { term ->
+            Row(
+                Modifier.clip(CircleShape).background(colors.surfaceElevated),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    term,
+                    Modifier
+                        .widthIn(min = 48.dp, max = 196.dp)
+                        .pressScaleClickable(onClick = { onSelect(term) }, role = Role.Button)
+                        .padding(start = 16.dp, top = 14.dp, bottom = 14.dp),
+                    style = WeiboTypography.bodyPrimary,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                SocialIconButton(SocialGlyph.Close, { onDelete(term) }, label = "删除搜索记录：$term")
+            }
+        }
     }
 }
 

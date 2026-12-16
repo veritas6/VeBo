@@ -66,16 +66,20 @@ internal class AjaxTransport private constructor(
     suspend fun searchWebPage(
         query: String,
         page: Int,
+        users: Boolean = false,
     ): ApiResult {
-        check(online && webImBase == WEB_IM_BASE)
+        check(online)
+        val searchBase = if (base.host in LOOPBACK_HOSTS) base else SEARCH_WEB_BASE
         val target =
-            SEARCH_WEB_BASE
+            searchBase
                 .newBuilder()
+                .encodedPath(if (users) "/user" else "/weibo")
                 .addQueryParameter("q", query)
                 .apply { if (page > 1) addQueryParameter("page", page.toString()) }
                 .build()
         return sendHtml(target, referer = "https://s.weibo.com/") { body, status, elapsed ->
-            val payload = SearchHtmlParser.toSearchPayload(body, page)
+            val payload = if (users) UserSearchHtml.parse(body) else SearchHtmlParser.toSearchPayload(body, page)
+            if (payload == null) return@sendHtml ApiResult.Failure(status, elapsed, "无法解析用户搜索结果", FailureStage.Schema)
             ApiResult.Success(status, elapsed, payload)
         }
     }
@@ -163,7 +167,7 @@ internal class AjaxTransport private constructor(
         private const val WEB_IM_ORIGIN = "https://api.weibo.com"
         private const val WEB_IM_REFERER = "$WEB_IM_ORIGIN/chat"
         private val WEB_IM_BASE = "$WEB_IM_ORIGIN/webim/2/direct_messages/".toHttpUrl()
-        private val SEARCH_WEB_BASE = "https://s.weibo.com/weibo".toHttpUrl()
+        private val SEARCH_WEB_BASE = "https://s.weibo.com/".toHttpUrl()
         private val JSON = "application/json; charset=UTF-8".toMediaType()
         private val LOOPBACK_HOSTS = setOf("127.0.0.1", "10.0.2.2")
 

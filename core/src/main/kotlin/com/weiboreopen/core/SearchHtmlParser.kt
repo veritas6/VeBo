@@ -249,7 +249,7 @@ internal object SearchHtmlParser {
         }
     }
 
-    private fun cleanHtml(raw: String): String {
+    internal fun cleanHtml(raw: String): String {
         val unfolded = foldLinks.replace(raw, "")
         val withNewlines = htmlBreak.replace(unfolded, "\n")
         val stripped = htmlTag.replace(withNewlines, "")

@@ -45,7 +45,7 @@ internal fun LauncherIconSettings(modifier: Modifier = Modifier) {
                 Text(
                     "夜读鸮",
                     color = colors.textPrimary,
-                    style = WeiboTypography.bodyPrimary.copy(fontWeight = FontWeight.Medium),
+                    style = WeiboTypography.controlLabel,
                 )
                 SettingsNote("默认为经典款。切换后，桌面图标可能稍后更新。")
             }

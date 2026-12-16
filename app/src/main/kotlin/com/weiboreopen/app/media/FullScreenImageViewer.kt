@@ -29,8 +29,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,7 +82,6 @@ import com.weiboreopen.app.design.SyncDialogSystemBars
 import com.weiboreopen.app.design.rememberReducedMotion
 import com.weiboreopen.app.design.rememberScreenTransition
 import com.weiboreopen.app.ui.components.SocialGlyph
-import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.app.ui.components.SocialIconButton
 import com.weiboreopen.core.PostMedia
 import com.weiboreopen.core.SingleExoPlayerManager
@@ -258,8 +255,6 @@ private fun LivePhotoLifecycle(
     PauseMediaOnStop(live::stop)
 }
 
-private val ViewerMenuSurface = Color(0xF21C1C1F)
-
 @Composable
 private fun ViewerControls(
     page: PagerState,
@@ -352,41 +347,25 @@ private fun ImageViewerOverflow(
             label = "更多图片选项",
             tint = Color.White,
         )
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            containerColor = ViewerMenuSurface,
-            shape = RoundedCornerShape(14.dp),
-        ) {
-            ViewerDarkMenuItem(SocialGlyph.Download, "下载图片") {
-                open = false
-                actions.onSaveOriginal(picture)
-            }
-            onSaveAll?.let { saveAll ->
-                ViewerDarkMenuItem(SocialGlyph.Download, "下载全部 $pageCount 张") {
+        if (open) {
+            MediaOptionsSheet(onDismiss = { open = false }) {
+                MediaOption(SocialGlyph.Download, "下载图片") {
                     open = false
-                    saveAll()
+                    actions.onSaveOriginal(picture)
                 }
-            }
-            ViewerDarkMenuItem(SocialGlyph.Share, "系统分享") {
-                open = false
-                actions.onShare(picture)
+                onSaveAll?.let { saveAll ->
+                    MediaOption(SocialGlyph.Photo, "下载全部 $pageCount 张") {
+                        open = false
+                        saveAll()
+                    }
+                }
+                MediaOption(SocialGlyph.Share, "系统分享") {
+                    open = false
+                    actions.onShare(picture)
+                }
             }
         }
     }
-}
-
-@Composable
-private fun ViewerDarkMenuItem(
-    glyph: SocialGlyph,
-    label: String,
-    onClick: () -> Unit,
-) {
-    DropdownMenuItem(
-        text = { Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge) },
-        leadingIcon = { SocialIcon(glyph, Color.White.copy(alpha = 0.85f), Modifier.size(18.dp)) },
-        onClick = onClick,
-    )
 }
 
 @Composable

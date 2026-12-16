@@ -67,6 +67,7 @@ import com.weiboreopen.app.design.tabCenter
 import com.weiboreopen.app.design.tabIndicator
 import com.weiboreopen.app.design.trailingFooterItem
 import com.weiboreopen.app.rememberPreparedCards
+import com.weiboreopen.app.ui.components.SearchFieldStyle
 import com.weiboreopen.app.ui.components.VerifiedBadge
 import com.weiboreopen.app.ui.components.currentAvatarShape
 import com.weiboreopen.app.ui.components.rememberAvatarRequest
@@ -288,7 +289,7 @@ internal fun ProfileSearch(
             hint = "搜索微博",
             modifier = Modifier.weight(1f),
             onSubmit = submit,
-            embedded = true,
+            style = SearchFieldStyle(embedded = true),
         )
         Box(
             Modifier

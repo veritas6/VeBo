@@ -237,10 +237,13 @@ private class AjaxSocialDiscovery(
         page: Int,
     ): WeiboResult<UserPage> =
         if (transport.online) {
-            if (page > 1) {
-                WeiboResult.Success(UserPage(emptyList(), null))
+            val response = transport.searchWebPage(query, page, users = true)
+            if (page == 1 && response is ApiResult.Failure && response.stage == FailureStage.Schema) {
+                transport.get("profile/info", "screen_name" to query.removePrefix("@")).parseRequired { body ->
+                    payloads.userProfile(body)?.let { UserPage(listOf(it), null) }
+                }
             } else {
-                transport.get("side/search", "q" to query).parse(social::users)
+                response.parse(social::users)
             }
         } else {
             transport.get("search/users", "q" to query, "page" to page.toString()).parse(social::users)

@@ -78,6 +78,8 @@ class SingleExoPlayerManager(
             ExoPlayer
                 .Builder(context)
                 .setMediaSourceFactory(mediaSource)
+                .setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
+                .setHandleAudioBecomingNoisy(true)
                 .build()
                 .apply {
                     addAnalyticsListener(PlayerEvidenceListener())

@@ -152,6 +152,10 @@ class DirectMessagePressMenuTest {
         compose.runOnIdle { links.forEach { assertTrue(it.action()) } }
         bubble.performSemanticsAction(SemanticsActions.OnLongClick)
         assertAnchor(bubble.fetchSemanticsNode().boundsInRoot.center)
+        val copy = compose.onNodeWithText("复制").fetchSemanticsNode().boundsInRoot
+        val delete = compose.onNodeWithText("删除消息").fetchSemanticsNode().boundsInRoot
+        assertEquals(copy.center.y, delete.center.y, 1f)
+        assertTrue(copy.right <= delete.left)
         compose.onNodeWithText("删除消息").performClick()
         compose.onNodeWithText("删除这条私信？").assertExists()
         assertTrue(deleted.isEmpty())

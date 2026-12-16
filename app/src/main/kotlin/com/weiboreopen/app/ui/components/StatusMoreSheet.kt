@@ -247,7 +247,7 @@ private fun MoreRow(
         if (glyph != null) {
             SocialIcon(glyph, if (danger) colors.danger else colors.textSecondary, Modifier.size(18.dp))
         }
-        Text(label, color = if (danger) colors.danger else colors.textPrimary, style = WeiboTypography.bodyPrimary)
+        Text(label, color = if (danger) colors.danger else colors.textPrimary, style = WeiboTypography.actionLabel)
     }
 }
 

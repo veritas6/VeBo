@@ -256,7 +256,7 @@ private fun ShareQuickTile(
         }
         Text(
             label,
-            style = WeiboTypography.caption.copy(fontWeight = FontWeight.Medium),
+            style = WeiboTypography.caption.copy(fontWeight = FontWeight.SemiBold),
             color = colors.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -283,7 +283,7 @@ private fun SystemShareFallbackButton(onClick: () -> Unit) {
         SocialIcon(SocialGlyph.Share, colors.textPrimary, Modifier.size(17.dp))
         Text(
             "系统分享",
-            style = WeiboTypography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            style = WeiboTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = colors.textPrimary,
         )
     }

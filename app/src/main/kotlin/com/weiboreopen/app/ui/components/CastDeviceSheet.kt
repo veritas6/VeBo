@@ -130,7 +130,7 @@ private fun CastDeviceRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SocialIcon(SocialGlyph.Cast, colors.textSecondary)
-        Text(device.name, Modifier.weight(1f), color = colors.textPrimary, style = WeiboTypography.bodySecondary)
+        Text(device.name, Modifier.weight(1f), color = colors.textPrimary, style = WeiboTypography.actionLabel)
         if (connectingId == device.id) Text("连接中…", color = colors.textSecondary, style = WeiboTypography.caption)
     }
 }

@@ -161,7 +161,7 @@ internal fun ComposeDeclarationPanel(
                 "内容可能引人不适，请谨慎观看",
                 Modifier.weight(1f),
                 color = colors.textPrimary,
-                style = WeiboTypography.bodyPrimary,
+                style = WeiboTypography.controlLabel,
             )
             Checkbox(checked = pendingWarning, onCheckedChange = null)
         }

@@ -148,7 +148,7 @@ private fun SettingsNavigationRowContent(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 title,
-                style = WeiboTypography.bodyPrimary.copy(fontWeight = FontWeight.Medium),
+                style = WeiboTypography.controlLabel,
                 color = colors.textPrimary,
             )
             note?.let { SettingsNote(it) }

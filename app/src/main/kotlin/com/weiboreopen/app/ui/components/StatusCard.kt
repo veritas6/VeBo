@@ -531,7 +531,7 @@ private fun MenuAction(
     close: () -> Unit,
     onClick: () -> Unit,
 ) {
-    DropdownMenuItem(text = { Text(label, style = WeiboTypography.bodySecondary) }, onClick = {
+    DropdownMenuItem(text = { Text(label, style = WeiboTypography.actionLabel) }, onClick = {
         close()
         onClick()
     })

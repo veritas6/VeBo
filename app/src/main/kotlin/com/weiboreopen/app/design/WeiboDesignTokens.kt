@@ -121,6 +121,8 @@ object WeiboTypography {
     val labelMedium = systemText(13.5.sp, 18.sp, FontWeight.Medium)
     val caption = systemText(12.5.sp, 16.5.sp, FontWeight.Normal)
     val tabularCaption = caption.copy(fontFeatureSettings = "tnum")
+    val actionLabel = bodyPrimary.copy(fontWeight = FontWeight.SemiBold)
+    val controlLabel = bodyPrimary.copy(fontWeight = FontWeight.Medium)
     val tabularLabel = labelMedium.copy(fontFeatureSettings = "tnum")
 }
 

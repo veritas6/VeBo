@@ -31,6 +31,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -151,6 +152,7 @@ class ImageViewerSelectionTest {
         compose.onNodeWithText("下载图片").assertDoesNotExist()
         compose.onNodeWithText("保存原图").assertDoesNotExist()
         compose.onNodeWithContentDescription("更多图片选项").performClick()
+        compose.onNodeWithTag("media-options").assertExists()
         compose.onNodeWithText("下载图片").assertExists()
         compose.onNodeWithText("系统分享").assertExists()
         compose.onNodeWithText("保存原图").assertDoesNotExist()

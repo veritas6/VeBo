@@ -206,7 +206,7 @@ private fun SettingsChoiceRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SocialIcon(glyph, colors.textSecondary)
-            Text(label, Modifier.weight(1f), style = WeiboTypography.bodyPrimary, color = colors.textPrimary)
+            Text(label, Modifier.weight(1f), style = WeiboTypography.controlLabel, color = colors.textPrimary)
             Text(options[selected], style = WeiboTypography.caption, color = colors.textSecondary)
             SettingsChevron()
         }

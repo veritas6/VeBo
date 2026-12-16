@@ -69,6 +69,7 @@ import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.design.rememberReducedMotion
 import com.weiboreopen.app.design.rememberWeiboHaptics
 import com.weiboreopen.app.ui.components.CompactSearchField
+import com.weiboreopen.app.ui.components.SearchFieldStyle
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.app.ui.components.SocialIconButton
@@ -593,7 +594,7 @@ internal fun ComposeEmojiPanel(
             onChange = { if (!frozen) query = it },
             hint = "搜索表情",
             modifier = Modifier.padding(top = WeiboSpacing.small),
-            embedded = true,
+            style = SearchFieldStyle(embedded = true),
         )
         if (filtered.isEmpty()) {
             Text(

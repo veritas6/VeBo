@@ -156,7 +156,7 @@ internal class VideoGestures(
 
     fun beginSpeedBoost() {
         axis = VideoGestureAxis.None
-        hud = "2.0× 倍速快进中"
+        hud = null
     }
 
     fun finish(onSeek: (Long) -> Unit) {

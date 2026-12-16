@@ -133,7 +133,7 @@ private fun MediaPreferenceSwitch(
         horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.medium),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = WeiboTypography.bodyPrimary, color = LocalWeiboColors.current.textPrimary)
+            Text(title, style = WeiboTypography.controlLabel, color = LocalWeiboColors.current.textPrimary)
             SettingsNote(note)
         }
         WeiboSwitch(

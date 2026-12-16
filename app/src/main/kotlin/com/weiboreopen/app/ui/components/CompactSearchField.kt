@@ -47,6 +47,11 @@ internal fun contrastRatio(
     return (maxOf(a, b) + CONTRAST_OFFSET) / (minOf(a, b) + CONTRAST_OFFSET)
 }
 
+internal class SearchFieldStyle(
+    val embedded: Boolean = false,
+    val onBack: (() -> Unit)? = null,
+)
+
 /** One shared search control: one field, one clear icon, no competing submit button. */
 @Composable
 internal fun CompactSearchField(
@@ -55,8 +60,11 @@ internal fun CompactSearchField(
     hint: String,
     modifier: Modifier = Modifier,
     onSubmit: () -> Unit = {},
-    embedded: Boolean = false,
+    style: SearchFieldStyle = SearchFieldStyle(),
 ) {
+    val embedded = style.embedded
+    val onBack = style.onBack
+    val inset = if (embedded) 12.dp else WeiboSpacing.large
     val colors = LocalWeiboColors.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var focused by remember { mutableStateOf(false) }
@@ -65,11 +73,15 @@ internal fun CompactSearchField(
             .fillMaxWidth()
             .heightIn(min = if (embedded) 44.dp else 48.dp)
             .capsuleInputSurface(colors, focused)
-            .padding(start = if (embedded) 12.dp else WeiboSpacing.large, end = WeiboSpacing.xSmall),
+            .padding(start = if (onBack != null) 0.dp else inset, end = WeiboSpacing.xSmall),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.small),
     ) {
-        SocialIcon(SocialGlyph.Search, if (focused) colors.accent else colors.textTertiary, Modifier.size(18.dp))
+        if (onBack == null) {
+            SocialIcon(SocialGlyph.Search, if (focused) colors.accent else colors.textTertiary, Modifier.size(18.dp))
+        } else {
+            SocialIconButton(SocialGlyph.Back, onBack, tint = colors.textPrimary)
+        }
         BasicTextField(
             value = query,
             onValueChange = onChange,

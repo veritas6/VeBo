@@ -1,6 +1,7 @@
 package com.weiboreopen.app.media
 
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.util.Rational
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -41,10 +41,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -54,6 +56,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -308,8 +311,16 @@ private fun VideoInteractiveContent(
     var interacting by remember { mutableStateOf(false) }
     val gestures = rememberVideoGestures()
     val toggle = { controlsVisible = !controlsVisible }
-    LaunchedEffect(controlsVisible, state.isPlaying, gestures.hud, interacting, state.index, controls.fullscreen) {
-        val canHide = controlsVisible && state.isPlaying
+    LaunchedEffect(
+        controlsVisible,
+        state.speedBoostActive,
+        state.isPlaying,
+        gestures.hud,
+        interacting,
+        state.index,
+        controls.fullscreen,
+    ) {
+        val canHide = controlsVisible && state.isPlaying && !state.speedBoostActive
         if (canHide && gestures.hud == null && !interacting) {
             delay(CONTROLS_HIDE_DELAY_MS)
             controlsVisible = false
@@ -317,7 +328,7 @@ private fun VideoInteractiveContent(
     }
     Box(Modifier.fillMaxSize()) {
         VideoGestureLayer(state, gestures, gesturesEnabled, controlsVisible, toggle)
-        MediaChrome(controlsVisible || state.error != null) {
+        MediaChrome(controlsVisible || state.speedBoostActive || state.error != null) {
             VideoOverlayControls(
                 state,
                 actions,
@@ -399,7 +410,8 @@ private fun VideoOverlayControls(
     modifier: Modifier = Modifier,
     onInteraction: (Boolean) -> Unit,
 ) {
-    Box(modifier.padding(12.dp)) {
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    Box(modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
         SocialIconButton(
             SocialGlyph.Back,
             controls.close,
@@ -413,15 +425,25 @@ private fun VideoOverlayControls(
         if (state.error != null) {
             VideoError(state, actions.onOfficialLogin, Modifier.align(Alignment.Center))
         } else {
-            VideoSecondaryTools(state, actions, controls, onInteraction, Modifier.align(Alignment.TopEnd))
+            VideoSecondaryTools(state, actions, controls, onInteraction, landscape, Modifier.align(Alignment.TopEnd))
             Column(
-                Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f)))),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (state.clipCount > 1) VideoClipList(state)
-                VideoProgress(state, onInteraction = onInteraction)
-                VideoTransport(state, controls, onInteraction)
+                if (landscape) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PlayButton(state)
+                        VideoProgress(state, Modifier.weight(1f), onInteraction)
+                        RemainingTime(state)
+                    }
+                } else {
+                    VideoProgress(state, onInteraction = onInteraction)
+                    VideoTransport(state, controls, onInteraction)
+                }
             }
         }
         if (state.error != null && state.clipCount > 1) {
@@ -501,13 +523,9 @@ private fun VideoProgress(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(MediaControlsBackground, MaterialTheme.shapes.medium)
-                .padding(horizontal = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val timeStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
-        Text(mediaTime(displayed), color = Color.White, style = timeStyle)
         VideoSeekBar(
             progress = progress,
             onValueChange = {
@@ -523,69 +541,71 @@ private fun VideoProgress(
             modifier = Modifier.weight(1f),
             previewLabel = if (scrubbing != null) "${mediaTime(displayed)} / ${mediaTime(duration)}" else null,
         )
-        Text(mediaTime(duration), color = Color.White, style = timeStyle)
     }
 }
 
-/**
- * V2 locked primary video bottom floating pill order:
- * [Play/Pause] -> [Speed 0.5x..2.0x] -> [Resolution] -> [Fullscreen].
- */
+@Composable
+private fun RemainingTime(state: VideoOverlayState) {
+    Text(
+        "-" + mediaTime((state.durationMs - state.positionMs).coerceAtLeast(0L)),
+        color = Color.White,
+        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+        maxLines = 1,
+    )
+}
+
+@Composable
+private fun PlayButton(state: VideoOverlayState) {
+    SocialIconButton(
+        if (state.playWhenReady) SocialGlyph.Pause else SocialGlyph.Play,
+        state::togglePlayback,
+        enabled = state.variant != null,
+        tint = Color.White,
+    )
+}
+
 @Composable
 private fun VideoTransport(
     state: VideoOverlayState,
     controls: VideoControlActions,
     onInteraction: (Boolean) -> Unit,
 ) {
-    Row(
-        modifier =
-            Modifier
-                .testTag("videoTransport")
-                .background(MediaControlsBackground, CircleShape)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        VideoTransportButton(
-            if (state.playWhenReady) SocialGlyph.Pause else SocialGlyph.Play,
-            state::togglePlayback,
-            enabled = state.variant != null,
-            primary = true,
-        )
-        VideoSpeed(state, onInteraction)
-        val variants = state.clip.variants
-        val current = state.variant
-        if (current != null && variants.isNotEmpty()) {
-            VideoOptions(
-                label = playbackLabel(current.quality, current.height),
-                items = variants,
-                itemLabel = { playbackLabel(it.quality, it.height) },
-                onSelect = state::changeQuality,
-                onInteraction = onInteraction,
-                selectedItem =
-                    variants.firstOrNull { it.quality == current.quality && it.height == current.height } ?: current,
-            )
-        }
-        SocialIconButton(
-            glyph = if (controls.fullscreen) SocialGlyph.FullscreenExit else SocialGlyph.Fullscreen,
-            onClick = controls.toggleFullscreen,
-            modifier = Modifier.size(48.dp).clip(CircleShape),
-            label = if (controls.fullscreen) "退出全屏" else "切换全屏",
-            tint = Color.White,
-        )
+    Row(Modifier.fillMaxWidth().testTag("videoTransport"), verticalAlignment = Alignment.CenterVertically) {
+        PlayButton(state)
+        Box(Modifier.weight(1f)) { RemainingTime(state) }
+        VideoTools(state, controls, onInteraction)
     }
 }
 
-/**
- * V2 top-right tools: muted status indicator circle right next to the overflow menu (tap to unmute),
- * plus '...' overflow containing Mute toggle, PiP, Save video, and Cast.
- */
+@Composable
+private fun VideoTools(
+    state: VideoOverlayState,
+    controls: VideoControlActions,
+    onInteraction: (Boolean) -> Unit,
+) {
+    VideoSpeed(state, onInteraction)
+    SocialIconButton(
+        if (state.muted) SocialGlyph.VolumeOff else SocialGlyph.VolumeOn,
+        state::toggleMute,
+        label = if (state.muted) "已静音，点按取消静音" else "静音播放",
+        tint = Color.White,
+    )
+    SocialIconButton(
+        glyph = if (controls.fullscreen) SocialGlyph.FullscreenExit else SocialGlyph.Fullscreen,
+        onClick = controls.toggleFullscreen,
+        label = if (controls.fullscreen) "退出全屏" else "切换全屏",
+        tint = Color.White,
+    )
+    controls.requestPip?.let { SocialIconButton(SocialGlyph.PictureInPicture, it, tint = Color.White) }
+}
+
 @Composable
 private fun VideoSecondaryTools(
     state: VideoOverlayState,
     actions: VideoPlayerActions,
     controls: VideoControlActions,
     onInteraction: (Boolean) -> Unit,
+    landscape: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val diagnostics = LocalPipDiagnostics.current
@@ -597,19 +617,10 @@ private fun VideoSecondaryTools(
         diagnostics?.sample("mute_after")
     }
     Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.background(MediaControlsBackground, CircleShape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (state.muted) {
-            SocialIconButton(
-                glyph = SocialGlyph.VolumeOff,
-                onClick = toggleMute,
-                modifier = Modifier.size(48.dp).clip(CircleShape).background(MediaControlsBackground),
-                label = "已静音，点按取消静音",
-                tint = Color.White,
-            )
-        }
+        if (landscape) VideoTools(state, controls, onInteraction)
         Box {
             SocialIconButton(
                 glyph = SocialGlyph.More,
@@ -617,14 +628,13 @@ private fun VideoSecondaryTools(
                     menuOpen = true
                     onInteraction(true)
                 },
-                modifier = Modifier.size(48.dp).clip(CircleShape).background(MediaControlsBackground),
+                modifier = Modifier.size(48.dp),
                 label = "更多视频选项",
                 tint = Color.White,
             )
             VideoOverflowMenu(
                 expanded = menuOpen,
-                muted = state.muted,
-                hasVariant = state.variant != null,
+                state = state,
                 onDismiss = {
                     menuOpen = false
                     onInteraction(false)
@@ -651,49 +661,67 @@ private data class VideoOverflowActions(
 @Composable
 private fun VideoOverflowMenu(
     expanded: Boolean,
-    muted: Boolean,
-    hasVariant: Boolean,
+    state: VideoOverlayState,
     onDismiss: () -> Unit,
     actions: VideoOverflowActions,
 ) {
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        containerColor = VideoDarkMenuSurface,
-        shape = RoundedCornerShape(14.dp),
-    ) {
-        DropdownMenuItem(
-            text = { Text(if (muted) "取消静音" else "静音", color = Color.White) },
-            onClick = {
-                onDismiss()
-                actions.onToggleMute()
-            },
-        )
-        actions.onRequestPip?.let { pip ->
-            DropdownMenuItem(
-                text = { Text("画中画", color = Color.White) },
-                onClick = {
-                    onDismiss()
-                    pip()
-                },
-            )
+    if (!expanded) return
+    val diagnostics = LocalPipDiagnostics.current
+    MediaOptionsSheet(onDismiss) {
+        MediaSpeedSelector(playbackSpeeds, state.speed) {
+            diagnostics?.event("speed_selected", "selected=$it")
+            state.speed = it
+            diagnostics?.sample("speed_applied")
         }
-        DropdownMenuItem(
-            text = { Text("保存视频", color = if (hasVariant) Color.White else Color.White.copy(alpha = 0.4f)) },
-            enabled = hasVariant,
-            onClick = {
+        VideoSheetQuality(state)
+        MediaOption(SocialGlyph.VolumeOff, if (state.muted) "取消静音" else "静音") {
+            onDismiss()
+            actions.onToggleMute()
+        }
+        actions.onRequestPip?.let { pip ->
+            MediaOption(SocialGlyph.PictureInPicture, "画中画") {
                 onDismiss()
-                actions.onSave()
-            },
-        )
-        DropdownMenuItem(
-            text = { Text("投屏播放", color = if (hasVariant) Color.White else Color.White.copy(alpha = 0.4f)) },
-            enabled = hasVariant,
-            onClick = {
-                onDismiss()
-                actions.onCast()
-            },
-        )
+                pip()
+            }
+        }
+        MediaOption(SocialGlyph.Download, "保存视频", enabled = state.variant != null) {
+            onDismiss()
+            actions.onSave()
+        }
+        MediaOption(SocialGlyph.Cast, "投屏播放", enabled = state.variant != null) {
+            onDismiss()
+            actions.onCast()
+        }
+    }
+}
+
+@Composable
+private fun VideoSheetQuality(state: VideoOverlayState) {
+    val current = state.variant ?: return
+    val variants = state.clip.variants
+    if (variants.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    MediaOption(SocialGlyph.Settings, "清晰度", detail = playbackLabel(current.quality, current.height)) {
+        open = !open
+    }
+    if (open) {
+        variants.forEach { variant ->
+            val selected =
+                variant.url == current.url ||
+                    (
+                        variants.none { it.url == current.url } &&
+                            variant.quality == current.quality &&
+                            variant.height == current.height
+                    )
+            MediaOption(
+                if (selected) SocialGlyph.Check else SocialGlyph.Video,
+                playbackLabel(variant.quality, variant.height),
+                isSelected = selected,
+            ) {
+                open = false
+                if (!selected) state.changeQuality(variant)
+            }
+        }
     }
 }
 
@@ -722,29 +750,7 @@ private fun VideoSpeed(
     onInteraction: (Boolean) -> Unit,
 ) {
     val diagnostics = LocalPipDiagnostics.current
-    VideoOptions(
-        label = "${state.speed}×",
-        items = playbackSpeeds,
-        itemLabel = { "$it×" },
-        onSelect = {
-            diagnostics?.event("speed_selected", "selected=$it")
-            state.speed = it
-            diagnostics?.sample("speed_applied")
-        },
-        onInteraction = onInteraction,
-        selectedItem = state.speed,
-    )
-}
-
-@Composable
-private fun <T> VideoOptions(
-    label: String,
-    items: List<T>,
-    itemLabel: (T) -> String,
-    onSelect: (T) -> Unit,
-    onInteraction: (Boolean) -> Unit,
-    selectedItem: T? = null,
-) {
+    val label = if (state.speedBoostActive) "2×" else "${state.speed}×"
     var expanded by remember { mutableStateOf(false) }
     Box {
         val dismiss = {
@@ -757,6 +763,7 @@ private fun <T> VideoOptions(
                 expanded = true
                 onInteraction(true)
             },
+            modifier = Modifier.boostRing(state.speedBoostActive).semantics { contentDescription = "倍速 $label" },
             quiet = true,
         )
         DropdownMenu(
@@ -765,28 +772,26 @@ private fun <T> VideoOptions(
             containerColor = VideoDarkMenuSurface,
             shape = RoundedCornerShape(14.dp),
         ) {
-            for (item in items) {
-                val isSelected = item == selectedItem
+            for (item in playbackSpeeds) {
+                val isSelected = item == state.speed
                 DropdownMenuItem(
                     text = {
                         Text(
-                            itemLabel(item),
+                            "$item×",
                             color = if (isSelected) VideoMenuAccent else Color.White,
                             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         )
                     },
                     onClick = {
                         dismiss()
-                        onSelect(item)
+                        state.speed = item
+                        diagnostics?.event("speed_selected", "selected=$item")
+                        diagnostics?.sample("speed_applied")
                     },
                     modifier =
-                        if (selectedItem == null) {
-                            Modifier
-                        } else {
-                            Modifier.semantics {
-                                role = Role.RadioButton
-                                selected = isSelected
-                            }
+                        Modifier.semantics {
+                            role = Role.RadioButton
+                            selected = isSelected
                         },
                     trailingIcon =
                         if (isSelected) {
@@ -841,10 +846,12 @@ private class VideoOverlayState(
     var isSeekable by mutableStateOf(false)
         private set
     private var playbackSpeed by mutableFloatStateOf(1f)
-    var speedBoostActive: Boolean = false
+    private var boosting by mutableStateOf(false)
+    var speedBoostActive: Boolean
+        get() = boosting
         set(active) {
-            if (field == active) return
-            field = active
+            if (boosting == active) return
+            boosting = active
             if (playback.ownsPlayback) player.setPlaybackSpeed(if (active) 2f else playbackSpeed)
         }
     var speed: Float
@@ -867,6 +874,7 @@ private class VideoOverlayState(
         refreshing = false
         this.index = index
         clip = next
+        allowAudioFallback = true
         load(selectVariant(next.variants))
     }
 
@@ -903,13 +911,14 @@ private class VideoOverlayState(
             refreshUrl = { refreshClip(clipIndex)?.let { replacementVariant(it, source)?.url } },
         )
         if (playback.ownsPlayback) {
-            player.setPlaybackSpeed(speed)
+            player.setPlaybackSpeed(if (speedBoostActive) 2f else speed)
             player.volume = if (muted) 0f else 1f
             readPlayer()
         }
     }
 
     fun changeQuality(next: Playback) {
+        allowAudioFallback = false
         if (next != variant && playback.ownsPlayback) load(next, player.currentPosition, player.playWhenReady)
     }
 
@@ -1002,6 +1011,19 @@ private class VideoOverlayState(
         playback.close()
     }
 
+    private var allowAudioFallback = false
+
+    private fun recoverAudio() {
+        if (!allowAudioFallback || player.playbackState != Player.STATE_READY) return
+        val tracks = player.currentTracks
+        val videoSelected = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+        allowAudioFallback = false
+        if (!videoSelected || tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) return
+        val alternatives = clip.variants.filterNot { it.url == variant?.url }
+        val streams = alternatives.filter { it.width == null && it.height == null }
+        selectVariant(streams.ifEmpty { alternatives })?.let { load(it, player.currentPosition, player.playWhenReady) }
+    }
+
     private fun readPlayer() {
         readProgress()
         durationMs = player.duration.coerceAtLeast(0L)
@@ -1017,7 +1039,10 @@ private class VideoOverlayState(
                 player: Player,
                 events: Player.Events,
             ) {
-                if (playback.ownsPlayback && error == null) readPlayer()
+                if (playback.ownsPlayback && error == null) {
+                    readPlayer()
+                    recoverAudio()
+                }
             }
 
             override fun onRenderedFirstFrame() {

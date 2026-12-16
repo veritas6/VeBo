@@ -27,9 +27,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.ParallaxSwipeBackContainer
+import com.weiboreopen.app.design.SwipeBackOptions
 import com.weiboreopen.app.design.WeiboEmptyState
 import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboTypography
+import com.weiboreopen.app.ui.components.SocialGlyph
+import com.weiboreopen.app.ui.components.SocialIconButton
 import com.weiboreopen.app.ui.discover.DiscoverAction
 import com.weiboreopen.app.ui.discover.DiscoverBrowsePositions
 import com.weiboreopen.app.ui.discover.DiscoverBrowseTab
@@ -38,6 +41,7 @@ import com.weiboreopen.app.ui.discover.DiscoverScreen
 import com.weiboreopen.app.ui.discover.DiscoverUiState
 import com.weiboreopen.app.ui.discover.HotTopicRow
 import com.weiboreopen.app.ui.discover.SearchResultTab
+import com.weiboreopen.app.ui.discover.searchReveal
 import com.weiboreopen.app.ui.profile.ProfileAction
 import com.weiboreopen.app.ui.profile.ProfileScreen
 import com.weiboreopen.app.ui.profile.ProfileSearchPager
@@ -111,8 +115,11 @@ private fun SecondaryPageContent(
         return
     }
     key(page) {
+        val reveal = (page as? AppPage.Search)?.topic == ""
         ParallaxSwipeBackContainer(
             onBack = back,
+            modifier = if (reveal) Modifier.searchReveal() else Modifier,
+            options = SwipeBackOptions(animateEnter = !reveal),
         ) { exit ->
             when (page) {
                 is AppPage.Detail, AppPage.GroupManager -> Unit
@@ -120,7 +127,7 @@ private fun SecondaryPageContent(
                     AppSecondary("用户主页", exit, actions = { ProfileShareMenu(page.uid) }) {
                         ProfilePane(page, state.online, canFetch, exit)
                     }
-                is AppPage.Search -> AppSecondary("搜索微博", exit) { DiscoverPane(canFetch, page) }
+                is AppPage.Search -> DiscoverPane(canFetch, page, onBack = exit)
                 is AppPage.DirectChat -> DirectChatPane(page.peer, page.fallbackSummary, exit)
                 is AppPage.Relations -> RelationsPane(page.uid, page.followers, exit)
                 AppPage.DraftBox -> DraftBoxPane(exit)
@@ -200,6 +207,7 @@ internal fun rememberHomeDiscovery(app: AppWorkspace): Lazy<DiscoveryState> {
 private fun DiscoverPane(
     canFetch: Boolean,
     route: AppPage.Search? = null,
+    onBack: (() -> Unit)? = null,
     retapTick: FeedRetap = FeedRetap(),
 ) {
     val app = LocalAppWorkspace.current
@@ -220,9 +228,7 @@ private fun DiscoverPane(
     val searchHistoryFlow = remember(app) { app.repository.observeSearchHistory() }
     val history by searchHistoryFlow.collectAsState(initial = emptyList())
     val active = route != null || LocalHomePageActive.current
-    LaunchedEffect(owner, canFetch, initialQuery, active) {
-        if (canFetch && active) owner.ensureLoaded(initialQuery)
-    }
+    if (canFetch && active) LoadDiscovery(owner, initialQuery, hideBrowse)
     var handledRetap by remember(owner) { mutableStateOf(retapTick.sequence) }
     LaunchedEffect(retapTick.sequence) {
         if (route == null && retapTick.sequence > handledRetap) {
@@ -236,9 +242,34 @@ private fun DiscoverPane(
                 recentSearches = history.takeIf { prefs.recordSearchHistory }.orEmpty(),
                 hideSearchHotTopics = hideBrowse,
             )
-        key(app) { DiscoverScreen(uiState, owner::perform, owner.lists) }
+        key(app) { DiscoverScreen(uiState, owner::perform, owner.lists, onBack = onBack) }
     } else {
-        WeiboEmptyState("登录后可以浏览热搜和搜索微博")
+        Column {
+            if (onBack != null) {
+                SocialIconButton(SocialGlyph.Back, onBack)
+            }
+            WeiboEmptyState("登录后可以浏览热搜和搜索微博")
+        }
+    }
+}
+
+@Composable
+private fun LoadDiscovery(
+    owner: DiscoveryState,
+    initialQuery: String?,
+    hideBrowse: Boolean,
+) {
+    if (initialQuery == null || initialQuery.isNotBlank()) {
+        LaunchedEffect(owner) { owner.ensureLoaded(initialQuery) }
+    }
+    val ready = initialQuery.isNullOrBlank() || owner.state.submittedQuery != null
+    val showRanking = initialQuery != null && !hideBrowse && ready
+    if (showRanking && owner.state.isBrowsing) {
+        LaunchedEffect(owner) {
+            if (owner.state.hotTopics.isEmpty() && owner.state.hotError == null) {
+                owner.perform(DiscoverAction.RefreshHot)
+            }
+        }
     }
 }
 

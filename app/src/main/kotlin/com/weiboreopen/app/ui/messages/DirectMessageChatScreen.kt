@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.LocalWeiboColors
+import com.weiboreopen.app.design.PressMenuAction
 import com.weiboreopen.app.design.PressMenuState
 import com.weiboreopen.app.design.WeiboAdaptiveContainer
 import com.weiboreopen.app.design.WeiboDestructiveDialog
@@ -340,31 +341,21 @@ private fun BoxScope.ChatBubbleMenu(
     onRequestDelete: () -> Unit,
     onDismissDelete: () -> Unit,
 ) {
-    val colors = LocalWeiboColors.current
     WeiboPressMenu(menu) {
         actions.onCopy?.let { onCopy ->
-            DropdownMenuItem(
-                text = { Text("复制") },
-                onClick = {
-                    menu.dismiss()
-                    onCopy(entry.text)
-                },
-            )
+            PressMenuAction("复制") {
+                menu.dismiss()
+                onCopy(entry.text)
+            }
         }
         actions.onWeb?.let { openWeb ->
-            DropdownMenuItem(
-                text = { Text("网页版查看") },
-                onClick = {
-                    menu.dismiss()
-                    openWeb()
-                },
-            )
+            PressMenuAction("网页版查看") {
+                menu.dismiss()
+                openWeb()
+            }
         }
         actions.onDelete?.let {
-            DropdownMenuItem(
-                text = { Text("删除消息", color = colors.danger) },
-                onClick = onRequestDelete,
-            )
+            PressMenuAction("删除消息", destructive = true, onClick = onRequestDelete)
         }
     }
     val onDelete = actions.onDelete

@@ -377,7 +377,7 @@ def message_categories(j):
 
 def discover(j):
     j.tap("热门")
-    j.check("discover", "搜索微博", "热搜榜")
+    j.check("discover", "搜索用户和微博", "热搜榜")
 
 
 def settings(j):
@@ -445,7 +445,7 @@ def hide_hot(j):
         j.start()
         j.check("hot-hidden", "微博", "消息", absent=("热门",))
         j.tap("搜索")
-        j.check("search-still-available", "搜索微博")
+        j.check("search-still-available", "搜索用户和微博")
     finally:
         if original:
             j.start()
@@ -514,7 +514,7 @@ def hide_hot_search(j):
         time.sleep(1)
         j.start()
         j.tap("搜索")
-        j.check("hot-search-hidden", "搜索微博", absent=("热搜榜", "热门动态"))
+        j.check("hot-search-hidden", "搜索用户和微博", absent=("热搜榜", "热门动态"))
         j.start()
         search_fixture(j, "portraitfixture", "竖图验收 portraitfixture")
         j.check("search-result", "竖图验收 portraitfixture")
@@ -1036,7 +1036,7 @@ def search_fixture(j, query, body):
                          "target_bounds": node_bounds(clickable_target(xml, "搜索")[0])})
     j.adb.shell("input", "tap", str(x), str(y))
     # The standalone search page has a back affordance, not the home dock.
-    j.wait("返回", "搜索微博", absent=("全部关注 ▾", "微博", "热门", "Close sheet", "选择文字"))
+    j.wait("返回", "搜索用户和微博", absent=("全部关注 ▾", "微博", "热门", "Close sheet", "选择文字"))
     j.require_fixture_foreground()
     j.navigation.append({"event": "search-route-confirmed", "query": query})
     # Compose exports the hint on a separate View, not on the EditText itself.
@@ -1164,7 +1164,7 @@ def hot_preview(j):
         j.start()
         j.tap("热门")
         j.tap("热门动态")
-        j.wait("搜索微博")
+        j.wait("搜索用户和微博")
         preview = scroll_to(j, "查看热门评论")
         tap_node(j, preview)
         j.check("hot-comment-expanded", "收起评论预览")
@@ -1434,27 +1434,75 @@ def tap_video_control(j, label):
     j.adb.shell("input", "tap", str(x), str(y))
 
 
+def video_audio_fallback(j):
+    # The preferred 720p fixture is video-only. Only the 480p stream carries AAC.
+    search_fixture(j, "speedmutefixture", "倍速与静音恢复验收 speedmutefixture")
+    j.tap("播放视频")
+    # Use one UI snapshot before the running player's controls auto-hide.
+    x, y = clickable_point(j.wait("播放进度", "暂停"), "暂停")
+    j.adb.shell("input", "tap", str(x), str(y))
+    # A slow dump can outlast auto-hide. The first tap then only reveals
+    # controls. Pause only if the player still explicitly offers that action.
+    current = active_ui(j.adb)
+    if matching_nodes(current, "暂停"):
+        x, y = clickable_point(current, "暂停")
+        j.adb.shell("input", "tap", str(x), str(y))
+    j.wait("播放进度", "播放", absent=("暂停",))
+    j.tap("更多视频选项")
+    j.check("video-audio-fallback", "清晰度", "480P")
+    j.tap("清晰度")
+    j.check("video-audio-sources", "720P", "480P")
+    j.tap("1.5×")
+    j.back()
+    j.wait("倍速 1.5×", "播放")
+    for orientation in ("portrait", "landscape"):
+        if orientation == "landscape":
+            j.tap("切换全屏")
+            dismiss_immersive_prompt(j)
+            j.wait("退出全屏")
+        width, height = png_dimensions(screenshot(j.adb))
+        if (width > height) != (orientation == "landscape"):
+            raise HarnessError("player orientation did not change")
+        point = str(width // 2), str(height // 2)
+        j.adb.shell("input", "motionevent", "DOWN", *point)
+        try:
+            xml = j.check("boost-" + orientation, "倍速 2×", absent=("2.0× 倍速快进中",))
+            _, y = tap_point(xml, "倍速 2×")
+            if (orientation == "portrait" and y < height * .75) or (orientation == "landscape" and y > height * .25):
+                raise HarnessError("speed boost obscures the video")
+        finally:
+            j.adb.shell("input", "motionevent", "UP", *point)
+        j.check("restore-" + orientation, "倍速 1.5×", absent=("倍速 2×",))
+
+
 def video_player(j):
     search_fixture(j, "AVC", AVC_BODY)
     j.tap("播放视频 1/2")
     tap_video_control(j, "暂停")
-    j.check("video-paused", "视频 1", "视频 2", "播放进度", "播放")
-    tap_video_control(j, "播放")
-    tap_video_control(j, "视频 2")
-    tap_video_control(j, "暂停")
-    j.check("video-second", "视频 2", "上一条", "播放进度", "播放")
+    social = (AVC_BODY, "离线影像笔记", "关注", "评论", "转发", "点赞", "收藏", "分享")
+    paused = j.check("video-paused", "视频 1", "视频 2", "播放进度", "播放", absent=social)
+    # The second clip can finish before a full UI dump. Its transport button
+    # stays in the same slot, so pause there and verify the selected clip and time.
+    px, py = clickable_point(paused, "播放")
+    sx, sy = clickable_point(paused, "视频 2")
+    j.adb.shell("input", "tap", str(px), str(py))
+    j.adb.shell("input", "tap", str(sx), str(sy))
+    time.sleep(.35)
+    j.adb.shell("input", "tap", str(px), str(py))
+    second = j.check("video-second", "视频 2", "上一条", "播放进度", "播放", absent=("暂停", "-0:00"))
+    assert_selected_clip(second, "视频 2", "视频 1")
     j.tap("倍速 1.0×")
     j.tap("1.5×")
     j.check("video-speed", "倍速 1.5×")
-    j.tap("静音")
-    j.check("video-muted", "取消静音")
-    j.tap("取消静音")
+    j.tap("静音播放")
+    j.check("video-muted", "已静音，点按取消静音")
+    j.tap("已静音，点按取消静音")
     j.tap("切换全屏")
     dismiss_immersive_prompt(j)
-    j.check("video-fullscreen", "退出全屏")
+    j.check("video-fullscreen", "退出全屏", "播放进度", absent=social)
     x, y = clickable_point(j.wait("退出全屏"), "退出全屏")
     j.adb.shell("input", "tap", str(x), str(y))
-    exited = j.check("video-fullscreen-exited", "切换全屏", "视频 2", "播放进度", "倍速 1.5×", "静音", "播放",
+    exited = j.check("video-fullscreen-exited", "切换全屏", "视频 2", "播放进度", "倍速 1.5×", "静音播放", "播放",
                      absent=("退出全屏",))
     assert_selected_clip(exited, "视频 2", "视频 1")
     j.tap("返回")
@@ -1695,7 +1743,7 @@ def secondary_pages(j):
     j.tap("收藏")
     j.wait("微博正文", body, "返回", absent=("复制正文", "选择文字"))
     j.tap("返回")
-    j.wait("搜索微博", body, "返回", absent=("微博正文",))
+    j.wait("搜索用户和微博", body, "返回", absent=("微博正文",))
     j.tap("返回")
     j.wait("全部关注 ▾")
     drawer_page(j, "收藏/赞/评论")
@@ -1752,7 +1800,7 @@ def local_management(j):
         j.tap(body)
         j.wait("微博正文", body)
         j.tap("返回")
-        j.wait("搜索微博", body, absent=("微博正文",))
+        j.wait("搜索用户和微博", body, absent=("微博正文",))
         j.tap("返回")
         j.wait("全部关注 ▾")
     drawer_page(j, "浏览历史")
@@ -1838,11 +1886,11 @@ def saved_posts(j):
     j.tap("发送")
     j.wait("微博正文", "写评论…", absent=("评论内容",))
     j.tap("返回")
-    j.wait("搜索微博", favorite_body, absent=("微博正文",))
+    j.wait("搜索用户和微博", favorite_body, absent=("微博正文",))
     j.tap("返回")
     j.wait("全部关注 ▾")
     search_fixture(j, "giffixture", like_body)
-    xml = j.check("saved-like-before", "搜索微博", like_body, "点赞")
+    xml = j.check("saved-like-before", "搜索用户和微博", like_body, "点赞")
     target, selected = selected_action(xml, "点赞")
     if not selected:
         x, y = clickable_point(xml, "点赞")
@@ -1852,14 +1900,14 @@ def saved_posts(j):
             j.adb.shell("input", "tap", str(x), str(y))
     deadline = time.monotonic() + 12
     while time.monotonic() < deadline:
-        xml = j.wait("搜索微博", like_body, "点赞")
+        xml = j.wait("搜索用户和微博", like_body, "点赞")
         _, selected = selected_action(xml, "点赞")
         if selected:
             break
         time.sleep(.25)
     else:
         raise HarnessError("like action did not change the post's selected state")
-    j.check("saved-like-selected", "搜索微博", like_body, "点赞")
+    j.check("saved-like-selected", "搜索用户和微博", like_body, "点赞")
     j.tap("返回")
     j.wait("全部关注 ▾")
     drawer_page(j, "收藏/赞/评论")
@@ -1932,7 +1980,7 @@ def like_rejected(j):
     body = "动图验收 giffixture"
     feedback = "操作未完成，请重试"
     search_fixture(j, "giffixture", body)
-    xml = j.check("like-rejection-before", "搜索微博", body, "点赞", absent=(feedback,))
+    xml = j.check("like-rejection-before", "搜索用户和微博", body, "点赞", absent=(feedback,))
     original = like_state(xml)
     if original != (False, 0):
         raise HarnessError("isolated like fixture must start unliked with zero count")
@@ -1943,7 +1991,7 @@ def like_rejected(j):
         j.adb.shell("input", "swipe", str(x), str(y), str(x), str(y), "800")
     else:
         j.adb.shell("input", "tap", str(x), str(y))
-    xml = j.check("like-rejection-feedback", "搜索微博", body, "点赞", feedback)
+    xml = j.check("like-rejection-feedback", "搜索用户和微博", body, "点赞", feedback)
     if like_state(xml) != original:
         raise HarnessError("rejected like did not restore heart and count")
     j.tap(body)
@@ -1951,7 +1999,7 @@ def like_rejected(j):
     if like_state(xml) != original:
         raise HarnessError("detail did not preserve rejected like state")
     j.tap("返回")
-    xml = j.check("like-rejection-list-return", "搜索微博", body, "点赞", absent=("微博正文",))
+    xml = j.check("like-rejection-list-return", "搜索用户和微博", body, "点赞", absent=("微博正文",))
     if like_state(xml) != original:
         raise HarnessError("return to search did not preserve rejected like state")
     j.tap("返回")
@@ -2258,7 +2306,7 @@ SCENARIOS = {"drawer": drawer, "groups": groups, "messages": messages,
              "hot-preview": hot_preview, "hide-hot": hide_hot, "dock-motion": dock_motion,
              "hide-hot-search": hide_hot_search, "comment-like": comment_like, "gif-policy": gif_policy,
              "compose-draft": compose_draft, "subfloor-history": subfloor_history, "media-viewer": media_viewer,
-             "video-player": video_player, "dm-chat": dm_chat, "dm-read-versions": dm_read_versions,
+             "video-audio-fallback": video_audio_fallback, "video-player": video_player, "dm-chat": dm_chat, "dm-read-versions": dm_read_versions,
              "dm-send-rejected": dm_send_rejected, "dm-sent-read-rejected": dm_sent_read_rejected,
              "dm-404": dm_404, "secondary-pages": secondary_pages,
              "live-photo": live_photo, "live-failure": live_failure, "saved-posts": saved_posts,
@@ -2268,7 +2316,7 @@ SCENARIOS = {"drawer": drawer, "groups": groups, "messages": messages,
              "privacy-message-settings": privacy_message_settings, "local-management": local_management,
              "account-entry": account_entry, "like-rejected": like_rejected}
 
-ISOLATED_SCENARIOS = {"text-selection", "detail", "reverse-insert", "compose-draft", "subfloor-history", "media-viewer",
+ISOLATED_SCENARIOS = {"video-audio-fallback", "text-selection", "detail", "reverse-insert", "compose-draft", "subfloor-history", "media-viewer",
                       "video-player", "dm-chat", "dm-read-versions", "secondary-pages", "portrait", "dm-404", "live-photo", "saved-posts",
                       "message-categories", "privacy-message-settings", "local-management", "account-entry", "like-rejected"}
 ISOLATED_SCENARIOS.update({"dm-send-rejected", "dm-sent-read-rejected"})
@@ -2349,7 +2397,7 @@ def run(adb, output, names, reference_apk=None):
                 if logs["crash_signals"] or logs["anr_signals"] or logs["credential_matches"]:
                     result["passed"] = False
                     result.setdefault("error", "app crash, ANR or credential signal detected")
-                if name == "video-player" and not any(decoder["first_frame"] for decoder in logs["video_decoders"]):
+                if name in {"video-player", "video-audio-fallback"} and not any(decoder["first_frame"] for decoder in logs["video_decoders"]):
                     result["passed"] = False
                     result.setdefault("error", "no decoded video first frame observed")
             except HarnessError as error:

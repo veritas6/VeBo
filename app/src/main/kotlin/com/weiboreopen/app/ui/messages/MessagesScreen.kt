@@ -51,6 +51,7 @@ import com.weiboreopen.app.LocalHomeDockPadding
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.ParallaxSwipeBackContainer
+import com.weiboreopen.app.design.PressMenuAction
 import com.weiboreopen.app.design.PressMenuState
 import com.weiboreopen.app.design.SwipeBackOptions
 import com.weiboreopen.app.design.WeiboAdaptiveContainer
@@ -670,10 +671,7 @@ private fun BoxScope.ThreadRowDeleteMenu(
     onConfirmDelete: () -> Unit,
 ) {
     WeiboPressMenu(menu) {
-        DropdownMenuItem(
-            text = { Text("删除会话", color = LocalWeiboColors.current.danger) },
-            onClick = onRequestDelete,
-        )
+        PressMenuAction("删除会话", destructive = true, onClick = onRequestDelete)
     }
     if (confirmDelete) {
         WeiboDestructiveDialog(
