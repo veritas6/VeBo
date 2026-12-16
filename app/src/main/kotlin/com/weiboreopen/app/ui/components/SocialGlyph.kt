@@ -166,7 +166,7 @@ internal fun AuthorAvatar(
         if (LocalReaderStyle.current.mediaReading.showAvatars && !author.avatar.isNullOrBlank()) {
             val asset = observedFixtureImage(author.avatar)
             AsyncImage(
-                model = author.avatar,
+                model = rememberAvatarRequest(author.avatar),
                 contentDescription = null,
                 modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop,

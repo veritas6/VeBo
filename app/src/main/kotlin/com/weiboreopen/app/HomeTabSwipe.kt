@@ -47,6 +47,13 @@ private const val MIN_FLING_DISTANCE = 0.06f
 private const val FLING_DP_PER_SECOND = 750f
 private const val LONG_PULL = 0.75f
 internal val LocalHomePageActive = compositionLocalOf { true }
+internal val LocalHomePager = compositionLocalOf<HomePagerState?> { null }
+
+internal interface TabDrag {
+    fun move(dx: Float)
+
+    fun finish(velocity: Float?)
+}
 
 internal fun adjacentTab(
     tabs: List<HomeTab>,
@@ -81,9 +88,10 @@ internal fun rememberHomePager(
     val reduced = rememberReducedMotion()
     val navigate by rememberUpdatedState(onNavigate)
     val state =
-        remember(pager, tabs, index, drawer, reduced) {
+        remember(pager, tabs, drawer, reduced) {
             HomePagerState(pager, tabs, index, drawer, scope, reduced) { navigate(it) }
         }
+    LaunchedEffect(state, index) { state.align(index) }
     DisposableEffect(state) { onDispose { state.cancel() } }
     return state
 }
@@ -91,14 +99,34 @@ internal fun rememberHomePager(
 internal class HomePagerState(
     val pager: PagerState,
     val tabs: List<HomeTab>,
-    val index: Int,
+    initialIndex: Int,
     val drawer: HomeDrawerMotion,
     private val scope: CoroutineScope,
     private val reduced: Boolean,
     private val navigate: (HomeTab) -> Unit,
 ) {
     val position get() = pager.currentPage + pager.currentPageOffsetFraction
+    var index by androidx.compose.runtime.mutableIntStateOf(initialIndex)
+        private set
+    var target = tabs[initialIndex]
+        private set
+    var browseDrag: ((Float) -> TabDrag?)? = null
     private var motion: Job? = null
+    private var reported = initialIndex
+
+    suspend fun align(selected: Int) {
+        index = selected
+        if (reported != selected) {
+            reported = selected
+            reset()
+        }
+    }
+
+    suspend fun reset() {
+        cancel()
+        target = tabs[index]
+        pager.scrollToPage(index)
+    }
 
     fun cancel() {
         motion?.cancel()
@@ -106,38 +134,45 @@ internal class HomePagerState(
 
     fun select(tab: HomeTab) {
         cancel()
-        motion = scope.launch { settle(tab) }
+        target = tab
+        motion = scope.launch { settle() }
     }
 
-    // Conflate absolute positions so delayed frames never lose distance. Keep one native scroll
-    // mutation alive until release, including when a drag passes the pager's halfway point.
+    fun release(tab: HomeTab) {
+        target = tab
+    }
+
+    // Each release updates the logical page synchronously. Drag from the visible pixels,
+    // even when the previous animation hasn't yet reached that page.
     fun drag(
         offsets: Channel<Float>,
-        destination: () -> HomeTab?,
         onSnap: () -> Unit,
     ) {
         cancel()
+        val origin = target
         motion =
             scope.launch {
                 pager.scroll(MutatePriority.UserInput) {
                     for (offset in offsets) {
-                        scrollBy((index + offset - position) * pager.layoutInfo.pageSize)
+                        scrollBy((offset - position) * pager.layoutInfo.pageSize)
                     }
                 }
-                val target = destination()
-                settle(target)
-                if (target != null) onSnap()
+                settle()
+                if (target != origin) onSnap()
             }
     }
 
-    private suspend fun settle(target: HomeTab?) {
-        val page = target?.let(tabs::indexOf) ?: index
+    private suspend fun settle() {
+        val page = tabs.indexOf(target)
         if (reduced) {
             pager.scrollToPage(page)
         } else {
             pager.animateScrollToPage(page, animationSpec = Motion.Snappy.spec())
         }
-        if (target != null && pager.settledPage == page) navigate(target)
+        if (pager.settledPage == page && reported != page) {
+            reported = page
+            navigate(target)
+        }
     }
 }
 
@@ -151,21 +186,22 @@ internal fun HomeTabPager(
 ) {
     val haptics = rememberWeiboHaptics()
     LaunchedEffect(state, enabled) {
-        state.cancel()
-        state.pager.scrollToPage(state.index)
+        state.reset()
     }
     val swipe =
         if (enabled) {
             Modifier.pointerInput(state, haptics) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val top = if (state.tabs[state.index] == HomeTab.Feed) 48.dp else 120.dp
+                    val top = if (state.target == HomeTab.Feed) 48.dp else 120.dp
                     if (down.position.y < top.toPx()) {
                         return@awaitEachGesture
                     }
                     val start = awaitHorizontalStart(down) ?: return@awaitEachGesture
+                    val direction = (start.position.x - down.position.x).sign
+                    val inner = if (state.target == HomeTab.Discover) state.browseDrag?.invoke(direction) else null
                     val drag =
-                        HomeDrag(state, (start.position.x - down.position.x).sign) {
+                        inner ?: HomeDrag(state, direction) {
                             haptics.perform(WeiboHapticType.SegmentSnap)
                         }
                     trackHorizontalDrag(down, start, drag::move, drag::finish)
@@ -192,6 +228,7 @@ internal fun HomeTabPager(
             }
         CompositionLocalProvider(
             LocalHomePageActive provides active,
+            LocalHomePager provides state,
             LocalOnBackPressedDispatcherOwner provides if (active) owner else inactiveOwner,
         ) {
             Box(if (selected) Modifier else Modifier.clearAndSetSemantics { }) { content(state.tabs[page]) }
@@ -203,31 +240,31 @@ private class HomeDrag(
     private val state: HomePagerState,
     private val direction: Float,
     onSnap: () -> Unit,
-) {
-    private val origin = state.tabs[state.index]
+) : TabDrag {
+    private val origin = state.target
+    private val start = state.position
     private val neighbor = adjacentTab(state.tabs, origin, direction)
     private val offsets = Channel<Float>(Channel.CONFLATED)
-    private var target: HomeTab? = null
     private var distance = 0f
 
     init {
-        state.drag(offsets, { target }, onSnap)
+        state.drag(offsets, onSnap)
     }
 
-    fun move(dx: Float) {
+    override fun move(dx: Float) {
         distance = (dx * direction).coerceIn(0f, 1f)
-        if (neighbor != null) offsets.trySend(-direction * distance)
+        if (neighbor != null) offsets.trySend(start - direction * distance)
         if (origin == HomeTab.Feed) {
             val progress = if (direction > 0f) distance else (distance - LONG_PULL) / (1f - LONG_PULL)
             state.drawer.drag(progress)
         }
     }
 
-    fun finish(velocity: Float?) {
+    override fun finish(velocity: Float?) {
         val commit = velocity != null && commitTabSwipe(distance, direction * velocity)
         val drawer = origin == HomeTab.Feed && (direction > 0f || distance >= LONG_PULL)
         if (origin == HomeTab.Feed) state.drawer.settle(commit && drawer)
-        if (commit && !drawer) target = neighbor
+        if (commit && !drawer && neighbor != null) state.release(neighbor)
         offsets.close()
     }
 }

@@ -49,6 +49,7 @@ import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.app.ui.components.SocialIconButton
+import com.weiboreopen.app.ui.components.rememberAvatarRequest
 import com.weiboreopen.core.AccountSummary
 
 private val ActiveAccountGreen = Color(0xFF2EBD59)
@@ -276,7 +277,7 @@ private fun AccountSwitcherAvatar(account: AccountSummary) {
         )
         if (!account.avatarUrl.isNullOrBlank()) {
             AsyncImage(
-                model = account.avatarUrl,
+                model = rememberAvatarRequest(account.avatarUrl),
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,

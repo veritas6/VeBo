@@ -17,6 +17,19 @@ class MediaLayoutMathTest {
     }
 
     @Test
+    fun longPictureBadgeStartsAtTwoAndAHalfTimesTheWidth() {
+        for (height in listOf(0, 1080, 1440, 1620, 1920, 2160, 2400, 2699)) {
+            assertFalse("1080 x $height", isLongPicture(mediaAspect(1080, height)))
+        }
+        for (height in listOf(2700, 2701, 5400)) {
+            assertTrue("1080 x $height", isLongPicture(mediaAspect(1080, height)))
+        }
+        assertFalse(isLongPicture(mediaAspect(720, 1799)))
+        assertTrue(isLongPicture(mediaAspect(720, 1800)))
+        assertFalse(isLongPicture(null))
+    }
+
+    @Test
     fun singlePreviewWidthBoundsSquareAndPortraitImagesWithoutOversizing() {
         val portraitWidth = singleMediaPreviewWidth(maxWidthDp = 360f, aspect = 0.75f)
         val squareWidth = singleMediaPreviewWidth(maxWidthDp = 360f, aspect = 1f)

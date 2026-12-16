@@ -69,6 +69,7 @@ import com.weiboreopen.app.design.trailingFooterItem
 import com.weiboreopen.app.rememberPreparedCards
 import com.weiboreopen.app.ui.components.VerifiedBadge
 import com.weiboreopen.app.ui.components.currentAvatarShape
+import com.weiboreopen.app.ui.components.rememberAvatarRequest
 import com.weiboreopen.core.PostMedia
 
 /** Pass the app's Weibo image loader so avatar requests use the media allowlist and Referer. */
@@ -606,7 +607,7 @@ private fun ProfileAvatar(
         )
         if (LocalReaderStyle.current.mediaReading.showAvatars && !profile.avatarUrl.isNullOrBlank()) {
             AsyncImage(
-                model = profile.avatarUrl,
+                model = rememberAvatarRequest(profile.avatarUrl),
                 imageLoader = imageLoader,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),

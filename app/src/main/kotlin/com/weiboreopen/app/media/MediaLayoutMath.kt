@@ -7,6 +7,7 @@ internal const val MINIMUM_ZOOM = 1f
 internal const val MAXIMUM_ZOOM = 4f
 private const val MINIMUM_SINGLE_ASPECT = 0.75f
 private const val MAXIMUM_SINGLE_ASPECT = 2f
+private const val LONG_PICTURE_MAX_ASPECT = 1f / 2.5f
 private const val CENTER = 0.5f
 private const val LARGE_GRID_COLUMNS = 3
 private const val TWO_BY_TWO_COUNT = 4
@@ -67,7 +68,7 @@ internal fun mediaGridLayout(
     return GridLayout(columns, (count + columns - 1) / columns, aspect)
 }
 
-internal fun isLongPicture(aspect: Float?) = aspect != null && aspect < MINIMUM_SINGLE_ASPECT
+internal fun isLongPicture(aspect: Float?) = aspect != null && aspect > 0f && aspect <= LONG_PICTURE_MAX_ASPECT
 
 internal fun focusBias(
     focus: PictureFocus?,

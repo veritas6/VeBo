@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -35,6 +36,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.LocalHomePageActive
+import com.weiboreopen.app.LocalHomePager
+import com.weiboreopen.app.TabDrag
 import com.weiboreopen.app.awaitHorizontalStart
 import com.weiboreopen.app.commitTabSwipe
 import com.weiboreopen.app.design.LocalTabPosition
@@ -115,10 +118,14 @@ internal fun DiscoverPages(
         remember(pager, scope) {
             BrowseMotion(pager, scope) { if (it != latestSelected) latestSelect(it) }
         }
-    LaunchedEffect(motion, selected, active) {
-        motion.align(selected, active)
+    val home = LocalHomePager.current
+    LaunchedEffect(motion, selected) { motion.align(selected) }
+    DisposableEffect(home, motion, reduced) {
+        val start: (Float) -> TabDrag? = { motion.start(it, reduced) }
+        home?.browseDrag = start
+        onDispose { if (home?.browseDrag === start) home.browseDrag = null }
     }
-    val input = if (active) Modifier.browseSwipe(motion, reduced) else Modifier
+    val input = if (active && home == null) Modifier.browseSwipe(motion, reduced) else Modifier
     CollapsingPages(modifier = modifier.then(input), header = {
         header { tabModifier ->
             CompositionLocalProvider(LocalTabPosition provides { motion.position }) {
@@ -197,13 +204,17 @@ private class BrowseMotion(
     private var target = pager.currentPage
     private var motion: Job? = null
 
-    fun neighbour(direction: Float): Int? = (target - direction.toInt()).takeIf { it in 0 until pager.pageCount }
+    fun start(
+        direction: Float,
+        reduced: Boolean,
+    ): TabDrag? {
+        val neighbour = target - direction.toInt()
+        if (neighbour !in 0 until pager.pageCount) return null
+        return BrowseDrag(this, direction, neighbour, reduced)
+    }
 
-    suspend fun align(
-        selected: Int,
-        active: Boolean,
-    ) {
-        if (!active || selected != target || motion == null) {
+    suspend fun align(selected: Int) {
+        if (selected != target || motion == null) {
             motion?.cancel()
             target = selected
             pager.scrollToPage(selected)
@@ -242,6 +253,33 @@ private class BrowseMotion(
     }
 }
 
+private class BrowseDrag(
+    private val motion: BrowseMotion,
+    private val direction: Float,
+    private val neighbour: Int,
+    reduced: Boolean,
+) : TabDrag {
+    private val origin = motion.position
+    private val offsets = Channel<Float>(Channel.CONFLATED)
+    private var distance = 0f
+
+    init {
+        motion.drag(offsets, reduced)
+    }
+
+    override fun move(dx: Float) {
+        distance = (dx * direction).coerceIn(0f, 1f)
+        offsets.trySend(origin - direction * distance)
+    }
+
+    override fun finish(velocity: Float?) {
+        if (velocity != null && commitTabSwipe(distance, velocity * direction)) motion.release(neighbour)
+        offsets.close()
+    }
+}
+
+// Independent search leaves both outer edges to the enclosing swipe-back controller.
+// In the home pager the parent routes each gesture, even while Discover is moving into view.
 private fun Modifier.browseSwipe(
     motion: BrowseMotion,
     reduced: Boolean,
@@ -250,24 +288,7 @@ private fun Modifier.browseSwipe(
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val start = awaitHorizontalStart(down) ?: return@awaitEachGesture
-            val direction = (start.position.x - down.position.x).sign
-            val neighbour = motion.neighbour(direction)
-            if (neighbour == null) {
-                // Only the leading edge hands off to the previous screen. At the last
-                // tab keep the whole outward drag here, including a reversal before up.
-                if (direction < 0f) trackHorizontalDrag(down, start, move = {}, finish = {})
-                return@awaitEachGesture
-            }
-            val origin = motion.position
-            val offsets = Channel<Float>(Channel.CONFLATED)
-            var distance = 0f
-            motion.drag(offsets, reduced)
-            trackHorizontalDrag(down, start, move = { dx ->
-                distance = (dx * direction).coerceIn(0f, 1f)
-                offsets.trySend(origin - direction * distance)
-            }) { velocity ->
-                if (velocity != null && commitTabSwipe(distance, velocity * direction)) motion.release(neighbour)
-                offsets.close()
-            }
+            val drag = motion.start((start.position.x - down.position.x).sign, reduced) ?: return@awaitEachGesture
+            trackHorizontalDrag(down, start, drag::move, drag::finish)
         }
     }

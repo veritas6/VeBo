@@ -8,6 +8,7 @@ import coil3.fetch.Fetcher
 import coil3.gif.AnimatedImageDecoder
 import coil3.network.ConnectivityChecker
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.ImageRequest
 import okhttp3.EventListener
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -81,6 +82,25 @@ private fun fixtureImageFetcher(
             null
         }
     }
+}
+
+// Keep the original signed URL for HTTP. Only the local identity ignores expiring
+// delivery parameters. Path, host, image version and transformation parameters matter.
+fun avatarRequest(
+    context: Context,
+    url: String,
+): ImageRequest {
+    val parsed = url.toHttpUrlOrNull()
+    val builder = ImageRequest.Builder(context).data(url)
+    if (parsed != null && parsed.hasExpiringMediaSignature()) {
+        val stable = parsed.newBuilder()
+        parsed.queryParameterNames.filter { it.lowercase() in signingParameters }.forEach {
+            stable.removeAllQueryParameters(it)
+        }
+        val key = "avatar:${stable.build()}"
+        builder.memoryCacheKey(key).diskCacheKey(key)
+    }
+    return builder.build()
 }
 
 private const val HELD_PREVIEW_READ_TIMEOUT_SECONDS = 60

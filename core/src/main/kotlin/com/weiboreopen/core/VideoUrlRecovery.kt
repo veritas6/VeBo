@@ -38,7 +38,7 @@ internal class VideoUrlRecovery {
     ): String? = urls.getOrNull(index)?.takeUnless { it.isBlank() || it == expiredUrl }
 }
 
-private val signingParameters = setOf("expires", "ssig", "kid")
+internal val signingParameters = setOf("expires", "ssig", "kid")
 
 internal fun HttpUrl.hasExpiringMediaSignature(): Boolean =
     queryParameterNames.any { name ->

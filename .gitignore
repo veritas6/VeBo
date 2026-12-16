@@ -32,7 +32,20 @@ Thumbs.db
 # Local test & capture scratch (raw captures stay ignored; only sanitized fixtures committed)
 captures/raw/
 artifacts/
-!artifacts/refinement/*.md
+# Local development records and assistant state
+/AGENTS.md
+/CLAUDE.md
+/DESIGN.md
+/PRODUCT.md
+/SPEC.md
+/STATUS.md
+/.impeccable/
+/.t3/
+.env
+.env.*
+*.pfx
+*.key
+*.bundle
 scripts/__pycache__/
 .pi/
 lookback.txt

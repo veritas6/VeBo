@@ -16,14 +16,18 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.LocalReducedMotion
 import com.weiboreopen.app.design.ParallaxSwipeBackContainer
+import com.weiboreopen.app.design.ReaderStyle
 import com.weiboreopen.app.ui.discover.DiscoverAction
 import com.weiboreopen.app.ui.discover.DiscoverBrowsePositions
 import com.weiboreopen.app.ui.discover.DiscoverBrowseTab
 import com.weiboreopen.app.ui.discover.DiscoverLists
 import com.weiboreopen.app.ui.discover.DiscoverScreen
 import com.weiboreopen.app.ui.discover.DiscoverUiState
+import com.weiboreopen.core.FeedReadingPreferences
+import com.weiboreopen.core.SwipeBackMode
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -71,8 +75,8 @@ class NestedBrowseGestureTest {
     }
 
     @Test
-    fun searchStopsAtLastPageAndOnlyFirstPageHandsBackToParent() {
-        mount(true)
+    fun rightOnlySearchStopsAtLastPageAndHandsBackAtFirst() {
+        mount(true, SwipeBackMode.Right)
         swipe(true)
         repeat(3) { swipe(true) }
         assertEquals(listOf("热门动态"), visits)
@@ -139,10 +143,80 @@ class NestedBrowseGestureTest {
         assertEquals(listOf("热搜榜"), visits)
     }
 
-    private fun mount(search: Boolean) {
+    @Test
+    fun searchHandsLastPageToLeftBack() {
+        mount(true, SwipeBackMode.Left)
+        swipe(false)
+        swipe(true)
+        swipe(true)
+        assertEquals(listOf("热门动态", "退出搜索"), visits)
+    }
+
+    @Test
+    fun disabledSearchBackKeepsBothEdgesAndStillPages() {
+        mount(true, SwipeBackMode.Off)
+        swipe(false)
+        swipe(true)
+        swipe(true)
+        swipe(false)
+        assertEquals(listOf("热门动态", "热搜榜"), visits)
+    }
+
+    @Test
+    fun twoQuickLeftSwipesReachTopicsWithoutReplayingMessages() {
+        mount(false)
+        burst(2, true)
+        assertEquals(HomeTab.Discover, tab)
+        assertEquals(DiscoverBrowseTab.HotTopics, browse)
+        compose.onNodeWithContentDescription("刷新热搜榜").assertExists()
+    }
+
+    @Test
+    fun threeQuickSwipesCrossBothPagersInBothDirections() {
+        mount(false)
+        burst(3, true)
+        assertEquals(HomeTab.Discover, tab)
+        assertEquals(DiscoverBrowseTab.HotFeed, browse)
+        compose.onNodeWithContentDescription("刷新热门动态").assertExists()
+        burst(3, false)
+        assertEquals(HomeTab.Feed, tab)
+        assertEquals(DiscoverBrowseTab.HotTopics, browse)
+    }
+
+    @Test
+    fun quickSearchSwipePastLastPageReturnsOnlyOnce() {
+        mount(true)
+        burst(2, true)
+        assertEquals(1, visits.count { it == "退出搜索" })
+    }
+
+    private fun burst(
+        count: Int,
+        left: Boolean,
+    ) {
+        compose.mainClock.autoAdvance = false
+        repeat(count) {
+            compose.onRoot().performTouchInput {
+                down(percentOffset(if (left) 0.8f else 0.2f, 0.6f))
+                moveTo(percentOffset(if (left) 0.4f else 0.6f, 0.6f), delayMillis = 80)
+                up()
+            }
+            compose.mainClock.advanceTimeBy(48)
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
+    private fun mount(
+        search: Boolean,
+        mode: SwipeBackMode = SwipeBackMode.Both,
+    ) {
         compose.setContent {
             MaterialTheme {
-                CompositionLocalProvider(LocalReducedMotion provides false) {
+                CompositionLocalProvider(
+                    LocalReducedMotion provides false,
+                    LocalReaderStyle provides ReaderStyle(feedReading = FeedReadingPreferences(swipeBack = mode)),
+                ) {
                     if (search) {
                         ParallaxSwipeBackContainer(onBack = { visits.add("退出搜索") }) { Browse() }
                     } else {
