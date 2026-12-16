@@ -11,7 +11,7 @@ class CastDeviceUiStateTest {
     fun `loopback playback disables the system player and explains why`() {
         val state = CastDeviceUiState(systemPlayerEnabled = systemPlayerAvailable("http://127.0.0.1:9860/video.mp4"))
         assertFalse(state.systemPlayerEnabled)
-        assertEquals("离线样本暂不支持系统投屏", state.systemPlayerHint)
+        assertEquals("当前视频不支持系统投屏", state.systemPlayerHint)
     }
 
     @Test

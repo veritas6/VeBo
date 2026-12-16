@@ -50,7 +50,7 @@ class LocalManagementActionsTest {
         compose.onNodeWithText("第一条记录").assertExists()
         compose.onNodeWithText("第二条记录").assertExists()
         compose.onAllNodesWithContentDescription("移除此条浏览记录")[0].performClick()
-        compose.onNodeWithText("仅移除本地浏览记录，不影响微博。").assertExists()
+        compose.onNodeWithText("仅移除本机浏览记录，不影响微博。").assertExists()
         compose.onNodeWithText("取消").performClick()
         compose.onNodeWithText("第一条记录").assertExists()
         compose.onNodeWithText("第二条记录").assertExists()
@@ -69,7 +69,7 @@ class LocalManagementActionsTest {
             }
         }
         assertEquals(1, compose.onAllNodesWithText("添加账号").fetchSemanticsNodes().size)
-        val explanation = compose.onNodeWithText("还没有账号，可添加一个账号开始使用。").fetchSemanticsNode().boundsInRoot
+        val explanation = compose.onNodeWithText("还没有账号").fetchSemanticsNode().boundsInRoot
         val add = compose.onNodeWithText("添加账号")
         assertTrue(add.fetchSemanticsNode().boundsInRoot.top >= explanation.bottom)
         add.performClick()

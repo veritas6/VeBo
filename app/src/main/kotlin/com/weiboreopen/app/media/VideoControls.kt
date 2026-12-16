@@ -1,5 +1,6 @@
 package com.weiboreopen.app.media
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,10 +11,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -21,23 +24,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.weiboreopen.app.design.rememberReducedMotion
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
-import com.weiboreopen.core.Playback
 
 private val quickSpeeds = listOf(1f, 1.25f, 1.5f, 2f)
 
 internal fun nextVideoSpeed(current: Float): Float = quickSpeeds.firstOrNull { it > current } ?: quickSpeeds.first()
-
-internal fun Playback.videoQualityLabel(): String = playbackLabel(quality, height).removeSuffix(" HEVC")
-
-internal fun videoQualityChoices(
-    variants: List<Playback>,
-    current: Playback,
-): List<Playback> =
-    (listOf(current) + variants)
-        .distinctBy { it.videoQualityLabel() }
-        .sortedByDescending { it.videoQualityLabel().removeSuffix("P").toIntOrNull() ?: 0 }
 
 @Composable
 internal fun PlayerButton(
@@ -83,5 +76,18 @@ internal fun SpeedButton(
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+private const val MORE_ROTATION = 90f
+private const val MORE_SHRINK = 0.16f
+
+@Composable
+internal fun Modifier.moreMotion(open: Boolean): Modifier {
+    val progress by animateFloatAsState(if (open && !rememberReducedMotion()) 1f else 0f, label = "视频更多")
+    return graphicsLayer {
+        rotationZ = MORE_ROTATION * progress
+        scaleX = 1f - MORE_SHRINK * progress
+        scaleY = scaleX
     }
 }

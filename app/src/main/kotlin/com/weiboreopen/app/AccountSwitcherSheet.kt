@@ -244,13 +244,9 @@ private fun AccountSwitcherRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                if (account.active) "当前使用" else "点按切换",
-                style = WeiboTypography.caption,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (account.active) {
+                Text("当前使用", style = WeiboTypography.caption, color = colors.textSecondary)
+            }
         }
         if (account.active) {
             Box(

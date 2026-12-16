@@ -609,14 +609,15 @@ private fun DrawerAccountIdentity(
                 VerifiedBadge(true, verificationType = profile.verificationType)
             }
         }
-        val subtitle = profile?.verifiedReason?.takeIf(String::isNotBlank) ?: "查看个人主页"
-        Text(
-            subtitle,
-            style = WeiboTypography.bodySecondary,
-            color = secondaryText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        profile?.verifiedReason?.takeIf(String::isNotBlank)?.let { subtitle ->
+            Text(
+                subtitle,
+                style = WeiboTypography.bodySecondary,
+                color = secondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

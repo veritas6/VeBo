@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -190,10 +191,11 @@ class ImageCacheCleanupTest {
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
             .performScrollToNode(hasText("媒体与保存"))
         compose.onNodeWithText("媒体与保存").performClick()
+        val storage = hasText("存储与缓存") and hasClickAction()
         compose
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
-            .performScrollToNode(hasText("查看图片与离线缓存占用，按需清理本机缓存"))
-        compose.onNodeWithText("查看图片与离线缓存占用，按需清理本机缓存").performClick()
+            .performScrollToNode(storage)
+        compose.onNode(storage).performClick()
         compose.onNodeWithText("空间占用").assertExists()
     }
 

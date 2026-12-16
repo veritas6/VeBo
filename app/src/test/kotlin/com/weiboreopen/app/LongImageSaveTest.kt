@@ -81,6 +81,9 @@ class LongImageSaveTest {
         val bytes = ArticleCovers(post, quote).renderStatusLongImagePng(doc, false)
         val png = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         val column = (0 until png.height).map { png.getPixel(png.width / 2, it) }
+        assertEquals("", doc.footer)
+        val withFooter = ArticleCovers(post, quote).renderStatusLongImagePng(doc.copy(footer = "页脚"), false)
+        assertTrue(BitmapFactory.decodeByteArray(withFooter, 0, withFooter.size).height > png.height)
         assertTrue(Color.RED in column)
         assertTrue(column.indexOf(Color.BLUE) > column.lastIndexOf(Color.RED))
         png.recycle()

@@ -716,7 +716,7 @@ private fun ComposeTarget(mode: ComposeMode) {
     val target =
         when (mode) {
             ComposeMode.NewPost -> null
-            is ComposeMode.Repost -> mode.targetSummary.ifBlank { "原微博摘要暂不可用" }
+            is ComposeMode.Repost -> mode.targetSummary
             is ComposeMode.Comment -> mode.targetSummary
             is ComposeMode.Reply -> "回复 @${mode.replyToUser}"
         }

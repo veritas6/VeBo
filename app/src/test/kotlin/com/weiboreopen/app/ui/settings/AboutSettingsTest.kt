@@ -164,7 +164,7 @@ class AboutSettingsTest {
         openSettings()
         openAbout()
         compose.onNodeWithText("开源协议 · GPL-3.0").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("当前版本 v${BuildConfig.VERSION_NAME} · 手动检查更新").assertExists()
+        compose.onNodeWithText("当前版本 v${BuildConfig.VERSION_NAME} · 手动检查更新").assertDoesNotExist()
         compose.runOnIdle { assertTrue(commands.isEmpty()) }
         compose.onNodeWithText("在 GitHub 上支持 VeBo").performScrollTo().performClick()
         compose.onNodeWithText("反馈问题").performScrollTo().performClick()
@@ -297,13 +297,12 @@ class AboutSettingsTest {
         val copyAnchors =
             listOf(
                 "账号会话加密保存在本应用的私有存储中",
-                "不附带微博凭据和设备标识",
-                "草稿附件按账号在本机管理",
-                "仅清理图片缓存",
-                "清理全部缓存（含离线与阅读位置）",
-                "两项都保留草稿和附件",
-                "也会清理未领取的待处理分享",
-                "已存入相册的文件仍保留",
+                "不附带微博凭据或设备标识",
+                "离线内容、阅读位置与草稿按账号保存在本机",
+                "移除账号会一并清除",
+                "不影响微博云端内容和系统相册",
+                "图片缓存由全部账号共用",
+                "可在「存储与缓存」中单独清理",
             )
         for (anchor in copyAnchors) {
             compose.onNodeWithText(anchor, substring = true).performScrollTo().assertIsDisplayed()

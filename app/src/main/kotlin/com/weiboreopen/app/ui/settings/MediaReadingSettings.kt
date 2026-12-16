@@ -37,15 +37,15 @@ internal fun VideoPlaybackSettings(
     SettingsSection("视频播放", modifier) {
         QualityPreference(preferences.videoQuality) { quality -> onUpdate { it.copy(videoQuality = quality) } }
         WeiboHairlineDivider()
-        MediaPreferenceSwitch("默认全屏", "按视频比例选择横屏或竖屏。", preferences.videoFullscreen) { enabled ->
+        ReadingSwitch("默认全屏", preferences.videoFullscreen) { enabled ->
             onUpdate { it.copy(videoFullscreen = enabled) }
         }
         WeiboHairlineDivider()
-        MediaPreferenceSwitch("播完自动关闭", "当前视频播完后关闭播放器；画中画返回应用后生效。", preferences.closeVideoOnEnd) { enabled ->
+        ReadingSwitch("播完自动关闭", preferences.closeVideoOnEnd) { enabled ->
             onUpdate { it.copy(closeVideoOnEnd = enabled) }
         }
         WeiboHairlineDivider()
-        MediaPreferenceSwitch("视频手势控制", "滑动调节进度、亮度和音量；关闭后仍可使用按钮。", preferences.videoGestures) { enabled ->
+        MediaPreferenceSwitch("视频手势控制", "滑动调节进度、亮度与音量", preferences.videoGestures) { enabled ->
             onUpdate { it.copy(videoGestures = enabled) }
         }
     }
@@ -58,15 +58,15 @@ internal fun MediaLoadingSettings(
     modifier: Modifier = Modifier,
 ) {
     SettingsSection("评论与图片", modifier) {
-        MediaPreferenceSwitch("加载头像", "关闭后以首字代替头像，不请求头像图片。", preferences.showAvatars) { enabled ->
+        ReadingSwitch("加载头像", preferences.showAvatars) { enabled ->
             onUpdate { it.copy(showAvatars = enabled) }
         }
         WeiboHairlineDivider()
-        MediaPreferenceSwitch("显示评论图片", "关闭后点击图片数量再查看。", preferences.showCommentPictures) { enabled ->
+        ReadingSwitch("显示评论图片", preferences.showCommentPictures) { enabled ->
             onUpdate { it.copy(showCommentPictures = enabled) }
         }
         WeiboHairlineDivider()
-        MediaPreferenceSwitch("楼中楼预览", "关闭后只保留查看全部回复的入口。", preferences.showReplyPreviews) { enabled ->
+        ReadingSwitch("楼中楼预览", preferences.showReplyPreviews) { enabled ->
             onUpdate { it.copy(showReplyPreviews = enabled) }
         }
     }
@@ -79,15 +79,13 @@ internal fun InteractionPreferenceSettings(
     modifier: Modifier = Modifier,
 ) {
     SettingsSection("交互反馈", modifier) {
-        MediaPreferenceSwitch("触觉反馈", "点赞、收藏、切换等操作的触觉反馈，仍遵循系统设置。", preferences.hapticsEnabled) { enabled ->
+        ReadingSwitch("触觉反馈", preferences.hapticsEnabled) { enabled ->
             onUpdate { it.copy(hapticsEnabled = enabled) }
         }
         WeiboHairlineDivider()
-        MediaPreferenceSwitch(
-            "视频保存成功提示音",
-            "仅新视频保存成功时响一次，遵循系统声音设置。",
-            preferences.videoSaveSound,
-        ) { enabled -> onUpdate { it.copy(videoSaveSound = enabled) } }
+        ReadingSwitch("视频保存成功提示音", preferences.videoSaveSound) { enabled ->
+            onUpdate { it.copy(videoSaveSound = enabled) }
+        }
     }
 }
 
@@ -100,7 +98,7 @@ private fun QualityPreference(
     Box(Modifier.fillMaxWidth()) {
         SettingsNavigationRow(
             "视频画质",
-            "仅选择服务端已提供的画质，缺少可辨别档位时使用原有地址。",
+            null,
             selected.label,
             { open = true },
         )

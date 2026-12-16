@@ -261,7 +261,7 @@ class DirectMessageChatInputTest {
         }
         compose.onNodeWithText("最新消息摘要").assertDoesNotExist()
         compose.onNodeWithText("未返回更多历史记录").assertIsDisplayed()
-        compose.onNodeWithText("还没有聊天记录，打个招呼吧。").assertDoesNotExist()
+        compose.onNodeWithText("暂无聊天记录").assertDoesNotExist()
         compose.onNodeWithText("网页版查看").assertDoesNotExist()
         val bubble = compose.onNodeWithText(summary.lastText)
         bubble.performTouchInput { click() }

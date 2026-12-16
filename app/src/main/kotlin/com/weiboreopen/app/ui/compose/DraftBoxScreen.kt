@@ -73,7 +73,7 @@ private val draftTimeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 internal fun draftTimestamp(
     updatedAtMs: Long,
     zone: ZoneId = ZoneId.systemDefault(),
-): String = if (updatedAtMs <= 0) "更新时间未知" else draftTimeFormat.withZone(zone).format(Instant.ofEpochMilli(updatedAtMs))
+): String = if (updatedAtMs <= 0) "" else draftTimeFormat.withZone(zone).format(Instant.ofEpochMilli(updatedAtMs))
 
 data class DraftBoxActions(
     val onBack: () -> Unit,
@@ -220,11 +220,9 @@ private fun DraftSummary(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            draftTimestamp(draft.updatedAtMs),
-            color = colors.textSecondary,
-            style = WeiboTypography.tabularCaption,
-        )
+        draftTimestamp(draft.updatedAtMs).takeIf(String::isNotEmpty)?.let { timestamp ->
+            Text(timestamp, color = colors.textSecondary, style = WeiboTypography.tabularCaption)
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.xSmall),
             verticalArrangement = Arrangement.spacedBy(WeiboSpacing.xSmall),

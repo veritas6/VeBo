@@ -412,7 +412,7 @@ def privacy_message_settings(j):
         j.check("message-setting-changed", label)
     finally:
         set_switch(j, label, original)
-    note = "以上仅调整本机消息显示与输入方式，不改变微博服务器的接收权限。"
+    note = "仅影响本机显示与输入，不改变微博通知设置。"
     scroll_to(j, note)
     j.check("message-settings-local", note, absent=("账号消息设置 · 微博网页", "账号消息设置 · 官方帮助",
                                                    "@消息接收 · 官方帮助", "未关注人私信 · 官方帮助"))
@@ -421,12 +421,12 @@ def privacy_message_settings(j):
     if [node_bounds(clickable_target(returned, title)[0]) for title in ("隐私设置", "消息设置", "屏蔽设置")] != positions:
         raise HarnessError("settings directory scroll position changed after returning")
     scroll_to_clickable(j, "屏蔽设置")
-    j.check("blocking-settings", "屏蔽设置", "本机设置", "本机屏蔽规则",
+    j.check("blocking-settings", "屏蔽设置", "本机设置", "屏蔽规则",
             absent=("账号屏蔽微博 · 官方帮助", "账号屏蔽用户 · 官方帮助"))
-    scroll_to_clickable(j, "本机屏蔽规则")
+    scroll_to_clickable(j, "屏蔽规则")
     j.check("local-blocking-rules", "本机屏蔽规则", "本机黑名单", absent=("本地屏蔽规则",))
     j.tap("本机黑名单")
-    j.check("local-blocked-users", "本机黑名单用户 ID", "本机黑名单为空，可添加数字用户 ID；不会修改微博账号黑名单。")
+    j.check("local-blocked-users", "本机黑名单用户 ID", "暂无本机黑名单")
     j.tap("返回")
     j.wait("屏蔽设置", "返回")
     j.tap("返回")
@@ -1435,7 +1435,7 @@ def tap_video_control(j, label):
 
 
 def video_audio_fallback(j):
-    # The preferred 720p fixture is video-only. Only the 480p stream carries AAC.
+    # The 1080p fixture is silent. A nominal 480p alias actually carries 270p with AAC.
     search_fixture(j, "speedmutefixture", "倍速与静音恢复验收 speedmutefixture")
     j.tap("播放视频")
     # Use one UI snapshot before the running player's controls auto-hide.
@@ -1449,13 +1449,22 @@ def video_audio_fallback(j):
         j.adb.shell("input", "tap", str(x), str(y))
     j.wait("播放进度", "播放", absent=("暂停",))
     j.tap("更多视频选项")
-    j.check("video-audio-fallback", "清晰度", "480P")
+    j.check("video-audio-fallback", "清晰度", "480P", "1.25×")
     j.tap("清晰度")
-    j.check("video-audio-sources", "720P", "480P")
+    j.check("video-audio-sources", "1080P", "480P", "720P", "270P", absent=("1.25×",))
+    for quality in ("270P", "480P", "1080P", "720P"):
+        j.tap(quality)
+        j.check("video-" + quality, "清晰度", quality, "1.25×")
+        j.tap("清晰度")
+        xml = j.wait("270P", "480P", "720P", absent=("1.25×",))
+        if not selected_action(xml, quality)[1]:
+            raise HarnessError("quality was not selected")
+    j.tap("清晰度")
+    j.wait("1.25×", "720P")
     j.tap("1.25×")
-    j.check("speed-panel-quarter", "1.25×", "清晰度")
+    j.check("speed-panel-quarter", "1.25×", "720P")
     j.tap("1.5×")
-    j.check("speed-panel-half", "1.5×", "清晰度")
+    j.check("speed-panel-half", "1.5×", "720P")
     j.back()
     j.wait("倍速 1.5×", "播放")
     for orientation in ("portrait", "landscape"):
@@ -1671,7 +1680,7 @@ def dm_read_versions(j):
     j.check("dm-empty-before", *initial)
     j.tap(a)
     j.check("dm-empty-history", a, "合成会话消息", "未返回更多历史记录",
-            absent=("最新消息摘要", "复制摘要", "网页版查看", "还没有聊天记录，打个招呼吧。", "暂时无法加载私信记录"))
+            absent=("最新消息摘要", "复制摘要", "网页版查看", "暂无聊天记录", "暂时无法加载私信记录"))
     j.tap("返回")
     j.check("dm-empty-summary-read", "私信", a, b, b_badge, "未读消息 7 条",
             absent=(a_badge, "未读消息 8 条"))
@@ -1793,7 +1802,7 @@ def secondary_pages(j):
         drawer_page(j, "设置")
         if section == "本机屏蔽规则":
             scroll_to_clickable(j, "屏蔽设置")
-        scroll_to_clickable(j, section)
+        scroll_to_clickable(j, "屏蔽规则" if section == "本机屏蔽规则" else section)
         j.check(section, section, expected)
         if section == "本机屏蔽规则":
             j.check("local-rule-title", section, expected, absent=("本地屏蔽规则",))
@@ -1801,7 +1810,7 @@ def secondary_pages(j):
             build_file = Path(__file__).resolve().parents[1] / "app/build.gradle.kts"
             version = re.search(r'val appVersion = "([0-9.]+)"', build_file.read_text(encoding="utf-8")).group(1)
             j.check("about-version-help", f"版本 {version}", "阅读帮助",
-                    "点击首页分组标题切换或管理分组。逆序阅读记住上次位置；单击微博导航回最新，双击刷新。",
+                    "点首页分组标题可切换或管理分组。单击「微博」回最新，双击刷新。",
                     absent=("调试工具", "本地测试与诊断", f"版本 {version} ·"))
         j.tap("返回")
         if section == "本机屏蔽规则":
@@ -1840,7 +1849,7 @@ def local_management(j):
         if node_bounds(bodies[0][0])[1] >= node_bounds(bodies[1][0])[1]:
             raise HarnessError("unexpected history order")
         tap_node(j, targets[0])
-        j.check(checkpoint, "删除这条浏览记录？", "仅移除本地浏览记录，不影响微博。", "取消", "删除")
+        j.check(checkpoint, "删除这条浏览记录？", "仅移除本机浏览记录，不影响微博。", "取消", "删除")
 
     remove_top("history-single-before-cancel")
     j.tap("取消")
@@ -1851,7 +1860,7 @@ def local_management(j):
     j.tap("清空")
     j.check("history-clear-before-delete", "清空浏览历史？", "将删除本机全部浏览记录，不影响微博。", "取消", "清空")
     j.tap("清空")
-    j.check("history-empty", "浏览历史", "看过的微博会按时间留在这里，方便随时找回",
+    j.check("history-empty", "浏览历史", "暂无浏览历史",
             absent=(first, second, "清空", "移除此条浏览记录"))
     j.tap("返回")
     j.wait("全部关注 ▾")
@@ -1862,14 +1871,14 @@ def account_entry(j):
     j.require_fixture_foreground()
     drawer_page(j, "设置")
     scroll_to_clickable(j, "账号管理")
-    xml = j.check("account-empty-action", "账号管理", "还没有账号，可添加一个账号开始使用。", "添加账号")
+    xml = j.check("account-empty-action", "账号管理", "还没有账号", "添加账号")
     x, y = clickable_point(xml, "添加账号")
-    explanation = matching_nodes(xml, "还没有账号，可添加一个账号开始使用。")
+    explanation = matching_nodes(xml, "还没有账号")
     if len(explanation) != 1 or y <= node_bounds(explanation[0])[3]:
         raise HarnessError("empty account action is not below the explanation")
     j.require_fixture_foreground()
     j.adb.shell("input", "tap", str(x), str(y))
-    empty = ("账号管理", "添加账号", "还没有账号，可添加一个账号开始使用。")
+    empty = ("账号管理", "添加账号", "还没有账号")
     shell = ("微博官方页面", "登录入口 · passport.weibo.com", "无法打开微博登录页，请检查网络后重试。", "关闭微博登录")
     xml = j.check("account-login-entry", "添加账号", *shell, "重试", absent=(empty[2],))
     clickable_point(xml, "重试")
@@ -1943,7 +1952,7 @@ def saved_posts(j):
     j.tap("返回")
     j.check("saved-like-return", "收藏/赞/评论", like_body, absent=(favorite_body, "微博正文"))
     j.tap("评论", text_only=True)
-    j.check("sent-comments", "本机成功发送记录 · 不含其他客户端历史", "搜索评论", sent_text,
+    j.check("sent-comments", "仅包含本机发出的评论", "搜索评论", sent_text,
             "查看原微博", favorite_body, absent=(like_body, "搜索已加载的收藏", "搜索已加载的点赞"))
     j.enter_text(sent_text[4:], description="搜索评论")
     j.wait(sent_text[4:], sent_text)

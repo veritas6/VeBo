@@ -39,8 +39,12 @@
         "user": {"id": 6005, "screen_name": "离线影像笔记", "profile_image_url": "/media/avatar.jpg"},
         "text_raw": "倍速与静音恢复验收 speedmutefixture",
         "page_info": {"page_id": "2304441985", "page_pic": "/media/cover.jpg", "media_info": {
-          "playback_list": [{"play_info": {"url": "/media/pip-motion.mp4", "quality_label": "720p", "width": 1280, "height": 720}}],
-          "stream_url": "/media/pip-motion-audible.mp4"
+          "playback_list": [
+            {"play_info": {"url": "/media/quality-1080.mp4", "quality_label": "1080p", "width": 1920, "height": 1080}},
+            {"play_info": {"url": "/media/quality-720.mp4", "quality_label": "720p", "width": 1280, "height": 720}},
+            {"play_info": {"url": "/media/pip-motion-audible.mp4", "quality_label": "480p", "width": 854, "height": 480}}
+          ],
+          "stream_url": "/media/quality-480.mp4"
         }}
       },
       {

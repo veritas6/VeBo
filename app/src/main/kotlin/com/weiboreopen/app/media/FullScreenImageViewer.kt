@@ -430,7 +430,7 @@ private fun LivePhotoDenial(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
-            "微博拒绝播放此动态照片，可继续查看静态图片",
+            "无法播放动态照片",
             Modifier.background(MediaControlsBackground, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
             color = Color.White,
             style = MaterialTheme.typography.labelMedium,

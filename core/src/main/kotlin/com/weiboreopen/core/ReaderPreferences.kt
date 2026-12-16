@@ -115,7 +115,7 @@ enum class SwipeBackMode(
     Off("关闭"),
     Left("左滑返回"),
     Right("右滑返回"),
-    Both("左右滑动均可返回"),
+    Both("左右均可"),
     ;
 
     fun accepts(dx: Float): Boolean =

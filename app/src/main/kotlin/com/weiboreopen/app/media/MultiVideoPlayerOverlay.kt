@@ -5,7 +5,7 @@ import android.content.res.Configuration
 import android.util.Rational
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,15 +67,19 @@ import com.weiboreopen.core.PostMedia
 import com.weiboreopen.core.SingleExoPlayerManager
 import com.weiboreopen.core.isMediaPlaybackDenied
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlin.math.roundToLong
 
 private const val DEFAULT_VIDEO_ASPECT = 16f / 9f
+private const val QUALITY_TIMEOUT_MS = 12_000L
 private const val PROGRESS_INTERVAL_MS = 200L
 private const val CONTROLS_HIDE_DELAY_MS = 3500L
-private const val VIDEO_FORBIDDEN_MESSAGE = "微博拒绝播放此视频，可返回或选择其他视频"
+private const val VIDEO_FORBIDDEN_MESSAGE = "微博拒绝播放此视频"
 private val VideoErrorBackground = Color(0xF018181B)
 private val playbackSpeeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
@@ -214,6 +218,10 @@ private fun ObserveVideoPlayback(
     }
     LaunchedEffect(state, state.index, state.refreshing) {
         if (state.refreshing) state.refresh()
+    }
+    LaunchedEffect(state, state.variant) {
+        delay(QUALITY_TIMEOUT_MS)
+        state.readProgress(checkSwitch = true)
     }
     LaunchedEffect(state, state.isPlaying) {
         while (state.isPlaying) {
@@ -357,18 +365,33 @@ private fun VideoGestureLayer(
                         true
                     }
                 }.pointerInput(state, state.index, gestures) {
-                    awaitEachGesture {
-                        trackVideoGesture(
-                            gestures = gestures,
-                            progress = { state.positionMs to state.durationMs },
-                            onSeek = state::seek,
-                            onTap = latestTap,
-                            onSpeedBoost = { state.speedBoostActive = it },
-                        )
+                    coroutineScope {
+                        var single: Job? = null
+                        awaitEachGesture {
+                            trackVideoGesture(
+                                gestures = gestures,
+                                progress = { state.positionMs to state.durationMs },
+                                onSeek = state::seek,
+                                onTap = {
+                                    if (single?.isActive == true) {
+                                        single?.cancel()
+                                        single = null
+                                        state.togglePlayback()
+                                    } else {
+                                        single =
+                                            launch {
+                                                delay(viewConfiguration.doubleTapTimeoutMillis)
+                                                latestTap()
+                                            }
+                                    }
+                                },
+                                onSpeedBoost = { state.speedBoostActive = it },
+                            )
+                        }
                     }
                 }
         } else {
-            Modifier.clickable(onClickLabel = label, onClick = onTap)
+            Modifier.combinedClickable(onClickLabel = label, onDoubleClick = state::togglePlayback, onClick = onTap)
         }
     Box(modifier.fillMaxSize())
 }
@@ -627,7 +650,7 @@ private fun VideoSecondaryTools(
                     menuOpen = true
                     onInteraction(true)
                 },
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(48.dp).moreMotion(menuOpen),
                 label = "更多视频选项",
                 tint = Color.White,
             )
@@ -665,55 +688,81 @@ private fun VideoOverflowMenu(
     actions: VideoOverflowActions,
 ) {
     if (!expanded) return
-    val diagnostics = LocalPipDiagnostics.current
+    val catalog = state.qualities
+    val current = state.variant
+    var selecting by remember(catalog) { mutableStateOf(false) }
+    LaunchedEffect(catalog, state.isDenied) {
+        if (!state.isDenied) catalog.probe(state.clip.variants, state.manager.probe::inspect)
+    }
     MediaOptionsSheet(onDismiss) {
-        MediaSpeedSelector(playbackSpeeds, state.speed) {
-            diagnostics?.event("speed_selected", "selected=$it")
-            state.speed = it
-            diagnostics?.sample("speed_applied")
-        }
-        VideoSheetQuality(state)
-        MediaOption(SocialGlyph.VolumeOff, if (state.muted) "取消静音" else "静音") {
-            onDismiss()
-            actions.onToggleMute()
-        }
-        actions.onRequestPip?.let { pip ->
-            MediaOption(SocialGlyph.PictureInPicture, "画中画") {
-                onDismiss()
-                pip()
+        androidx.compose.animation.Crossfade(selecting, label = "切换清晰度面板") { choosing ->
+            Column {
+                if (choosing && current != null) {
+                    VideoQualityCard(catalog.choices(current), current) {
+                        selecting = false
+                        if (it != null && it.url != current.url) state.changeQuality(it)
+                    }
+                } else {
+                    VideoMenuItems(state, actions, onDismiss) { selecting = true }
+                }
             }
-        }
-        MediaOption(SocialGlyph.Download, "保存视频", enabled = state.variant != null) {
-            onDismiss()
-            actions.onSave()
-        }
-        MediaOption(SocialGlyph.Cast, "投屏播放", enabled = state.variant != null) {
-            onDismiss()
-            actions.onCast()
         }
     }
 }
 
 @Composable
-private fun VideoSheetQuality(state: VideoOverlayState) {
-    val current = state.variant ?: return
-    val variants = videoQualityChoices(state.clip.variants, current)
-    var open by remember { mutableStateOf(false) }
-    MediaOption(SocialGlyph.Settings, "清晰度", detail = current.videoQualityLabel()) {
-        open = !open
+private fun VideoMenuItems(
+    state: VideoOverlayState,
+    actions: VideoOverflowActions,
+    onDismiss: () -> Unit,
+    onQuality: () -> Unit,
+) {
+    val diagnostics = LocalPipDiagnostics.current
+    MediaSpeedSelector(playbackSpeeds, state.speed) {
+        diagnostics?.event("speed_selected", "selected=$it")
+        state.speed = it
+        diagnostics?.sample("speed_applied")
     }
-    if (open) {
-        variants.forEach { variant ->
-            val selected = variant == current
-            MediaOption(
-                if (selected) SocialGlyph.Check else SocialGlyph.Video,
-                variant.videoQualityLabel(),
-                isSelected = selected,
-            ) {
-                open = false
-                if (!selected) state.changeQuality(variant)
-            }
+    val current = state.variant
+    if (current != null && state.qualities.choices(current).isNotEmpty()) {
+        val measured = state.qualities.measured(current)
+        val detail = measured?.videoQualityLabel().orEmpty()
+        MediaOption(SocialGlyph.Settings, "清晰度", detail = detail, onClick = onQuality)
+    }
+    MediaOption(SocialGlyph.VolumeOff, if (state.muted) "取消静音" else "静音") {
+        onDismiss()
+        actions.onToggleMute()
+    }
+    actions.onRequestPip?.let { pip ->
+        MediaOption(SocialGlyph.PictureInPicture, "画中画") {
+            onDismiss()
+            pip()
         }
+    }
+    MediaOption(SocialGlyph.Download, "保存视频", enabled = state.variant != null) {
+        onDismiss()
+        actions.onSave()
+    }
+    MediaOption(SocialGlyph.Cast, "投屏播放", enabled = state.variant != null) {
+        onDismiss()
+        actions.onCast()
+    }
+}
+
+@Composable
+internal fun VideoQualityCard(
+    choices: List<Playback>,
+    current: Playback,
+    onReturn: (Playback?) -> Unit,
+) {
+    MediaOption(SocialGlyph.Back, "清晰度") { onReturn(null) }
+    choices.forEach { source ->
+        val selected = source.url == current.url
+        MediaOption(
+            if (selected) SocialGlyph.Check else SocialGlyph.Video,
+            source.videoQualityLabel(),
+            isSelected = selected,
+        ) { onReturn(source) }
     }
 }
 
@@ -807,6 +856,7 @@ private class VideoOverlayState(
         refreshing = false
         this.index = index
         clip = next
+        qualities = VideoQualities()
         allowAudioFallback = true
         load(selectVariant(next.variants), resume?.position(index) ?: 0L)
     }
@@ -835,7 +885,13 @@ private class VideoOverlayState(
             return
         }
         val clipIndex = index
-        val start = playClip?.let { play -> { play(clipIndex, source) } }
+        val audio = qualities.audioFor(source)
+        val start =
+            if (audio != null) {
+                { manager.playWithAudio(source.url, audio) }
+            } else {
+                playClip?.let { play -> { play(clipIndex, source) } }
+            }
         playback.play(
             source.url,
             position,
@@ -851,8 +907,19 @@ private class VideoOverlayState(
     }
 
     fun changeQuality(next: Playback) {
-        allowAudioFallback = false
+        allowAudioFallback = true
         if (next != variant && playback.ownsPlayback) load(next, player.currentPosition, player.playWhenReady)
+    }
+
+    private fun rollbackQuality(): Boolean {
+        val previous = qualities.lastAudible
+        val current = variant
+        val canRestore = allowAudioFallback && previous?.url != current?.url
+        if (!canRestore || previous == null || current == null) return false
+        allowAudioFallback = false
+        qualities.reject(current)
+        load(previous, player.currentPosition, player.playWhenReady)
+        return true
     }
 
     fun togglePlayback() {
@@ -898,6 +965,8 @@ private class VideoOverlayState(
         }
         clips[index] = updated
         clip = updated
+        qualities = VideoQualities()
+        allowAudioFallback = true
         load(replacementVariant(updated, variant), positionMs, resumeAfterRefresh)
     }
 
@@ -908,8 +977,14 @@ private class VideoOverlayState(
         updated.variants.firstOrNull { it.quality == prior?.quality && it.height == prior?.height }
             ?: selectVariant(updated.variants)
 
-    fun readProgress(failed: Boolean = false) {
+    fun readProgress(
+        failed: Boolean = false,
+        checkSwitch: Boolean = false,
+    ) {
         if (!playback.ownsPlayback) return
+        if (checkSwitch && player.playbackState == Player.STATE_BUFFERING && !manager.evidence.value.recovering) {
+            rollbackQuality()
+        }
         positionMs = player.currentPosition.coerceAtLeast(0L)
         if (failed) reportFailure()
         checkpoint(force = false)
@@ -924,7 +999,7 @@ private class VideoOverlayState(
             forbiddenClips += index
             error = VIDEO_FORBIDDEN_MESSAGE
             playback.close()
-        } else {
+        } else if (!rollbackQuality()) {
             error =
                 if (failure.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
                     "播放地址不可用"
@@ -954,17 +1029,33 @@ private class VideoOverlayState(
         }
     }
 
+    var qualities by mutableStateOf(VideoQualities())
+        private set
     private var allowAudioFallback = false
 
+    private var checkedSession = -1L
+
     private fun recoverAudio() {
-        if (!allowAudioFallback || player.playbackState != Player.STATE_READY) return
+        if (checkedSession == manager.playbackSessionId || player.playbackState != Player.STATE_READY) return
         val tracks = player.currentTracks
-        val videoSelected = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+        val group = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+        val source = variant
+        if (group == null || source == null) return
+        val format = group.getTrackFormat((0 until group.length).first { group.isTrackSelected(it) })
+        val audible = tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
+        qualities.playing(source.copy(width = format.width, height = format.height), audible)
+        checkedSession = manager.playbackSessionId
+        if (!audible && allowAudioFallback) restoreAudio(source)
+    }
+
+    private fun restoreAudio(source: Playback) {
         allowAudioFallback = false
-        if (!videoSelected || tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) return
-        val alternatives = clip.variants.filterNot { it.url == variant?.url }
+        val alternatives = clip.variants.filterNot { it.url == source.url }
         val streams = alternatives.filter { it.width == null && it.height == null }
-        selectVariant(streams.ifEmpty { alternatives })?.let { load(it, player.currentPosition, player.playWhenReady) }
+        val fallback = qualities.lastAudible ?: selectVariant(streams.ifEmpty { alternatives })
+        if (fallback != null) {
+            load(fallback, player.currentPosition, player.playWhenReady)
+        }
     }
 
     private fun readPlayer() {

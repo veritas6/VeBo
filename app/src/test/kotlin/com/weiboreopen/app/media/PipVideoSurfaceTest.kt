@@ -101,39 +101,23 @@ class PipVideoSurfaceTest {
 
     @Test
     fun qualityMenuAnnouncesTheCurrentOptionAfterSwitching() {
-        MockWebServer().use { server ->
-            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-            val origin = server.url("/").toString().trimEnd('/')
-            val manager = SingleExoPlayerManager(RuntimeEnvironment.getApplication(), origin) { "test" }
-            val variants =
-                listOf(
-                    Playback("$origin/media/360.mp4", "360p", 640, 360),
-                    Playback("$origin/media/270.mp4", "270p", 480, 270),
-                )
-            try {
-                compose.setContent {
-                    MaterialTheme {
-                        MultiVideoPlayerOverlay(
-                            listOf(PostMedia.Video(null, variants)),
-                            0,
-                            manager,
-                            VideoPlayerActions({}, {}, {}, { null }),
-                            defaultFullscreen = false,
-                        )
-                    }
+        val low = Playback("low", "480p", 854, 480)
+        val high = Playback("high", "720p", 1280, 720)
+        val current = mutableStateOf(high)
+        val catalog = VideoQualities()
+        catalog.playing(low, true)
+        catalog.playing(high, true)
+        compose.setContent {
+            MaterialTheme {
+                VideoQualityCard(catalog.choices(current.value), current.value) {
+                    if (it != null) current.value = it
                 }
-                compose.onNodeWithContentDescription("更多视频选项").performClick()
-                compose.onNodeWithText("清晰度").performClick()
-                qualityOption("360P").assertIsSelected()
-                qualityOption("270P").assertIsNotSelected().performClick()
-                compose.onNodeWithText("清晰度").performClick()
-                qualityOption("270P").assertIsSelected()
-                qualityOption("360P").assertIsNotSelected()
-            } finally {
-                compose.runOnIdle { manager.release() }
             }
         }
+        qualityOption("720P").assertIsSelected()
+        qualityOption("480P").assertIsNotSelected().performClick()
+        qualityOption("480P").assertIsSelected()
+        qualityOption("720P").assertIsNotSelected()
     }
 
     private fun qualityOption(label: String) = compose.onNode(hasText(label) and hasTestTag("videoQuality"))
@@ -185,8 +169,7 @@ class PipVideoSurfaceTest {
                 assertTrue(speed.getBoundsInRoot().right <= mute.getBoundsInRoot().left)
                 assertTrue(mute.getBoundsInRoot().right <= fullscreen.getBoundsInRoot().left)
                 compose.onNodeWithContentDescription("更多视频选项").assertIsDisplayed().performClick()
-                compose.onNodeWithText("清晰度").assertIsDisplayed()
-                compose.onNodeWithText("720P").assertIsDisplayed()
+                compose.onNodeWithText("720P").assertDoesNotExist()
                 compose.onNodeWithText("1.5×").assertIsDisplayed().performClick()
                 compose.onNodeWithText("静音").assertIsDisplayed()
                 compose.onNodeWithText("画中画").assertIsDisplayed()
@@ -237,7 +220,7 @@ class PipVideoSurfaceTest {
                     },
                     onOfficialLogin = { loginRequests.incrementAndGet() },
                 )
-            val message = "微博拒绝播放此视频，可返回或选择其他视频"
+            val message = "微博拒绝播放此视频"
             try {
                 compose.setContent {
                     MaterialTheme { MultiVideoPlayerOverlay(videos, 0, manager, actions, defaultFullscreen = false) }

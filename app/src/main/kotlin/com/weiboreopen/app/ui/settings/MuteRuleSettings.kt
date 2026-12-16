@@ -68,7 +68,7 @@ internal fun LazyListScope.muteRuleSettings(
         MuteRuleRow(rule, onAction, onDelete)
     }
     trailingFooterItem("mute-rule-note", empty = rules.isEmpty(), contentType = "note") {
-        SettingsFootnote("规则仅在本地生效，无需会员。")
+        SettingsFootnote("仅在本机生效，不修改微博黑名单。")
     }
 }
 
@@ -187,11 +187,11 @@ private val NumericRuleTypes = setOf(MuteRuleType.USER_ID, MuteRuleType.BLOCKED_
 private val RuleCategory.emptyMessage: String
     get() =
         when (this) {
-            RuleCategory.Keyword -> "还没有关键词规则，可添加不想看到的词语。"
-            RuleCategory.User -> "还没有用户规则，可按昵称或用户 ID 屏蔽。"
-            RuleCategory.Topic -> "还没有话题规则，可添加不感兴趣的话题。"
-            RuleCategory.Source -> "还没有来源规则，可添加不想看到的客户端来源。"
-            RuleCategory.BlockedUser -> "本机黑名单为空，可添加数字用户 ID；不会修改微博账号黑名单。"
+            RuleCategory.Keyword -> "暂无关键词规则"
+            RuleCategory.User -> "暂无用户规则"
+            RuleCategory.Topic -> "暂无话题规则"
+            RuleCategory.Source -> "暂无来源规则"
+            RuleCategory.BlockedUser -> "暂无本机黑名单"
         }
 
 private val MuteRuleType.inputLabel: String

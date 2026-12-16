@@ -1,6 +1,7 @@
 package com.weiboreopen.app.media
 
 import com.weiboreopen.core.Playback
+import com.weiboreopen.core.VideoTracks
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,12 +32,35 @@ class VideoResumeTest {
     @Test
     fun qualitiesAreUniqueSortedAndKeepTheActiveSource() {
         val variants =
-            listOf(720, 2160, 1080, 720, 180, 1440, 1080, 720).mapIndexed { i, height ->
+            listOf(720, 2160, 1080, 720, 480, 180, 360, 4320, 1440, 1080, 720).mapIndexed { i, height ->
                 Playback("https://example.invalid/$i", "${height}P", null, height)
             }
         val active = variants.last()
         val choices = videoQualityChoices(variants, active)
-        assertEquals(listOf(2160, 1440, 1080, 720, 180), choices.map { it.height })
+        assertEquals(listOf(4320, 2160, 1440, 1080, 720, 480, 360, 180), choices.map { it.height })
         assertEquals(active, choices.single { it.height == 720 })
+        val labels = listOf("4320P", "2160P", "1440P", "1080P", "720P", "480P", "360P", "180P")
+        assertEquals(labels, choices.map { it.videoQualityLabel() })
     }
+
+    @Test
+    fun probeRequiresAudibleTracksAndMeasuredDimensions() =
+        kotlinx.coroutines.runBlocking {
+            val variants = listOf(720, 1080, 1440, 360).map { Playback("url$it", "${it}P", null, it) }
+            val catalog = VideoQualities()
+            catalog.playing(variants.first(), true)
+            val inspected = mutableListOf<String>()
+            repeat(2) {
+                catalog.probe(variants) {
+                    inspected.add(it.url)
+                    if (it.height == 1080) null else VideoTracks(it.copy(width = 480, height = 270), true)
+                }
+            }
+            assertEquals(listOf("url1080", "url1440", "url360"), inspected)
+            assertEquals(listOf("720P", "270P"), catalog.choices(variants.first()).map { it.videoQualityLabel() })
+            catalog.playing(variants[1], false)
+            assertEquals(variants.first(), catalog.lastAudible)
+            assertEquals("url720", catalog.audioFor(variants[1]))
+            assertEquals(null, catalog.audioFor(variants.first()))
+        }
 }

@@ -11,16 +11,14 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModelProvider
 import com.weiboreopen.core.WeiboAjaxClient
@@ -40,6 +38,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -136,7 +135,7 @@ class FollowDirectionLoopbackTest {
     @Test
     fun lateSearchFollowFailureRollsBackOnlyTheRejectedAuthor() {
         openSearch()
-        searchButton("未知作者", "关注状态未知").assertIsNotEnabled().performTouchInput { click() }
+        assertNoSearchAction("未知作者")
         assertEquals(emptyList<String>(), responses.writes.toList())
         startRejectedSearchFollow()
         searchButton("作者乙", "关注").performClick()
@@ -153,7 +152,7 @@ class FollowDirectionLoopbackTest {
 
         assertSearchRow("作者甲", "关注")
         assertSearchRow("作者乙", "已关注")
-        assertSearchRow("未知作者", "关注状态未知")
+        assertNoSearchAction("未知作者")
         awaitMain { snackbar.currentSnackbarData?.visuals?.message == "关注状态更新失败，请重试" }
         assertEquals(listOf("POST create $REJECTED_AUTHOR", "POST create $ACCEPTED_AUTHOR"), responses.writes.toList())
     }
@@ -222,6 +221,13 @@ class FollowDirectionLoopbackTest {
         searchButton(name, label).assertExists()
     }
 
+    private fun assertNoSearchAction(name: String) {
+        val row = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot
+        val actions = followLabel("关注") or followLabel("已关注") or followLabel("关注状态未知")
+        val buttons = compose.onAllNodes(actions).fetchSemanticsNodes()
+        assertTrue(buttons.none { it.boundsInRoot.center.y in row.top..row.bottom })
+    }
+
     private fun searchButton(
         name: String,
         label: String,
@@ -248,8 +254,10 @@ class FollowDirectionLoopbackTest {
                 }
             }
         }
-        awaitLabel("关注状态未知")
-        button("关注状态未知").assertIsNotEnabled().performTouchInput { click() }
+        awaitMain { compose.onAllNodes(hasText("合成作者")).fetchSemanticsNodes().isNotEmpty() }
+        button("关注状态未知").assertDoesNotExist()
+        button("关注").assertDoesNotExist()
+        button("已关注").assertDoesNotExist()
         compose.runOnIdle { assertEquals(emptyList<String>(), responses.writes.toList()) }
 
         compose.runOnIdle {

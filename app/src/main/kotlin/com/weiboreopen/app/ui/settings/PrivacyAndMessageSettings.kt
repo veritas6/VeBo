@@ -33,7 +33,7 @@ internal fun MessageSettings(
         }
         MessageBadgeSettings(prefs, onAction)
     }
-    SettingsFootnote("以上仅调整本机消息显示与输入方式，不改变微博服务器的接收权限。")
+    SettingsFootnote("仅影响本机显示与输入，不改变微博通知设置。")
 }
 
 @Composable
@@ -50,7 +50,7 @@ private fun MessageBadgeSettings(
             },
         )
     }
-    SettingsNote("消息角标 · 只调整角标显示，不改变未读状态。")
+    SettingsNote("消息角标")
     ReadingSwitch("评论角标", badges.comments) { value -> update { it.copy(comments = value) } }
     WeiboHairlineDivider()
     ReadingSwitch("@我角标", badges.mentions) { value -> update { it.copy(mentions = value) } }

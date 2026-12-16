@@ -40,11 +40,7 @@ private val DisabledThumb = Color(0xFF929299)
 private val InactiveTrack = Color(0x66FFFFFF)
 private val TimeBubbleBackground = Color(0xD9141418)
 
-/**
- * V2 tactile video seekbar:
- * - Idle: ultra-thin 2.dp track with zero visible thumb to avoid obstructing video frames.
- * - Dragging: track springs to 6.dp, 12.dp white thumb appears, and a floating time pill shows exact seek time.
- */
+/** The thumb and track share the same inset inside the enlarged drag target. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun VideoSeekBar(
@@ -59,16 +55,16 @@ internal fun VideoSeekBar(
     val dragged by interaction.collectIsDraggedAsState()
     val reduced = rememberReducedMotion()
     val diameter by animateDpAsState(
-        targetValue = if (dragged) 12.dp else 0.dp,
+        targetValue = if (dragged) 18.dp else 6.dp,
         animationSpec = Motion.springOrSnap(Motion.Snappy, reduced),
         label = "视频进度圆点",
     )
     val trackHeight by animateDpAsState(
-        targetValue = if (dragged) 6.dp else 2.dp,
+        targetValue = if (dragged) 7.dp else 3.dp,
         animationSpec = Motion.springOrSnap(Motion.Snappy, reduced),
         label = "视频进度轨道",
     )
-    val inset = if (compact) 16.dp else 0.dp
+    val inset = if (compact) 8.dp else 0.dp
     val foreground = if (enabled) Color.White else DisabledThumb
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         SeekPreviewBubble(visible = dragged && previewLabel != null, label = previewLabel.orEmpty())
@@ -77,10 +73,10 @@ internal fun VideoSeekBar(
             onValueChange = onValueChange,
             onValueChangeFinished = onValueChangeFinished,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "播放进度" },
+            modifier = Modifier.fillMaxWidth().height(64.dp).semantics { contentDescription = "播放进度" },
             interactionSource = interaction,
             thumb = {
-                Canvas(Modifier.offset(y = inset).size(14.dp)) {
+                Canvas(Modifier.offset(y = inset).size(20.dp)) {
                     val r = diameter.toPx() / 2f
                     if (r > MIN_VISIBLE_THUMB_RADIUS) drawCircle(foreground, radius = r)
                 }

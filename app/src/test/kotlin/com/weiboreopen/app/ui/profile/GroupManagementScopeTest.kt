@@ -46,7 +46,6 @@ class GroupManagementScopeTest {
                         layout = GroupLayout(),
                         loading = false,
                         error = null,
-                        confirmedCreatedIds = setOf("504"),
                     ),
                     GroupManageActions(
                         create = { error("Opening or cancelling must not create a group") },
@@ -64,11 +63,11 @@ class GroupManagementScopeTest {
     @Config(qualifiers = "w411dp-h891dp")
     fun localLayoutAndPermissionEntriesAreDistinguished() {
         mountGroups()
-        compose.onNodeWithText("首页显示 · 仅本机").assertExists()
-        compose.onNodeWithText("分组 · 本机拖动排序").assertExists()
-        compose.onNodeWithText("只读").assertExists()
-        compose.onNodeWithText("管理权限未确认").assertExists()
-        compose.onNodeWithText("本机创建记录").assertExists()
+        compose.onNodeWithText("系统分组 · 仅本机").assertExists()
+        compose.onNodeWithText("我的分组（仅本机排序）").assertExists()
+        compose.onNodeWithText("只读").assertDoesNotExist()
+        compose.onNodeWithText("管理权限未确认").assertDoesNotExist()
+        compose.onNodeWithText("本机创建记录").assertDoesNotExist()
         for (name in listOf("合成只读组", "合成未知权限组")) {
             compose.onNodeWithText(name).assertExists()
             compose.onNodeWithContentDescription("编辑$name").assertDoesNotExist()
@@ -83,12 +82,12 @@ class GroupManagementScopeTest {
     }
 
     @Test
-    fun createDialogExplainsAccountEffectAndCancels() {
+    fun createDialogShowsInputAndCancels() {
         checkNameDialog("新建分组", "")
     }
 
     @Test
-    fun renameDialogExplainsAccountEffectAndCancels() {
+    fun renameDialogShowsInputAndCancels() {
         checkNameDialog("编辑分组", "合成仅可改名组")
     }
 
@@ -97,7 +96,7 @@ class GroupManagementScopeTest {
     fun deleteDialogExplainsAccountEffectAndCancels() {
         mountGroups()
         compose.onNodeWithContentDescription("删除合成仅可删除组").performClick()
-        compose.onNodeWithText("将向微博提交删除当前账号分组「合成仅可删除组」的请求。").assertExists()
+        compose.onNodeWithText("将删除微博分组「合成仅可删除组」，删除后无法恢复。").assertExists()
         compose.onNodeWithText("取消").performClick()
         compose.onNodeWithText("删除分组？").assertDoesNotExist()
         compose.onNodeWithText("合成仅可删除组").assertExists()
@@ -118,7 +117,7 @@ class GroupManagementScopeTest {
             }
         }
         compose.onNodeWithText(title).assertExists()
-        compose.onNodeWithText("保存将向微博提交当前账号的分组变更。").assertExists()
+        compose.onNodeWithText("保存将向微博提交当前账号的分组变更。").assertDoesNotExist()
         compose.onNode(hasSetTextAction()).assert(
             SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(initial)),
         )

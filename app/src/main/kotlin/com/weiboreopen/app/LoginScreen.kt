@@ -166,7 +166,7 @@ private fun LoginEffects(
 private fun LoginSecurityFooter() {
     val colors = LocalWeiboColors.current
     Text(
-        "仅通过 Android Keystore 加密保存会话，不保存密码",
+        "会话加密保存在本机，不保存密码",
         modifier =
             Modifier
                 .fillMaxWidth()
@@ -257,7 +257,7 @@ private fun LoginEntryCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                if (loggedIn) "已登录（加密持久化）" else "尚未登录",
+                if (loggedIn) "已登录" else "尚未登录",
                 style = WeiboTypography.titleLarge,
                 color = colors.textPrimary,
             )

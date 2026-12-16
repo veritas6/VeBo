@@ -125,7 +125,7 @@ internal fun ComposeDeclarationPanel(
     EditorBottomPanel("内容声明", onDismiss) {
         val colors = LocalWeiboColors.current
         Text(
-            "仅保存在本机草稿中，当前版本不支持提交声明或发布视频。",
+            "仅存为本机草稿，暂不支持提交声明或发布视频。",
             color = colors.textSecondary,
             style = WeiboTypography.bodySecondary,
         )
@@ -177,7 +177,7 @@ internal fun ComposeDeclarationPanel(
 internal val ContentDeclaration.declarationLabel: String
     get() =
         when (this) {
-            ContentDeclaration.Unselected -> "清除选择（未选）"
+            ContentDeclaration.Unselected -> "清除选择"
             ContentDeclaration.NoLabel -> "内容无需标注"
             ContentDeclaration.Reposted -> "内容为转载"
             ContentDeclaration.AiGenerated -> "含AI生成内容"

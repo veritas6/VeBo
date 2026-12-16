@@ -172,7 +172,7 @@ private fun LazyListScope.hotFeedItems(
         when {
             cards.isEmpty() && preparing -> WeiboLoadingSkeleton()
             state.hotFeedError != null -> WeiboErrorState(state.hotFeedError, onRefresh)
-            cards.isEmpty() -> WeiboEmptyState("暂时没有热门动态，稍后可以刷新。")
+            cards.isEmpty() -> WeiboEmptyState("暂无热门动态")
         }
     }
 }
@@ -210,7 +210,7 @@ private fun LazyListScope.hotTopics(
             }
         else ->
             item(key = "hot-empty", contentType = "feedback") {
-                WeiboEmptyState("暂时没有热搜，稍后可以刷新。")
+                WeiboEmptyState("暂无热搜")
             }
     }
 }
@@ -421,7 +421,7 @@ private fun UserSearchResults(
                 }
             state.visibleUsers.isEmpty() ->
                 item(key = "users-empty", contentType = "feedback") {
-                    WeiboEmptyState("没有找到相关用户，换个关键词试试。")
+                    WeiboEmptyState("未找到相关用户")
                 }
         }
     }
@@ -463,7 +463,7 @@ private fun PostSearchResults(
                 item(
                     key = "search-empty",
                     contentType = "feedback",
-                ) { WeiboEmptyState("没有找到相关微博，换个关键词试试。") }
+                ) { WeiboEmptyState("未找到相关微博") }
             else -> items(results, key = { "result:${it.item.id}" }, contentType = { "status" }) { AppStatusCard(it) }
         }
     }

@@ -41,7 +41,7 @@ data class CastDeviceUiState(
     val error: String? = null,
     val systemPlayerEnabled: Boolean = true,
 ) {
-    val systemPlayerHint: String? get() = "离线样本暂不支持系统投屏".takeUnless { systemPlayerEnabled }
+    val systemPlayerHint: String? get() = "当前视频不支持系统投屏".takeUnless { systemPlayerEnabled }
 }
 
 internal fun systemPlayerAvailable(videoUrl: String): Boolean = videoUrl.startsWith("https://")

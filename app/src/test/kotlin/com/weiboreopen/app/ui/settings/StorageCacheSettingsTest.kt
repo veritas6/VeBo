@@ -5,6 +5,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -67,19 +68,22 @@ class StorageCacheSettingsTest {
             compose.onNodeWithText("清理图片缓存").assertDoesNotExist()
             compose.onNodeWithText("图片与离线缓存").assertDoesNotExist()
             compose.onNodeWithText("媒体与保存").performClick()
+            val storage = hasText("存储与缓存") and hasClickAction()
             compose
                 .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
-                .performScrollToNode(hasText("查看图片与离线缓存占用，按需清理本机缓存"))
+                .performScrollToNode(storage)
             compose.onNodeWithText("14.0 MB").assertExists()
-            compose.onNodeWithText("查看图片与离线缓存占用，按需清理本机缓存").performClick()
+            compose.onNode(storage).performClick()
             compose.onNodeWithText("空间占用").assertExists()
             compose.onNodeWithText("12.0 MB").assertExists()
             compose.onNodeWithText("2.0 MB").assertExists()
             compose.onNodeWithText("仅清理图片缓存").performClick()
             compose.onNodeWithText("仅清理图片缓存？").assertExists()
+            compose.onNodeWithText("保留离线内容、阅读位置、草稿及相册图片", substring = true).assertExists()
             compose.onNodeWithText("确认清理").performClick()
-            compose.onNodeWithText("清理全部缓存（含离线与阅读位置）").performClick()
+            compose.onNodeWithText("清理全部缓存").performClick()
             compose.onNodeWithText("清理全部缓存？").assertExists()
+            compose.onNodeWithText("离线列表、消息缓存和阅读位置", substring = true).assertExists()
             compose.onNodeWithText("确认清理").performClick()
             assertEquals(listOf(SettingsAction.ClearImageCache, SettingsAction.ClearCache), actions)
         } finally {

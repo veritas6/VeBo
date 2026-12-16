@@ -66,7 +66,7 @@ fun RelationListScreen(
                         loading -> WeiboLoadingSkeleton(label = "正在加载用户")
                         refreshRequired ->
                             WeiboErrorState(
-                                error ?: "列表已变化，请从第一页刷新后继续阅读。",
+                                error ?: "列表已更新，请刷新列表。",
                                 onRefresh,
                                 retryAllowed = false,
                                 additionalActions = {
@@ -109,18 +109,14 @@ internal fun UserRelationRow(
             user,
             Modifier.weight(1f).clickable(onClick = onOpen).heightIn(min = 48.dp),
         )
-        WeiboButton(
-            label =
-                when (following) {
-                    true -> "已关注"
-                    false -> "关注"
-                    null -> "关注状态未知"
-                },
-            onClick = { following?.let { onToggleFollow(!it) } },
-            modifier = Modifier.heightIn(min = 48.dp),
-            variant = if (following == false) WeiboButtonVariant.Primary else WeiboButtonVariant.Tonal,
-            enabled = following != null,
-        )
+        if (following != null) {
+            WeiboButton(
+                label = if (following) "已关注" else "关注",
+                onClick = { onToggleFollow(!following) },
+                modifier = Modifier.heightIn(min = 48.dp),
+                variant = if (following) WeiboButtonVariant.Tonal else WeiboButtonVariant.Primary,
+            )
+        }
     }
     WeiboHairlineDivider(Modifier.padding(horizontal = 16.dp))
 }

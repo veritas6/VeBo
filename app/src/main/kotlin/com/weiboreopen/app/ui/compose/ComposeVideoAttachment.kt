@@ -75,11 +75,9 @@ internal fun ComposeVideoAttachment(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                listOfNotNull(preview?.duration, "保存在草稿中").joinToString(" · "),
-                color = colors.textSecondary,
-                style = WeiboTypography.tabularCaption,
-            )
+            preview?.duration?.takeIf(String::isNotBlank)?.let { duration ->
+                Text(duration, color = colors.textSecondary, style = WeiboTypography.tabularCaption)
+            }
         }
         SocialIconButton(SocialGlyph.Close, onRemove, label = "移除视频", enabled = !frozen)
     }

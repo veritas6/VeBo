@@ -83,7 +83,6 @@ internal data class GroupManageState(
     val layout: GroupLayout,
     val loading: Boolean,
     val error: String?,
-    val confirmedCreatedIds: Set<String>,
 )
 
 @Composable
@@ -163,7 +162,7 @@ private fun GroupOrderDialog(
         titleContentColor = colors.textPrimary,
         textContentColor = colors.textSecondary,
         title = { Text("保存分组顺序？") },
-        text = { Text("顺序仅在本客户端生效。") },
+        text = { Text("仅在本机生效。") },
         confirmButton = { WeiboButton("保存", save) },
         dismissButton = { WeiboButton("不保存", finish, variant = WeiboButtonVariant.Ghost) },
     )
@@ -210,7 +209,7 @@ private fun GroupManagementList(
         }
         item(key = "custom-heading", contentType = "heading") {
             Text(
-                "分组 · 本机拖动排序",
+                "我的分组（仅本机排序）",
                 Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp).semantics { heading() },
                 style = WeiboTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textSecondary,
@@ -223,7 +222,6 @@ private fun GroupManagementList(
                 editor,
                 !state.loading,
                 actions,
-                confirmedCreated = group.id in state.confirmedCreatedIds,
                 modifier = placement,
             )
         }
@@ -246,7 +244,7 @@ private fun SystemGroupPanel(
     onLayout: (GroupLayout) -> Unit,
 ) {
     val colors = LocalWeiboColors.current
-    SettingsSection("首页显示 · 仅本机") {
+    SettingsSection("系统分组 · 仅本机") {
         Text(
             "全部关注",
             Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -278,7 +276,6 @@ private fun CustomGroupRow(
     editor: GroupOrderEditor,
     enabled: Boolean,
     actions: GroupListActions,
-    confirmedCreated: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalWeiboColors.current
@@ -304,7 +301,7 @@ private fun CustomGroupRow(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             GroupDragHandle(group, editor, rowHeight, enabled)
-            GroupRowName(group.name, confirmedCreated, Modifier.weight(1f))
+            GroupRowName(group.name, Modifier.weight(1f))
             if (group.canRename == true) {
                 SocialIconButton(
                     SocialGlyph.Edit,
@@ -322,13 +319,6 @@ private fun CustomGroupRow(
                     tint = colors.danger,
                 )
             }
-            if (group.canRename != true && group.canDelete != true) {
-                Text(
-                    if (group.canRename == false && group.canDelete == false) "只读" else "管理权限未确认",
-                    style = WeiboTypography.caption,
-                    color = colors.textSecondary,
-                )
-            }
         }
     }
 }
@@ -336,22 +326,17 @@ private fun CustomGroupRow(
 @Composable
 private fun GroupRowName(
     name: String,
-    confirmedCreated: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalWeiboColors.current
-    Column(modifier) {
-        Text(
-            name,
-            style = WeiboTypography.bodyPrimary,
-            color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (confirmedCreated) {
-            Text("本机创建记录", style = WeiboTypography.caption, color = colors.textSecondary)
-        }
-    }
+    Text(
+        name,
+        modifier = modifier,
+        style = WeiboTypography.bodyPrimary,
+        color = colors.textPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -422,12 +407,7 @@ internal fun GroupNameDialog(
         titleContentColor = colors.textPrimary,
         textContentColor = colors.textSecondary,
         title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("保存将向微博提交当前账号的分组变更。")
-                CapsuleTextField(name, { name = it }, label = "分组名称")
-            }
-        },
+        text = { CapsuleTextField(name, { name = it }, label = "分组名称") },
         confirmButton = {
             WeiboButton("保存", { onSave(name.trim()) }, enabled = name.isNotBlank() && name.trim() != initial)
         },
@@ -443,7 +423,7 @@ private fun DeleteGroupDialog(
 ) {
     WeiboDestructiveDialog(
         "删除分组？",
-        "将向微博提交删除当前账号分组「${group.name}」的请求。",
+        "将删除微博分组「${group.name}」，删除后无法恢复。",
         "删除",
         onDismiss,
         onDelete,

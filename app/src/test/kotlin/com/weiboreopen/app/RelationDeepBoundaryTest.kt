@@ -142,7 +142,7 @@ class RelationDeepBoundaryTest {
             }
         }
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("刷新列表"))
-        compose.onNodeWithText("列表已变化，请从第一页刷新后继续阅读。").assertExists()
+        compose.onNodeWithText("列表已更新，请刷新列表。").assertExists()
         compose.onNodeWithText("加载更多").assertDoesNotExist()
         compose.onNodeWithText("刷新列表").performClick()
         compose.waitUntil(5_000) { !owner.loading && !owner.refreshRequired }

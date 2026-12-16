@@ -169,7 +169,7 @@ class DetailSwipeBackTest {
         var pops = 0
         val groups = listOf(FeedGroup("501", "甲组", "20"), FeedGroup("502", "乙组", "20"))
         val state =
-            GroupManageState(groups, GroupLayout(), loading = false, error = null, confirmedCreatedIds = emptySet())
+            GroupManageState(groups, GroupLayout(), loading = false, error = null)
         compose.setContent {
             CompositionLocalProvider(LocalReducedMotion provides true) {
                 GroupManageScreen(

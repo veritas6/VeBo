@@ -29,7 +29,6 @@ internal fun AdditionalReadingSettings(
         ReadingSwitch("在应用内打开网页", prefs.useCustomTabs) { enabled ->
             onAction(SettingsAction.UpdateReadingPreference { it.copy(useCustomTabs = enabled) })
         }
-        SettingsNote("使用系统浏览器的 Custom Tabs；关闭后直接打开外部浏览器。")
         WeiboHairlineDivider()
         ReadingSwitch("搜索页隐藏热搜", prefs.hideSearchHotTopics) { enabled ->
             onAction(SettingsAction.UpdateReadingPreference { it.copy(hideSearchHotTopics = enabled) })
@@ -54,7 +53,6 @@ internal fun AdditionalReadingSettings(
         ReadingSwitch("热门动态显示评论预览入口", prefs.feedReading.hotCommentPreview) { enabled ->
             updateFeed { it.copy(hotCommentPreview = enabled) }
         }
-        SettingsNote("点击后加载最多三条热门评论，不自动请求。")
         WeiboHairlineDivider()
         ReadingSwitch("接近边界时预读", prefs.feedReading.preRead) { enabled ->
             updateFeed { it.copy(preRead = enabled) }

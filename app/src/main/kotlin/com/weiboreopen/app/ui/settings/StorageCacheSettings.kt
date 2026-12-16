@@ -27,7 +27,7 @@ internal fun StorageEntrySection(
     SettingsSection("存储与缓存", modifier) {
         SettingsNavigationRow(
             title = "存储与缓存",
-            note = "查看图片与离线缓存占用，按需清理本机缓存",
+            note = null,
             trailing = sizeLabel,
             onClick = onOpenStorage,
         )
@@ -46,7 +46,6 @@ internal fun StorageUsageSection(
     SettingsSection("空间占用", modifier) {
         StorageMetricRow(
             title = "本机缓存总占用",
-            note = "仅统计本应用本机缓存目录与当前账号离线缓存",
             value = totalLabel,
             emphasize = true,
             accentColor = colors.accent,
@@ -54,7 +53,6 @@ internal fun StorageUsageSection(
         WeiboHairlineDivider()
         StorageMetricRow(
             title = "图片缓存",
-            note = "微博配图、头像与表情磁盘缓存",
             value = imageText,
             emphasize = false,
             accentColor = colors.textSecondary,
@@ -62,7 +60,6 @@ internal fun StorageUsageSection(
         WeiboHairlineDivider()
         StorageMetricRow(
             title = "离线数据与消息缓存",
-            note = "离线时间线、阅读锚点与消息列表缓存",
             value = offlineText,
             emphasize = false,
             accentColor = colors.textSecondary,
@@ -80,28 +77,27 @@ internal fun StorageCleanupSection(
         SettingsSection("清理选项") {
             SettingsIconNavigationRow(
                 title = "仅清理图片缓存",
-                note = "保留离线列表、消息缓存、阅读位置与草稿",
+                note = null,
                 icon = SettingsRowIcon(SocialGlyph.Trash),
                 onClick = onClearImageCache,
                 trailing = "清理",
             )
             WeiboHairlineDivider()
             SettingsIconNavigationRow(
-                title = "清理全部缓存（含离线与阅读位置）",
-                note = "移除已缓存图片、离线时间线、消息缓存和阅读位置",
+                title = "清理全部缓存",
+                note = null,
                 icon = SettingsRowIcon(SocialGlyph.Folder),
                 onClick = onClearAllCache,
                 trailing = "清理",
             )
         }
-        SettingsFootnote("清理缓存不会删除账号登录状态、屏蔽规则、草稿以及已保存到系统相册的图片与视频。")
+        SettingsFootnote("不影响账号登录、屏蔽规则、草稿及系统相册文件。")
     }
 }
 
 @Composable
 private fun StorageMetricRow(
     title: String,
-    note: String,
     value: String,
     emphasize: Boolean,
     accentColor: Color,
@@ -112,19 +108,17 @@ private fun StorageMetricRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.medium),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                title,
-                style =
-                    if (emphasize) {
-                        WeiboTypography.bodyPrimary.copy(fontWeight = FontWeight.SemiBold)
-                    } else {
-                        WeiboTypography.bodyPrimary
-                    },
-                color = colors.textPrimary,
-            )
-            SettingsNote(note)
-        }
+        Text(
+            title,
+            style =
+                if (emphasize) {
+                    WeiboTypography.bodyPrimary.copy(fontWeight = FontWeight.SemiBold)
+                } else {
+                    WeiboTypography.bodyPrimary
+                },
+            color = colors.textPrimary,
+            modifier = Modifier.weight(1f),
+        )
         Text(
             value,
             style =

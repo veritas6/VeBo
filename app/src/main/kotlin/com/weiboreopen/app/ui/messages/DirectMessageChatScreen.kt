@@ -269,7 +269,7 @@ private fun ChatHistoryFeedback(
                 )
                 ChatBubble(entry, bubbleMax, actions.copy(onDelete = null, onWeb = history.onOpenWebMessages))
             }
-            else -> WeiboEmptyState("还没有聊天记录，打个招呼吧。")
+            else -> WeiboEmptyState("暂无聊天记录")
         }
     }
 }

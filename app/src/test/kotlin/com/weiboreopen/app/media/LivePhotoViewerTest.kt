@@ -223,7 +223,7 @@ class LivePhotoViewerTest {
             val loader = weiboImageLoader(app, origin) { "test" }
             val replacement = CompletableDeferred<String>()
             val refreshes = mutableListOf<Int>()
-            val denial = "微博拒绝播放此动态照片，可继续查看静态图片"
+            val denial = "无法播放动态照片"
             SingletonImageLoader.setUnsafe(loader)
             try {
                 val pictures = fixturePictures(origin).take(1)
@@ -318,7 +318,7 @@ class LivePhotoViewerTest {
             val origin = "http://127.0.0.1:${server.port}"
             val manager = SingleExoPlayerManager(app, origin) { "test" }
             val loader = weiboImageLoader(app, origin) { "test" }
-            val message = "微博拒绝播放此动态照片，可继续查看静态图片"
+            val message = "无法播放动态照片"
             SingletonImageLoader.setUnsafe(loader)
             try {
                 showViewer(origin, manager) { loginRequests.incrementAndGet() }

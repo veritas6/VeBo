@@ -94,7 +94,7 @@ internal fun BrowseHistoryContent(
                     WeiboButton("清空", { clear = true }, Modifier.heightIn(min = 48.dp), WeiboButtonVariant.DangerGhost)
                 }
             }
-            if (items.isEmpty()) WeiboEmptyState("看过的微博会按时间留在这里，方便随时找回")
+            if (items.isEmpty()) WeiboEmptyState("暂无浏览历史")
             LazyColumn(
                 Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = WeiboSpacing.large),
@@ -114,7 +114,7 @@ internal fun BrowseHistoryContent(
         })
     }
     pendingDelete?.let { id ->
-        WeiboDestructiveDialog("删除这条浏览记录？", "仅移除本地浏览记录，不影响微博。", "删除", { pendingDelete = null }, {
+        WeiboDestructiveDialog("删除这条浏览记录？", "仅移除本机浏览记录，不影响微博。", "删除", { pendingDelete = null }, {
             pendingDelete = null
             onDeleteItem(id)
         })

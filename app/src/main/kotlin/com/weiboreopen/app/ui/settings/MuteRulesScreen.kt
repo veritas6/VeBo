@@ -139,7 +139,6 @@ private fun ImportMuteRulesDialog(
         title = { Text("导入屏蔽规则", style = WeiboTypography.titleMedium) },
         text = {
             Column {
-                SettingsNote("粘贴之前导出的 JSON 备份。")
                 CapsuleTextField(
                     value = raw,
                     onValueChange = {

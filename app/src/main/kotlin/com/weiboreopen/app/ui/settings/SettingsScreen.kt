@@ -214,14 +214,14 @@ private fun SettingsPersonalSection(
         WeiboHairlineDivider()
         SettingsDirectoryRow(
             SettingsPage.Privacy,
-            "外链安全 · 隐私与痕量控制",
+            null,
             SettingsRowIcon(SocialGlyph.Shield),
             onOpen,
         )
         WeiboHairlineDivider()
         SettingsDirectoryRow(
             SettingsPage.Messages,
-            "未读角标 · 订阅号折叠 · 提醒",
+            null,
             SettingsRowIcon(SocialGlyph.Bell),
             onOpen,
         )
@@ -249,21 +249,21 @@ private fun SettingsExperienceSection(
     SettingsSection("使用体验") {
         SettingsDirectoryRow(
             SettingsPage.Appearance,
-            "$themeLabel · 头像/图标",
+            themeLabel,
             SettingsRowIcon(SocialGlyph.Moon),
             onOpen,
         )
         WeiboHairlineDivider()
         SettingsDirectoryRow(
             SettingsPage.Reading,
-            "逆序阅读 · 字体行距 · 浮岛与发博按钮",
+            null,
             SettingsRowIcon(SocialGlyph.Home),
             onOpen,
         )
         WeiboHairlineDivider()
         SettingsDirectoryRow(
             SettingsPage.Media,
-            "图片清晰度 · 视频手势 · 音效 · 存储与缓存",
+            null,
             SettingsRowIcon(SocialGlyph.Photo),
             onOpen,
         )
@@ -275,7 +275,7 @@ private fun SettingsDataSection(onOpen: (SettingsPage) -> Unit) {
     SettingsSection("数据与帮助") {
         SettingsDirectoryRow(
             SettingsPage.About,
-            "版本信息 · 开源项目 · 使用说明与隐私",
+            null,
             SettingsRowIcon(SocialGlyph.ExternalLink),
             onOpen,
         )
@@ -340,7 +340,7 @@ private fun BlockingSettings(
 ) {
     SettingsSection("本机设置") {
         SettingsNavigationRow(
-            "本机屏蔽规则",
+            "屏蔽规则",
             "已拦截 ${state.adBlockedTotal} 条推广 · ${state.muteRules.count { it.enabled }} 条启用规则",
             null,
             onOpenRules,
@@ -436,13 +436,13 @@ private enum class SettingsConfirmation(
 ) {
     ImageCache(
         "仅清理图片缓存？",
-        "只移除本机已缓存的图片，下次查看时重新加载。保留离线列表、消息缓存、阅读位置、草稿和已保存的图片。",
+        "清理本机图片缓存，保留离线内容、阅读位置、草稿及相册图片。",
         "确认清理",
         SettingsAction.ClearImageCache,
     ),
     Cache(
         "清理全部缓存？",
-        "移除已缓存图片、离线列表、消息缓存和阅读位置，下次查看时需要重新加载。保留账号登录、屏蔽规则与草稿。",
+        "清理图片缓存、离线列表、消息缓存和阅读位置，保留登录状态、屏蔽规则与草稿。",
         "确认清理",
         SettingsAction.ClearCache,
     ),

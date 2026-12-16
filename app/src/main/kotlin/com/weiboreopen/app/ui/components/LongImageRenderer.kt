@@ -24,7 +24,7 @@ data class LongImageDocument(
     val bodyText: String,
     val quoteAuthor: String? = null,
     val quoteText: String? = null,
-    val footer: String = "本地生成长图",
+    val footer: String = "",
     val articleTitle: String? = null,
     val quoteArticleTitle: String? = null,
 )
@@ -267,7 +267,10 @@ private class ExportLayout(
     private val imageGap = if (mediaMode == LongImageMediaMode.Expanded) EXPANDED_IMAGE_GAP else GRID_TILE_GAP
     val author = textLayout(document.authorName, CONTENT_WIDTH, AUTHOR_SIZE, palette.primary, AUTHOR_LINES, true)
     val meta = textLayout(document.metaLine, CONTENT_WIDTH, META_SIZE, palette.secondary, META_LINES)
-    val footer = textLayout(document.footer, CONTENT_WIDTH, FOOTER_SIZE, palette.secondary, 1)
+    val footer =
+        document.footer.takeIf(String::isNotBlank)?.let {
+            textLayout(it, CONTENT_WIDTH, FOOTER_SIZE, palette.secondary, 1)
+        }
     val body = textLayout(document.bodyText, CONTENT_WIDTH, BODY_SIZE, palette.primary, BODY_LINES)
     val metaTop = MARGIN + author.height + HEADER_GAP
     val bodyTop = metaTop + meta.height + SECTION_GAP
@@ -320,7 +323,7 @@ private class ExportLayout(
     private val contentBottom = quoteBottom ?: postMediaBottom
     val dividerTop = contentBottom + SECTION_GAP
     val footerTop = dividerTop + FOOTER_GAP
-    val height = footerTop + footer.height + MARGIN
+    val height = (footer?.let { footerTop + it.height } ?: contentBottom) + MARGIN
 }
 
 /** Caller owns the supplied bitmaps; only the output bitmap is recycled here. */
@@ -387,6 +390,7 @@ private fun drawExport(
         layout.quoteArticle?.draw(canvas, MARGIN + QUOTE_PADDING)
         canvas.drawExportImages(layout.quoteTiles, quoteImages, offsetLeft = MARGIN + QUOTE_PADDING)
     }
+    val footer = layout.footer ?: return
     val divider = Paint().apply { color = palette.border }
     canvas.drawRect(
         MARGIN.toFloat(),
@@ -395,7 +399,7 @@ private fun drawExport(
         layout.dividerTop + 1f,
         divider,
     )
-    canvas.drawLayout(layout.footer, MARGIN, layout.footerTop)
+    canvas.drawLayout(footer, MARGIN, layout.footerTop)
 }
 
 private fun Canvas.drawExportImages(

@@ -234,7 +234,6 @@ internal fun GroupManagePane(back: () -> Unit) {
                 layout = app.groupLayout,
                 loading = busy || !app.loadedGroups || app.groupLoading,
                 error = app.groupError,
-                confirmedCreatedIds = app.confirmedCreatedGroupIds,
             ),
         actions =
             com.weiboreopen.app.ui.profile.GroupManageActions(

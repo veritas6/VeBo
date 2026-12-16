@@ -298,8 +298,8 @@ private fun ComposeImageGridHeader(count: Int) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("图片附件 ($count/$MAX_POST_IMAGES)", style = WeiboTypography.caption, color = colors.textTertiary)
-        Text("长按拖动调整顺序", style = WeiboTypography.caption, color = colors.accent)
+        Text("$count/$MAX_POST_IMAGES", style = WeiboTypography.caption, color = colors.textTertiary)
+        Text("长按拖动排序", style = WeiboTypography.caption, color = colors.accent)
     }
 }
 

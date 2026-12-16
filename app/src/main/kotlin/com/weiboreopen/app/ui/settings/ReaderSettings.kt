@@ -21,8 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.MagneticSegmentedControl
@@ -123,13 +121,14 @@ internal fun ReadingSettings(
                 },
             )
         }
-        SettingsNote("时间线自动展开本地内容和已缓存的全文。未缓存的长文需手动点「展开全文」。")
+        SettingsNote("仅展开本地和已缓存长文，未缓存的仍需手动展开。")
         WeiboHairlineDivider()
         NavigationPreferences(reader, onAction)
         WeiboHairlineDivider()
-        LongPressPreference(state.readerPreferences.longPressToLike, onAction)
+        ReadingSwitch("长按触发点赞", state.readerPreferences.longPressToLike) {
+            onAction(SettingsAction.SetLongPressToLike(it))
+        }
     }
-    SettingsFootnote("广告净化、防重复存图与深色缩略图护眼由系统自动完成。")
 }
 
 @Composable
@@ -223,29 +222,6 @@ private fun SettingsChoiceRow(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun LongPressPreference(
-    enabled: Boolean,
-    onAction: (SettingsAction) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.medium),
-    ) {
-        Column(Modifier.weight(1f)) {
-            PreferenceLabel("长按触发点赞")
-            SettingsNote("防止滑动时误触点赞。")
-        }
-        WeiboSwitch(
-            checked = enabled,
-            onCheckedChange = { onAction(SettingsAction.SetLongPressToLike(it)) },
-            modifier = Modifier.semantics { contentDescription = "长按触发点赞" },
-        )
     }
 }
 

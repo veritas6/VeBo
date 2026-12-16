@@ -600,7 +600,7 @@ class SelectorTest(unittest.TestCase):
                 self.assertEqual(expected + [call('input', 'tap', '113', '2263')], j.adb.shell.call_args_list)
 
     def test_account_entry_checks_offline_shell_and_both_return_paths(self):
-        opening = '还没有账号，可添加一个账号开始使用。'
+        opening = '还没有账号'
         account = tree(node('账号管理'), node(opening),
                        f'<node package="{PACKAGE}" text="添加账号" clickable="true" enabled="true" '
                        'bounds="[10,100][50,140]"/>')

@@ -70,7 +70,7 @@ internal fun ProjectInvite(
             Text("喜欢 VeBo 吗？", Modifier.weight(1f), color = colors.textPrimary, style = WeiboTypography.titleMedium)
             SocialIconButton(SocialGlyph.Close, dismiss, label = "关闭邀请")
         }
-        SettingsNote("如果它让你刷微博更舒服，欢迎去 GitHub 给项目点颗星。")
+        SettingsNote("欢迎去 GitHub 给项目点颗星。")
         Row(Modifier.fillMaxWidth().padding(vertical = WeiboSpacing.small)) {
             WeiboButton("不再提醒", dismiss, Modifier.weight(1f), WeiboButtonVariant.Ghost)
             WeiboButton(

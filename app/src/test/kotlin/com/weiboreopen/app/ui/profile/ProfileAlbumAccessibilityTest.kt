@@ -157,7 +157,7 @@ class ProfileAlbumAccessibilityTest {
         compose.onNodeWithContentDescription("机构认证").assertIsDisplayed()
         compose.onNodeWithText("互相关注").assertDoesNotExist()
         compose.onNodeWithText("关注了你").assertDoesNotExist()
-        compose.onNodeWithText("关注状态未知").assertIsDisplayed()
+        compose.onNodeWithText("关注状态未知").assertDoesNotExist()
 
         compose.runOnIdle { profile.value = profile.value.copy(isFollowing = false) }
         compose.onNodeWithText("关注了你").assertIsDisplayed()
@@ -177,7 +177,7 @@ class ProfileAlbumAccessibilityTest {
         compose.runOnIdle { user.value = user.value.copy(following = null, verificationType = 7) }
         compose.onNodeWithContentDescription("机构认证", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("互相关注", substring = true, useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithText("关注状态未知").assertIsDisplayed()
+        compose.onNodeWithText("关注状态未知").assertDoesNotExist()
 
         compose.runOnIdle { user.value = user.value.copy(following = true, followMe = null, verificationType = null) }
         compose.onNodeWithContentDescription("已认证", useUnmergedTree = true).assertIsDisplayed()
@@ -190,7 +190,7 @@ class ProfileAlbumAccessibilityTest {
         follow: T,
         unfollow: T,
     ) {
-        compose.onNode(followLabel("关注") or followLabel("关注状态未知")).performTouchInput { click() }
+        compose.onNode(followLabel("关注") or followLabel("已关注") or followLabel("关注状态未知")).assertDoesNotExist()
         compose.runOnIdle {
             assertEquals("Unknown state must not dispatch a follow write", emptyList<T>(), writes)
             following.value = false

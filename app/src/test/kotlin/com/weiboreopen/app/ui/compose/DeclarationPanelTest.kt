@@ -75,7 +75,7 @@ class DeclarationPanelTest {
             MaterialTheme { ComposeVisibilityControl(state, false, ComposeSheetActions({ state = it }, {}, {})) }
         }
         compose.onNodeWithText("声明待确认").performClick()
-        compose.onNodeWithText("清除选择（未选）").assertDoesNotExist()
+        compose.onNodeWithText("清除选择").assertDoesNotExist()
         compose.onNodeWithText("确定").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithContentDescription("关闭").performClick()
         compose.runOnIdle {

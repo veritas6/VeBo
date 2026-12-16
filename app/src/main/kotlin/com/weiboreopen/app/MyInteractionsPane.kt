@@ -137,7 +137,7 @@ private fun ActivityPage(
         }
         if (tab == SavedTab.Comments) {
             Text(
-                "本机成功发送记录 · 不含其他客户端历史",
+                "仅包含本机发出的评论",
                 Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                 style = WeiboTypography.caption,
                 color = LocalWeiboColors.current.textSecondary,

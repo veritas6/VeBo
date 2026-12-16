@@ -214,7 +214,7 @@ internal class MediaTransfer(
         onProgress: suspend (Int?) -> Unit,
     ): SavedMedia<T> {
         val url = mediaUrl(rawUrl, loopbackOrigin) ?: throw MediaSaveException("没有可保存的媒体地址")
-        if (url.isHlsPlaylist()) throw MediaSaveException("没有可保存的直链视频")
+        if (url.isHlsPlaylist()) throw MediaSaveException("当前视频格式暂不支持保存")
         val stem = if (findExisting != null) deterministicMediaStem(url) else null
         if (stem != null) {
             val existing = findExisting?.invoke(kind, mediaNames(stem, kind))
@@ -246,7 +246,7 @@ internal class MediaTransfer(
         onProgress: suspend (Int?) -> Unit,
     ): Pair<T, String> {
         val url = mediaUrl(rawUrl, loopbackOrigin) ?: throw MediaSaveException("没有可保存的媒体地址")
-        if (url.isHlsPlaylist()) throw MediaSaveException("没有可保存的直链视频")
+        if (url.isHlsPlaylist()) throw MediaSaveException("当前视频格式暂不支持保存")
         val request = Request.Builder().url(url).build()
         return client.newCall(request).useResponse { response ->
             val body = response.fullMediaBody()
@@ -284,8 +284,8 @@ internal val extensionMimeTypes =
     )
 
 private fun Response.fullMediaBody(): ResponseBody {
-    if (!isSuccessful || code == PARTIAL_CONTENT) throw MediaSaveException("媒体服务器未返回完整文件")
-    return body ?: throw MediaSaveException("媒体服务器未返回文件")
+    if (!isSuccessful || code == PARTIAL_CONTENT) throw MediaSaveException("文件下载不完整，请重试")
+    return body ?: throw MediaSaveException("未获取到文件内容")
 }
 
 private fun mediaFile(
@@ -302,7 +302,7 @@ private fun mediaFile(
                 extensionMimeTypes[pathName.substringAfterLast('.', "").lowercase()]
                     ?.takeIf { it.startsWith(expectedType) } ?: kind.defaultMimeType
             contentType.startsWith(expectedType) -> contentType
-            else -> throw MediaSaveException("媒体服务器未返回可保存的文件格式")
+            else -> throw MediaSaveException("不支持保存此文件格式")
         }
     val extension = extensionMimeTypes.entries.firstOrNull { it.value == mime }?.key ?: mime.substringAfter('/')
     val stem =
@@ -418,7 +418,7 @@ private fun ContentResolver.createPendingMedia(
 
         override fun publish(): Uri {
             val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-            if (update(uri, published, null, null) != 1) throw MediaSaveException("无法发布相册文件")
+            if (update(uri, published, null, null) != 1) throw MediaSaveException("无法保存到系统相册")
             return uri
         }
 

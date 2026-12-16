@@ -28,20 +28,16 @@ internal fun PictureSettings(
             selectedIndex = if (prefs.viewOriginal) 0 else 1,
             onSelect = { index -> update { it.copy(viewOriginal = index == 0) } },
         )
-        SettingsNote("打开图片时使用。标清更省流量，没有标清图时显示原图。")
         WeiboHairlineDivider()
-        ReadingSwitch("优先加载小图", prefs.preferSmallImages) { value -> update { it.copy(preferSmallImages = value) } }
-        SettingsNote("只影响列表缩略图。")
+        ReadingSwitch("列表优先加载小图", prefs.preferSmallImages) { value -> update { it.copy(preferSmallImages = value) } }
         WeiboHairlineDivider()
         ReadingSwitch("列表自动播放动图", prefs.animateFeedImages) { value -> update { it.copy(animateFeedImages = value) } }
         WeiboHairlineDivider()
         ReadingSwitch("时间线停稳再加载图片", prefs.loadImagesWhenIdle) { value ->
             update { it.copy(loadImagesWhenIdle = value) }
         }
-        SettingsNote("仅延迟新出现的媒体缩略图，已加载图片保持显示；视频仍需手动播放。")
         WeiboHairlineDivider()
         ReadingSwitch("默认保存原图", prefs.saveOriginal) { value -> update { it.copy(saveOriginal = value) } }
-        SettingsNote("关闭后优先保存已有的小图地址，无小图则保存当前可用图片。")
         WeiboHairlineDivider()
         PreferenceLabel("保存长图图片方式")
         MagneticSegmentedControl(
@@ -49,12 +45,11 @@ internal fun PictureSettings(
             selectedIndex = prefs.longImageMediaMode.ordinal,
             onSelect = { index -> update { it.copy(longImageMediaMode = LongImageMediaMode.entries[index]) } },
         )
-        SettingsNote("缩略图：按九宫格缩略图紧凑排布全部图片；展开图片：按原图比例逐张纵向完整展开。")
         WeiboHairlineDivider()
         ReadingSwitch("压缩上传的 JPEG 图片", prefs.compressJpegUploads) { value ->
             update { it.copy(compressJpegUploads = value) }
         }
-        SettingsNote("仅 JPEG 压缩至最长边 2048 像素，保留动图与其他格式原文件。")
+        SettingsNote("最长边 2048px，保留动图原文件。")
         WeiboHairlineDivider()
         AlbumRow("图片保存相册", "Pictures", prefs.pictureAlbum) { value -> update { it.copy(pictureAlbum = value) } }
         WeiboHairlineDivider()

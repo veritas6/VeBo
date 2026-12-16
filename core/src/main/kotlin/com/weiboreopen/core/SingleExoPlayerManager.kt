@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Immutable
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -15,6 +16,8 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.FilteringMediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,17 +67,20 @@ class SingleExoPlayerManager(
     val evidence = mutableEvidence.asStateFlow()
     var playbackSessionId = 0L
         private set
+    private val mediaSource by lazy {
+        val http =
+            OkHttpClient
+                .Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .addInterceptor(SinaRefererInterceptor(userAgent, loopbackOrigin, followMediaRedirects = true))
+                .build()
+        val dataSource = OkHttpDataSource.Factory(http).setDefaultRequestProperties(mapOf("Referer" to WEIBO_HOME))
+        DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(MediaLoadErrorPolicy)
+    }
+    val probe by lazy { VideoTrackProbe(context.applicationContext, mediaSource) }
     private val playerInstance =
         lazy {
-            val http =
-                OkHttpClient
-                    .Builder()
-                    .followRedirects(false)
-                    .followSslRedirects(false)
-                    .addInterceptor(SinaRefererInterceptor(userAgent, loopbackOrigin, followMediaRedirects = true))
-                    .build()
-            val dataSource = OkHttpDataSource.Factory(http).setDefaultRequestProperties(mapOf("Referer" to WEIBO_HOME))
-            val mediaSource = DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(MediaLoadErrorPolicy)
             ExoPlayer
                 .Builder(context)
                 .setMediaSourceFactory(mediaSource)
@@ -123,24 +129,43 @@ class SingleExoPlayerManager(
         startClip(clip)
     }
 
+    fun playWithAudio(
+        video: String,
+        audio: String,
+    ) {
+        playbackSessionId++
+        refreshJob?.cancel()
+        refreshUrls = null
+        playlist = listOf(video)
+        recovery = VideoUrlRecovery()
+        startClip(0, audio = audio)
+    }
+
     private fun startClip(
         clip: Int,
         position: Long = 0,
         playWhenReady: Boolean = true,
+        audio: String? = null,
     ) {
         val url = playlist.getOrNull(clip) ?: return
         generation++
         startedMs = SystemClock.elapsedRealtime()
         mutableEvidence.value = PlaybackEvidence(clip = clip)
         player.stop()
-        player.setMediaItem(
+        val item =
             MediaItem
                 .Builder()
                 .setUri(url)
                 .setMediaId(generation.toString())
-                .build(),
-            position,
-        )
+                .build()
+        if (audio == null) {
+            player.setMediaItem(item, position)
+        } else {
+            val picture = FilteringMediaSource(mediaSource.createMediaSource(item), C.TRACK_TYPE_VIDEO)
+            val track = mediaSource.createMediaSource(MediaItem.fromUri(audio))
+            val sound = FilteringMediaSource(track, C.TRACK_TYPE_AUDIO)
+            playerInstance.value.setMediaSource(MergingMediaSource(true, picture, sound), position)
+        }
         player.prepare()
         player.playWhenReady = playWhenReady
     }

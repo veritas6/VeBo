@@ -17,7 +17,6 @@ internal fun FeedDisplaySettings(
         ReadingSwitch("横滑详情标签栏切换", prefs.swipeDetailTabs) { enabled -> update { it.copy(swipeDetailTabs = enabled) } }
         WeiboHairlineDivider()
         ReadingSwitch("显示互动栏", prefs.showEngagement) { enabled -> update { it.copy(showEngagement = enabled) } }
-        SettingsNote("关闭后仍可进入正文点赞、评论、转发或收藏。")
         if (prefs.showEngagement) {
             WeiboHairlineDivider()
             ReadingSwitch("互动栏显示收藏", prefs.showFavorite) { enabled -> update { it.copy(showFavorite = enabled) } }

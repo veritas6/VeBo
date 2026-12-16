@@ -54,6 +54,6 @@ class ComposeExtensionsTest {
         assertEquals("没有正文", draftPreview(draft.copy(text = "", imageUris = emptyList())))
         assertEquals(listOf("发布", "评论", "回复", "转发"), DraftMode.entries.map(::draftModeLabel))
         assertEquals("1970-01-01 00:01", draftTimestamp(60_000, ZoneOffset.UTC))
-        assertEquals("更新时间未知", draftTimestamp(0))
+        assertEquals("", draftTimestamp(0))
     }
 }

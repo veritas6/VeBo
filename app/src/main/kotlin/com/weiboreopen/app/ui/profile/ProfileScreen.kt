@@ -327,7 +327,7 @@ private fun LazyListScope.searchFooter(
                     timeline.error != null ->
                         WeiboErrorState(timeline.error, onRetry = { onAction(ProfileAction.LoadMoreSearch) })
                     timeline.hasMore -> SearchPageFooter(timeline, onAction)
-                    else -> WeiboEmptyState("没有找到相关微博，换个关键词试试。")
+                    else -> WeiboEmptyState("未找到相关微博")
                 }
             }
         }
@@ -523,28 +523,23 @@ private fun ProfileHeaderAction(
     onAction: (ProfileAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val following = profile.isFollowing
+    val following = profile.isFollowing ?: return
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (following == true) {
+        if (following) {
             WeiboButton(if (state.isSpecialFollow) "特别关注" else "设为特别关注", {
                 onAction(ProfileAction.ToggleSpecialFollow(profile.id, !state.isSpecialFollow))
             }, Modifier.heightIn(min = 48.dp), WeiboButtonVariant.Tonal)
         }
         WeiboButton(
-            label =
-                when (following) {
-                    true -> "已关注"
-                    false -> "关注"
-                    null -> "关注状态未知"
-                },
-            onClick = { following?.let { onAction(ProfileAction.SetFollowing(profile.id, !it)) } },
+            label = if (following) "已关注" else "关注",
+            onClick = { onAction(ProfileAction.SetFollowing(profile.id, !following)) },
             modifier = Modifier.heightIn(min = 48.dp),
-            variant = if (following == false) WeiboButtonVariant.Primary else WeiboButtonVariant.Tonal,
-            enabled = following != null && !state.updatingFollow,
+            variant = if (!following) WeiboButtonVariant.Primary else WeiboButtonVariant.Tonal,
+            enabled = !state.updatingFollow,
         )
     }
 }

@@ -40,7 +40,6 @@ import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
-import com.weiboreopen.app.design.trailingFooterItem
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIconButton
 import com.weiboreopen.app.ui.components.rememberAvatarRequest
@@ -72,7 +71,7 @@ fun AccountManageScreen(
                 }
             }
             if (accounts.isEmpty()) {
-                WeiboEmptyState("还没有账号，可添加一个账号开始使用。") {
+                WeiboEmptyState("还没有账号") {
                     WeiboButton("添加账号", onAddAccount, Modifier.heightIn(min = 48.dp))
                 }
             }
@@ -86,12 +85,6 @@ fun AccountManageScreen(
                         onSwitch = { onSwitchAccount(account.id) },
                         onRevalidate = onRevalidateCurrent,
                         onRemove = { pendingRemove = account.id },
-                    )
-                }
-                trailingFooterItem("security", empty = accounts.isEmpty(), contentType = "note") {
-                    SettingsFootnote(
-                        "账号会话通过 Android Keystore 加密保护，缓存按账号隔离。",
-                        Modifier.padding(top = WeiboSpacing.small),
                     )
                 }
             }
@@ -235,8 +228,6 @@ private fun AccountRow(
                             style = WeiboTypography.caption,
                             color = colors.accent,
                         )
-                    } else {
-                        SettingsNote("点按切换")
                     }
                 }
             }
