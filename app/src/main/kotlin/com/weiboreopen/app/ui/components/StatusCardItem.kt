@@ -20,6 +20,15 @@ data class StatusCardItem(
     val mediaMetadata: Map<Int, MediaPreviewMetadata> = emptyMap(),
     val quote: StatusQuote? = null,
     val engagement: StatusEngagement = StatusEngagement(),
+    val inlineText: InlineFullText? = null,
+)
+
+@Immutable
+data class InlineFullText(
+    val expanded: Boolean,
+    val loading: Boolean,
+    val failed: Boolean,
+    val onToggle: () -> Unit,
 )
 
 @Immutable

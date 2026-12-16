@@ -3,8 +3,8 @@ package com.weiboreopen.app
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.flow.first
 
 internal enum class TimelineVisibility {
@@ -13,7 +13,7 @@ internal enum class TimelineVisibility {
     Covered,
 }
 
-internal val LocalTimelineVisibility = staticCompositionLocalOf { TimelineVisibility.Exposed }
+internal val LocalTimelineVisibility = compositionLocalOf { TimelineVisibility.Exposed }
 
 /** Retain the restored key only across measured size changes, never across another reading action. */
 internal class OrderLayoutRetention private constructor(

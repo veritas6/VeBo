@@ -38,13 +38,14 @@ fun SubFloorSheet(
     state: SubFloorUiState,
     interactions: CommentInteractions,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
 ) {
     val colors = LocalWeiboColors.current
     val replies = state.replies ?: floor.replies
     ParallaxSwipeBackContainer(
         onBack = interactions.actions.onCloseFloor,
         modifier = modifier,
-        options = SwipeBackOptions(allowFullWidthSwipe = true, allowLeftSwipe = true),
+        options = SwipeBackOptions(enabled = active),
     ) { exit ->
         WeiboAdaptiveContainer(
             Modifier

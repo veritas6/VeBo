@@ -84,6 +84,23 @@ class MessagePayloadContractTest {
             }
         }
 
+    @Test
+    fun richMessageKeepsRawContentAndMapsVisibleCharactersToSafeLinks() {
+        val raw = """早安🌅<br><a href="http://t.cn/abc?a=1&amp;b=2"><b>今日简报</b></a> &amp; https://example.org/x"""
+        val entry = DirectMessageEntry("s", "sender", raw, null, false)
+        assertEquals(raw, entry.text)
+        assertEquals("早安🌅\n今日简报 & https://example.org/x", entry.displayText)
+        assertEquals(
+            listOf("今日简报", "https://example.org/x"),
+            entry.links.map { entry.displayText.substring(it.start, it.end) },
+        )
+        assertEquals("https://t.cn/abc?a=1&b=2", entry.links.first().url)
+        val lone = entry.copy(text = """<a href='https://t.cn/foo'>打开简报</a>""")
+        assertEquals("打开简报", lone.singleLink?.label)
+        assertTrue(entry.copy(text = """<a href="javascript:void(0)">不可打开</a>""").links.isEmpty())
+        assertEquals("2 < 3 > 1", entry.copy(text = "2 < 3 > 1").displayText)
+    }
+
     private fun json(body: String): MockResponse =
         MockResponse().setHeader("Content-Type", "application/json").setBody(body)
 
@@ -136,6 +153,33 @@ class MessagePayloadContractTest {
             )
         val messages = requireNotNull(SocialPayloads(null).messages(body))
         assertEquals(listOf(true, false, false), messages.map(DirectMessageEntry::fromSelf))
+    }
+
+    @Test
+    fun mixedWebImPageKeepsValidRowsButNeverConvertsMalformedHistoryToAnEmptyReceipt() {
+        val parser = SocialPayloads(null)
+        val valid = """{"id":9102,"sender_id":6006,"text":"http://t.cn/fixture"}"""
+        val invalid = """{"id":9101,"text":"unattributed"}"""
+
+        fun history(rows: String) = parser.messages(WeiboJson.parseToJsonElement("""{"direct_messages":[$rows]}"""))
+
+        assertEquals(listOf("9102"), history("$invalid,$valid,$valid")?.map { it.id })
+        assertEquals(null, history(invalid))
+        assertEquals(emptyList<DirectMessageEntry>(), history(""))
+        assertEquals(null, history("""{"sender_id":"6006","text":"no id"}"""))
+    }
+
+    @Test
+    fun serviceLinksRetainOriginalTextAndExcludeUnsafeOrAmbiguousTargets() {
+        val entry = DirectMessageEntry("s", "user", " http://t.cn/fixture ", null, false)
+        assertEquals("https://t.cn/fixture", entry.singleLink?.url)
+        assertEquals("微博短链接", entry.singleLink?.label)
+        assertEquals(" http://t.cn/fixture ", entry.text)
+        val mixed = entry.copy(text = "见 https://example.org/a(b)，还有 http://t.cn/test。")
+        assertEquals(null, mixed.singleLink)
+        assertEquals(listOf("https://example.org/a(b)", "https://t.cn/test"), mixed.links.map { it.url })
+        assertTrue(entry.copy(text = "javascript:void(0) https://user@t.cn/fixture").links.isEmpty())
+        assertEquals("链接 · t.cn.example", entry.copy(text = "https://t.cn.example/x").singleLink?.label)
     }
 
     @Test

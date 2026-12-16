@@ -89,6 +89,7 @@ internal fun SettingsFootnote(
 internal data class SettingsRowIcon(
     val glyph: SocialGlyph,
     val tint: Color = Color.Unspecified,
+    val trailingGlyph: SocialGlyph? = SocialGlyph.ChevronRight,
 )
 
 @Immutable
@@ -115,7 +116,7 @@ internal fun SettingsIconNavigationRow(
     title: String,
     note: String?,
     icon: SettingsRowIcon,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     trailing: String? = null,
     count: Int = 0,
 ) {
@@ -127,7 +128,7 @@ private fun SettingsNavigationRowContent(
     title: String,
     note: String?,
     meta: SettingsRowMeta,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalWeiboColors.current
@@ -135,7 +136,7 @@ private fun SettingsNavigationRowContent(
         modifier
             .fillMaxWidth()
             .heightIn(min = 54.dp)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
             .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -154,7 +155,11 @@ private fun SettingsNavigationRowContent(
         }
         if (meta.count > 0) SettingsCountBadge(meta.count)
         meta.trailing?.let { Text(it, style = WeiboTypography.labelMedium, color = colors.textSecondary) }
-        SettingsChevron()
+        if (meta.leadingIcon == null) {
+            SettingsChevron()
+        } else {
+            meta.leadingIcon.trailingGlyph?.let { SocialIcon(it, colors.textTertiary, Modifier.size(16.dp)) }
+        }
     }
 }
 

@@ -75,7 +75,7 @@ internal class DraftEditor(
             if (mutable.value !== current || selectedId in deletingDrafts) return@withLock
             try {
                 persist(current)
-                val stored = selectedId?.let { id -> composer.observeDrafts().first().firstOrNull { it.id == id } }
+                val stored = selectedId?.let { composer.readDraft(it) }
                 mutable.value =
                     if (selectedId == null) {
                         newPostDraft()
@@ -115,7 +115,7 @@ internal class DraftEditor(
                 awaitDraftWrites(id)
                 storage.withLock {
                     if (id in deletingDrafts || state.value != null) return@withLock
-                    val draft = composer.observeDrafts().first().firstOrNull { it.id == id }
+                    val draft = composer.readDraft(id)
                     mutable.value =
                         draft?.toComposeState(mode) ?: ComposeUiState(mode, draftId = id.takeIf { it != mode.draftId })
                 }
@@ -130,7 +130,7 @@ internal class DraftEditor(
                 awaitDraftWrites(id)
                 storage.withLock {
                     if (id in deletingDrafts || state.value != null) return@withLock
-                    val stored = composer.observeDrafts().first().firstOrNull { it.id == id }
+                    val stored = composer.readDraft(id)
                     if (stored != null) mutable.value = stored.toComposeState(restoreMode(stored))
                 }
             }
@@ -288,9 +288,7 @@ internal class DraftEditor(
 
     private suspend fun mergeQuickCommentText(state: ComposeUiState): ComposeUiState =
         composer
-            .observeDrafts()
-            .first()
-            .firstOrNull { it.id == state.effectiveDraftId }
+            .readDraft(state.effectiveDraftId)
             ?.toComposeState(state.mode)
             ?.editText(state.text) ?: state
 

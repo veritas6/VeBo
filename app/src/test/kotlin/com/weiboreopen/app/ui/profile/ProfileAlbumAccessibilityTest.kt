@@ -10,10 +10,13 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import coil3.ImageLoader
@@ -57,6 +60,28 @@ class ProfileAlbumAccessibilityTest {
     @After
     fun releaseProfileContent() {
         cleanup?.invoke()
+    }
+
+    @Test
+    fun returningFromAlbumDoesNotClampPreparedTimelineToTheHeader() {
+        val posts = (1..24).map { post(it.toString(), emptyList()).copy(text = "合成正文$it") }
+        val tab = mutableStateOf(ProfileTab.Posts)
+        val state =
+            ProfileUiState(
+                profile = UserProfileUi("author", "合成作者"),
+                posts = ProfileTimelineUiState(items = posts),
+            )
+        withProfileContent { loader -> ProfileScreen(state.copy(tab = tab.value), {}, loader) }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("合成正文1")).fetchSemanticsNodes().isNotEmpty() }
+        val verticalList =
+            hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        compose.onNode(verticalList).performScrollToNode(hasText("合成正文20"))
+        val row = compose.onNodeWithText("合成正文20")
+        val before = row.fetchSemanticsNode().boundsInRoot.top
+        compose.runOnIdle { tab.value = ProfileTab.Media }
+        compose.onNodeWithText("这里还没有图片微博。").assertIsDisplayed()
+        compose.runOnIdle { tab.value = ProfileTab.Posts }
+        assertEquals(before, row.fetchSemanticsNode().boundsInRoot.top, 2f)
     }
 
     @Test

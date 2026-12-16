@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,10 +16,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalWeiboColors
+import com.weiboreopen.app.design.WeiboDropdownMenu
 import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
@@ -94,22 +97,24 @@ private fun QualityPreference(
     onSelect: (VideoQualityPreference) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    Box {
+    Box(Modifier.fillMaxWidth()) {
         SettingsNavigationRow(
             "视频画质",
             "仅选择服务端已提供的画质，缺少可辨别档位时使用原有地址。",
             selected.label,
             { open = true },
         )
-        com.weiboreopen.app.design.WeiboDropdownMenu(open, { open = false }) {
-            VideoQualityPreference.entries.forEach { preference ->
-                DropdownMenuItem(
-                    text = { Text(if (preference == selected) "✓ ${preference.label}" else preference.label) },
-                    onClick = {
-                        open = false
-                        onSelect(preference)
-                    },
-                )
+        Box(Modifier.align(Alignment.BottomEnd).size(1.dp).testTag("settings-menu-anchor-视频画质")) {
+            WeiboDropdownMenu(open, { open = false }) {
+                VideoQualityPreference.entries.forEach { preference ->
+                    DropdownMenuItem(
+                        text = { Text(if (preference == selected) "✓ ${preference.label}" else preference.label) },
+                        onClick = {
+                            open = false
+                            onSelect(preference)
+                        },
+                    )
+                }
             }
         }
     }

@@ -83,14 +83,16 @@ internal class ScreenTransition(
         if (!closing) scope.launch { enter() }
     }
 
-    fun close() {
+    fun close() = closeWithVelocity(0f)
+
+    fun closeWithVelocity(initialVelocity: Float) {
         if (closing) return
         closing = true
         if (reduced.value) {
             onClose()
         } else {
             scope.launch {
-                progress.animateTo(1f, Motion.Expressive.spec())
+                progress.animateTo(1f, Motion.Expressive.spec(), initialVelocity = initialVelocity)
                 onClose()
             }
         }

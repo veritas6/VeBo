@@ -255,6 +255,8 @@ class FollowDirectionLoopbackTest {
         compose.runOnIdle {
             responses.following = false
             workspace.relationLists.clear()
+            // Simulate leaving the page, not just recomposing a retained route.
+            workspace.removePage(page, emptyList())
             edition.intValue++
         }
         awaitLabel("关注")

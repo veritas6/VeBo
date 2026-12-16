@@ -2,8 +2,7 @@ package com.weiboreopen.app.design
 
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -16,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,8 +31,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.weiboreopen.core.SwipeBackMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -92,7 +94,9 @@ internal object SwipeBackMath {
         velocityThresholdPx: Float,
     ): SwipeBackOutcome {
         val clamped = progress.coerceIn(0f, 1f)
-        return if (clamped >= POP_PROGRESS_THRESHOLD || velocityPxPerSec >= velocityThresholdPx) {
+        return if (velocityPxPerSec > -velocityThresholdPx &&
+            (clamped >= POP_PROGRESS_THRESHOLD || velocityPxPerSec >= velocityThresholdPx)
+        ) {
             SwipeBackOutcome.Pop
         } else {
             SwipeBackOutcome.Restore
@@ -138,7 +142,7 @@ internal object SwipeBackMath {
 }
 
 private class SwipeBackController(
-    val progress: Animatable<Float, AnimationVector1D>,
+    initialProgress: Float,
     private val scope: CoroutineScope,
     private val reduced: () -> Boolean,
     private val canDismiss: () -> Boolean,
@@ -148,35 +152,50 @@ private class SwipeBackController(
         private set
     var dismissing = false
         private set
-    var gestureProgress = 0f
+    private var animation: Job? = null
+    var progress by mutableFloatStateOf(initialProgress)
         private set
     var direction by mutableIntStateOf(1)
         private set
+
+    fun pauseMotion(): Boolean {
+        val moving = progress > 0f && animation?.isActive == true
+        if (moving) animation?.cancel()
+        return moving
+    }
 
     fun snap(
         fraction: Float,
         swipeDirection: Int = 1,
     ) {
         if (dismissing) return
-        val clamped = fraction.coerceIn(0f, 1f)
+        animation?.cancel()
         underlayActive = true
-        gestureProgress = clamped
+        progress = fraction.coerceIn(0f, 1f)
         direction = if (swipeDirection < 0) -1 else 1
-        if (!reduced()) scope.launch { progress.snapTo(clamped) }
     }
 
     fun restore(initialVelocity: Float = 0f) {
         if (dismissing) return
-        gestureProgress = 0f
-        scope.launch {
-            progress.animateTo(0f, Motion.springOrSnap(Motion.Expressive, reduced()), initialVelocity)
+        animation?.cancel()
+        if (reduced() || progress == 0f) {
+            progress = 0f
             underlayActive = false
+        } else {
+            animation =
+                scope.launch {
+                    animate(progress, 0f, initialVelocity, Motion.Expressive.spec()) { value, _ ->
+                        progress = value.coerceIn(0f, 1f)
+                    }
+                    underlayActive = false
+                }
         }
     }
 
     fun commitDismiss(initialVelocity: Float = 0f) {
         if (dismissing) return
         if (!canDismiss()) return restore()
+        animation?.cancel()
         val completeExit = onBack.value
         underlayActive = true
         dismissing = true
@@ -184,11 +203,9 @@ private class SwipeBackController(
             completeExit()
         } else {
             scope.launch {
-                progress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = Motion.Expressive.spec(),
-                    initialVelocity = initialVelocity,
-                )
+                animate(progress, 1f, initialVelocity, Motion.Expressive.spec()) { value, _ ->
+                    progress = value.coerceIn(0f, 1f)
+                }
                 completeExit()
             }
         }
@@ -217,7 +234,6 @@ internal fun Modifier.swipeUnderlay(underlay: SwipeUnderlay?): Modifier =
 internal data class SwipeBackOptions(
     val enabled: Boolean = true,
     val allowFullWidthSwipe: Boolean = true,
-    val allowLeftSwipe: Boolean = false,
     val animateEnter: Boolean = true,
 )
 
@@ -238,11 +254,11 @@ internal fun ParallaxSwipeBackContainer(
     val latestOnBack = rememberUpdatedState(onBack)
     val latestCanDismiss by rememberUpdatedState(canDismiss)
     val latestReduced by rememberUpdatedState(reduced)
-    val latestOptions by rememberUpdatedState(options)
+    val mode = LocalReaderStyle.current.feedReading.swipeBack
     val controller =
         remember(scope) {
             SwipeBackController(
-                progress = Animatable(if (reduced || !options.animateEnter) 0f else 1f),
+                initialProgress = if (reduced || !options.animateEnter) 0f else 1f,
                 scope = scope,
                 reduced = { latestReduced },
                 canDismiss = { latestCanDismiss() },
@@ -253,23 +269,18 @@ internal fun ParallaxSwipeBackContainer(
     BindSwipeUnderlay(underlay, controller)
 
     LaunchedEffect(reduced, options.animateEnter) {
-        if (controller.dismissing) return@LaunchedEffect
-        if (options.animateEnter && !reduced) {
-            controller.progress.animateTo(0f, Motion.Expressive.spec())
-        } else {
-            controller.progress.snapTo(0f)
-        }
+        controller.restore()
     }
 
-    SwipeBackPredictiveEffect(options.enabled, { latestOptions.allowLeftSwipe }, controller)
+    SwipeBackPredictiveEffect(options.enabled, controller)
 
     val edgeZonePx = with(density) { SwipeBackMath.EDGE_ZONE_DP.dp.toPx() }
     val velocityThresholdPx = with(density) { SwipeBackMath.POP_VELOCITY_DP_PER_SEC.dp.toPx() }
     val gesture =
-        Modifier.pointerInput(options.enabled, reduced, edgeZonePx, velocityThresholdPx) {
-            if (!options.enabled) return@pointerInput
+        Modifier.pointerInput(options, reduced, mode, edgeZonePx, velocityThresholdPx) {
+            if (!options.enabled || mode == SwipeBackMode.Off) return@pointerInput
             awaitEachGesture {
-                trackSwipeBackGesture(controller, edgeZonePx, velocityThresholdPx, latestOptions)
+                trackSwipeBackGesture(controller, edgeZonePx, velocityThresholdPx, options, mode)
             }
         }
     SwipeBackCardLayer(
@@ -287,7 +298,7 @@ private fun BindSwipeUnderlay(
 ) {
     DisposableEffect(underlay, controller) {
         val geometry: (Float) -> SwipeBackGeometry = { width ->
-            val progress = if (controller.underlayActive) controller.progress.value else 0f
+            val progress = if (controller.underlayActive) controller.progress else 0f
             SwipeBackMath.geometry(progress, width, controller.direction)
         }
         underlay?.geometry = geometry
@@ -298,14 +309,15 @@ private fun BindSwipeUnderlay(
 @Composable
 private fun SwipeBackPredictiveEffect(
     enabled: Boolean,
-    allowLeftSwipe: () -> Boolean,
     controller: SwipeBackController,
 ) {
     PredictiveBackHandler(enabled = enabled) { events ->
+        val start = controller.progress * controller.direction
         try {
             events.collect { event ->
-                val dir = if (allowLeftSwipe() && event.swipeEdge == BackEventCompat.EDGE_RIGHT) -1 else 1
-                controller.snap(event.progress, dir)
+                val dir = if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) -1 else 1
+                val position = start + (dir - start) * event.progress
+                controller.snap(abs(position), if (position < 0f) -1 else 1)
             }
             controller.commitDismiss()
         } catch (cancelled: CancellationException) {
@@ -330,7 +342,7 @@ private fun SwipeBackCardLayer(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = SwipeBackMath.geometry(controller.progress.value, size.width).scrimAlpha * scrimFactor
+                        alpha = SwipeBackMath.geometry(controller.progress, size.width).scrimAlpha * scrimFactor
                     }.background(Color.Black),
             )
         }
@@ -339,7 +351,7 @@ private fun SwipeBackCardLayer(
                 .fillMaxSize()
                 .graphicsLayer {
                     val direction = controller.direction
-                    val progress = if (reduced) 0f else controller.progress.value
+                    val progress = if (reduced) 0f else controller.progress
                     val geom = SwipeBackMath.geometry(progress, size.width, direction)
                     translationX = geom.foregroundTranslationX
                     shadowElevation = geom.foregroundShadowDp.dp.toPx()
@@ -370,42 +382,55 @@ private class SwipeDragSession(
     private val widthPx: Float,
     private val slopPx: Float,
     private val controller: SwipeBackController,
-    private val allowLeftSwipe: Boolean,
+    private val mode: SwipeBackMode,
 ) {
     private val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
     private var captured = false
     private var released = false
     private var direction = 1
+    private val interrupted = controller.pauseMotion()
+    private val origin = controller.progress
 
     fun step(change: PointerInputChange?): Boolean {
         // Compose also sends a consumed up when Android cancels the pointer stream.
         if (change == null || change.id != down.id || change.isConsumed) return false
         val dx = change.position.x - down.position.x
         val dy = change.position.y - down.position.y
-        val rejected = !captured && isRejected(dx, dy)
-        if (!captured && !rejected) {
-            captured = SwipeBackMath.shouldCaptureHorizontalDrag(dx, dy, slopPx, allowLeftSwipe)
-            if (captured) direction = if (dx < 0f && allowLeftSwipe) -1 else 1
-        }
-        return when {
-            rejected -> false
-            captured -> {
-                tracker.addPosition(change.uptimeMillis, change.position)
-                controller.snap(dx * direction / widthPx.coerceAtLeast(1f), direction)
-                released = !change.pressed
-                change.consume()
-                change.pressed
-            }
-            else -> change.pressed
-        }
+        return trackMovement(change, dx, dy)
     }
 
+    private fun trackMovement(
+        change: PointerInputChange,
+        dx: Float,
+        dy: Float,
+    ): Boolean {
+        if (!captured) {
+            if (isRejected(dx, dy)) return false
+            captured = SwipeBackMath.shouldCaptureHorizontalDrag(dx, dy, slopPx, true)
+            if (captured) direction = dragDirection(dx)
+        }
+        if (captured) {
+            tracker.addPosition(change.uptimeMillis, change.position)
+            controller.snap(origin + dx * direction / widthPx.coerceAtLeast(1f), direction)
+            released = !change.pressed
+            change.consume()
+        }
+        return change.pressed
+    }
+
+    private fun dragDirection(dx: Float): Int =
+        when {
+            origin > 0f -> controller.direction
+            dx < 0f -> -1
+            else -> 1
+        }
+
     fun finish(velocityThresholdPx: Float) {
-        if (!captured) return
+        if (!captured && !interrupted) return
         if (!released) return controller.restore()
         val velocityX = tracker.calculateVelocity().x
         val outcome =
-            SwipeBackMath.decideOutcome(controller.gestureProgress, velocityX * direction, velocityThresholdPx)
+            SwipeBackMath.decideOutcome(controller.progress, velocityX * direction, velocityThresholdPx)
         val velocity = SwipeBackMath.releaseVelocity(velocityX, widthPx, direction)
         when (outcome) {
             SwipeBackOutcome.Pop -> controller.commitDismiss(velocity)
@@ -417,8 +442,8 @@ private class SwipeDragSession(
         dx: Float,
         dy: Float,
     ): Boolean =
-        !SwipeBackMath.shouldCaptureHorizontalDrag(dx, dy, slopPx, allowLeftSwipe) &&
-            (abs(dy) > slopPx || (!allowLeftSwipe && dx < -slopPx))
+        (abs(dx) > slopPx && !mode.accepts(dx)) ||
+            (abs(dy) > slopPx && !SwipeBackMath.shouldCaptureHorizontalDrag(dx, dy, slopPx, true))
 }
 
 private suspend fun AwaitPointerEventScope.trackSwipeBackGesture(
@@ -426,15 +451,20 @@ private suspend fun AwaitPointerEventScope.trackSwipeBackGesture(
     edgeZonePx: Float,
     velocityThresholdPx: Float,
     options: SwipeBackOptions,
+    mode: SwipeBackMode,
 ) {
     val down = awaitFirstDown(requireUnconsumed = false)
     if (controller.dismissing ||
-        !SwipeBackMath.canStartSwipe(down.position.x, edgeZonePx, options.allowFullWidthSwipe)
+        !SwipeBackMath.canStartSwipe(
+            minOf(down.position.x, size.width - down.position.x),
+            edgeZonePx,
+            options.allowFullWidthSwipe,
+        )
     ) {
         return
     }
     val widthPx = size.width.toFloat()
-    val session = SwipeDragSession(down, widthPx, viewConfiguration.touchSlop, controller, options.allowLeftSwipe)
+    val session = SwipeDragSession(down, widthPx, viewConfiguration.touchSlop, controller, mode)
     try {
         var tracking = true
         while (tracking) {

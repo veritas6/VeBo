@@ -68,6 +68,29 @@ class FloatingNavigationTest {
     }
 
     @Test
+    fun raisedDockAndComposeShareOneCenterAndClearTheLastRow() {
+        openDock(320.dp)
+        for (target in primaryTabs) {
+            configure(target, left = false)
+            val bottom =
+                compose
+                    .onNodeWithTag("dock-container")
+                    .fetchSemanticsNode()
+                    .boundsInRoot.bottom
+            val dock = dockBounds()
+            with(compose.density) {
+                assertEquals(24.dp.toPx(), bottom - dock.bottom, 1f)
+                val clearance = HomeDockPadding.toPx() - (bottom - dock.top)
+                assertEquals("Last item clearance", 24.dp.toPx(), clearance, 1f)
+            }
+            if (target == HomeTab.Feed) {
+                val fab = compose.onNodeWithContentDescription("写微博").fetchSemanticsNode().boundsInRoot
+                assertEquals(dock.center.y, fab.center.y, 1f)
+            }
+        }
+    }
+
+    @Test
     fun hiddenComposeButtonLeavesNavigationCentered() {
         openDock()
         for (left in listOf(false, true)) {

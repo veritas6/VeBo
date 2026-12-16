@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.ViewModelProvider
 import com.weiboreopen.core.FeedPreferences
+import com.weiboreopen.core.StatusEntity
 import com.weiboreopen.core.engine.FeedSortOrder
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -95,6 +97,26 @@ class ReadingTimeDirectionTest {
         list.performTouchInput { swipeUp(startY = height * .62f, endY = height * .25f, durationMillis = 650) }
         compose.waitUntil(8_000) { visibleIds().max() < newer }
         assertEquals(visibleIds().sortedDescending(), visibleIds())
+        assertEquals(events, requests())
+    }
+
+    @Test
+    fun inlinePreviewKeepsReverseCardTopAndDoesNotPage() {
+        enterReverse()
+        val body = (1..9).joinToString("\n") { "本地正文第 $it 行" }
+        val dao = requireNotNull(model.source.value).database.feed()
+        runBlocking { dao.putStatuses(listOf(StatusEntity("8711", body, null))) }
+        list.performScrollToIndex(10)
+        compose.waitUntil(8_000) { compose.onAllNodes(hasText("展开全文")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        val before = y(8711)
+        val events = requests()
+        compose.onNodeWithText("展开全文").performClick()
+        compose.onNodeWithText("收起").assertExists()
+        assertEquals(before, y(8711), 2f)
+        compose.onNodeWithText("收起").performClick()
+        compose.onNodeWithText("展开全文").assertExists()
+        assertEquals(before, y(8711), 2f)
         assertEquals(events, requests())
     }
 

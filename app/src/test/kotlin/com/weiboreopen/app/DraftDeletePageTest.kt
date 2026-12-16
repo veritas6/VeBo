@@ -2,6 +2,7 @@ package com.weiboreopen.app
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -43,6 +45,22 @@ import java.io.File
 class DraftDeletePageTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun localListsDoNotRenderEmptyUntilTheFirstEmission() {
+        val rows = MutableSharedFlow<List<String>>(replay = 1)
+        compose.setContent {
+            MaterialTheme {
+                LocalListContent(rows, "草稿箱", {}) { Text(it.singleOrNull() ?: "空列表") }
+            }
+        }
+        compose.onNodeWithText("空列表").assertDoesNotExist()
+        compose.onNodeWithContentDescription("正在读取草稿箱").assertExists()
+        compose.runOnIdle { assertTrue(rows.tryEmit(listOf("已保存"))) }
+        compose.onNodeWithText("已保存").assertExists()
+        compose.runOnIdle { assertTrue(rows.tryEmit(emptyList())) }
+        compose.onNodeWithText("空列表").assertExists()
+    }
 
     @Test
     fun leavingPageDoesNotCancelConfirmedClear() {

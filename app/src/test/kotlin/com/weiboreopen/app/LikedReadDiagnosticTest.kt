@@ -7,7 +7,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.printToString
 import com.weiboreopen.core.WeiboAjaxClient
 import com.weiboreopen.core.WeiboRepository
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +47,11 @@ class LikedReadDiagnosticTest {
             try {
                 server.enqueue(MockResponse().setBody("""{"ok":1,"data":{"favorites":[]}}"""))
                 mount(workspace)
-                awaitText("还没有收藏的微博。")
+                try {
+                    awaitText("还没有收藏的微博。")
+                } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+                    throw AssertionError("requests=${server.requestCount} ${compose.onRoot().printToString()}", failure)
+                }
                 server.enqueue(MockResponse().setBody("""{"ok":1,"data":{"uid":"fixture-name"}}"""))
                 compose.onNodeWithText("赞过").performClick()
                 awaitText("暂时无法读取点赞记录")

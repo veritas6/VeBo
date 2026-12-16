@@ -114,6 +114,8 @@ class AppUiInvariantsPropertyTest {
 
     @Test
     fun releaseVelocityPreservesDirectionAndReversalInWidthsPerSecond() {
+        assertEquals(SwipeBackOutcome.Restore, SwipeBackMath.decideOutcome(0.55f, -700f, 650f))
+        assertEquals(SwipeBackOutcome.Pop, SwipeBackMath.decideOutcome(0.55f, -300f, 650f))
         assertEquals(2f, SwipeBackMath.releaseVelocity(1200f, 600f, 1), 0f)
         assertEquals(2f, SwipeBackMath.releaseVelocity(-1200f, 600f, -1), 0f)
         assertEquals(-0.5f, SwipeBackMath.releaseVelocity(300f, 600f, -1), 0f)

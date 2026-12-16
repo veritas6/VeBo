@@ -1,41 +1,26 @@
 package com.weiboreopen.core
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.Cookie
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import java.io.IOException
 import java.net.URLDecoder
-import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
-import kotlin.time.TimeSource
 
 internal class AjaxTransport private constructor(
     private val base: HttpUrl,
     session: Session?,
     initialChallenge: ApiResult.SessionChallenge?,
     private val webImBase: HttpUrl = WEB_IM_BASE,
-    private val minIntervalMs: Long = MIN_INTERVAL_MS,
+    minIntervalMs: Long = MIN_INTERVAL_MS,
     val online: Boolean = base.scheme == "https",
 ) {
     constructor(
@@ -47,29 +32,12 @@ internal class AjaxTransport private constructor(
         require((online && base.host == "weibo.com") || (allowLoopback && !online && base.host in LOOPBACK_HOSTS))
     }
 
-    private var session = session
-    private val rate = Mutex()
-    private var lastStart: TimeSource.Monotonic.ValueTimeMark? = null
-    private val challenge = MutableStateFlow(initialChallenge)
-    val sessionChallenge = challenge.asStateFlow()
-    private val client =
-        OkHttpClient
-            .Builder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .retryOnConnectionFailure(false)
-            .callTimeout(15, TimeUnit.SECONDS)
-            .build()
+    private val userAgent = session?.userAgent?.takeUnless(String::isBlank) ?: DESKTOP_USER_AGENT
+    private val scheduler = AjaxScheduler(base, session, initialChallenge, online, minIntervalMs)
+    val sessionChallenge = scheduler.sessionChallenge
 
     init {
         require(base.username.isEmpty() && base.password.isEmpty() && base.encodedPath == "/")
-    }
-
-    private suspend fun awaitRequestInterval() {
-        if (!online) return
-        val sinceLast = lastStart?.elapsedNow()?.inWholeMilliseconds ?: minIntervalMs
-        delay((minIntervalMs - sinceLast).coerceAtLeast(0))
-        lastStart = TimeSource.Monotonic.markNow()
     }
 
     suspend fun commentPost(
@@ -117,27 +85,15 @@ internal class AjaxTransport private constructor(
         referer: String,
         parse: (body: String, status: Int, elapsed: Long) -> ApiResult,
     ): ApiResult =
-        withContext(Dispatchers.IO) {
-            rate.withLock {
-                challenge.value?.let { return@withLock it }
-                val active = session.takeIf { online }
-                if (online && active?.loggedIn != true) {
-                    return@withLock ApiResult.SessionChallenge(null, 0).also { challenge.value = it }
-                }
-                awaitRequestInterval()
-                val request =
-                    Request
-                        .Builder()
-                        .url(url)
-                        .header("Referer", referer)
-                        .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                        .header("User-Agent", session?.userAgent?.takeUnless(String::isBlank) ?: DESKTOP_USER_AGENT)
-                if (active != null) request.header("Cookie", active.cookieHeader)
-                val reply = executeHtml(client, request.build(), active, base, parse)
-                session = reply.session ?: session
-                reply.result.also { if (it is ApiResult.SessionChallenge) challenge.value = it }
-            }
-        }
+        scheduler.execute(
+            Request
+                .Builder()
+                .url(url)
+                .header("Referer", referer)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("User-Agent", userAgent)
+                .build(),
+        ) { response, elapsed, _ -> decodeHtml(response, elapsed, parse) }
 
     suspend fun webImGet(
         read: WebImRead,
@@ -188,35 +144,19 @@ internal class AjaxTransport private constructor(
         body: RequestBody? = null,
         referer: String,
         origin: String? = null,
-    ): ApiResult =
-        withContext(Dispatchers.IO) {
-            rate.withLock {
-                challenge.value?.let { return@withLock it }
-                val active = session.takeIf { online }
-                if (online && active?.loggedIn != true) {
-                    return@withLock ApiResult.SessionChallenge(null, 0).also { challenge.value = it }
-                }
-                awaitRequestInterval()
-                val request =
-                    Request
-                        .Builder()
-                        .url(url)
-                        .header("X-Requested-With", "XMLHttpRequest")
-                        .header("Referer", referer)
-                        .header("Accept", "application/json, text/plain, */*")
-                        .header("User-Agent", session?.userAgent?.takeUnless(String::isBlank) ?: DESKTOP_USER_AGENT)
-                if (active != null) {
-                    request.header("Cookie", active.cookieHeader)
-                    request.header("X-XSRF-TOKEN", active.xsrfToken)
-                }
-                if (origin != null) request.header("Origin", origin)
-                if (body != null) request.post(body)
-                val cookieScope = base.takeUnless { url.host == it.host }
-                val reply = execute(client, request.build(), active, cookieScope)
-                session = reply.session ?: session
-                reply.result.also { if (it is ApiResult.SessionChallenge) challenge.value = it }
-            }
-        }
+    ): ApiResult {
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Referer", referer)
+                .header("Accept", "application/json, text/plain, */*")
+                .header("User-Agent", userAgent)
+        if (origin != null) request.header("Origin", origin)
+        if (body != null) request.post(body)
+        return scheduler.execute(request.build(), ::decode)
+    }
 
     companion object {
         private const val MIN_INTERVAL_MS = 1200L
@@ -257,93 +197,6 @@ internal enum class WebImRead(
 private fun HttpUrl.Builder.queryParams(params: Array<out Pair<String, String?>>): HttpUrl.Builder =
     apply { params.forEach { (name, value) -> if (value != null) addQueryParameter(name, value) } }
 
-private class AjaxReply(
-    val result: ApiResult,
-    val session: Session? = null,
-)
-
-private suspend fun execute(
-    client: OkHttpClient,
-    request: Request,
-    session: Session?,
-    cookieScope: HttpUrl?,
-): AjaxReply =
-    suspendCancellableCoroutine { continuation ->
-        val start = TimeSource.Monotonic.markNow()
-        val call = client.newCall(request)
-        continuation.invokeOnCancellation { call.cancel() }
-        call.enqueue(
-            object : Callback {
-                override fun onFailure(
-                    call: Call,
-                    e: IOException,
-                ) {
-                    val elapsed = start.elapsedNow().inWholeMilliseconds
-                    continuation.resume(AjaxReply(ApiResult.Failure(null, elapsed, "网络请求失败", FailureStage.Network)))
-                }
-
-                override fun onResponse(
-                    call: Call,
-                    response: Response,
-                ) {
-                    val elapsed = start.elapsedNow().inWholeMilliseconds
-                    val cookies = Cookie.parseAll(request.url, response.headers)
-                    val updated =
-                        session?.withRefreshedCookies(
-                            if (cookieScope == null) cookies else cookies.filter { it.matches(cookieScope) },
-                        )
-                    val result =
-                        try {
-                            response.use { decode(it, elapsed, listOfNotNull(session, updated)) }
-                        } catch (_: IOException) {
-                            ApiResult.Failure(response.code, elapsed, "响应读取失败", FailureStage.Response)
-                        }
-                    continuation.resume(AjaxReply(result, updated))
-                }
-            },
-        )
-    }
-
-private suspend fun executeHtml(
-    client: OkHttpClient,
-    request: Request,
-    session: Session?,
-    cookieScope: HttpUrl,
-    parse: (body: String, status: Int, elapsed: Long) -> ApiResult,
-): AjaxReply =
-    suspendCancellableCoroutine { continuation ->
-        val start = TimeSource.Monotonic.markNow()
-        val call = client.newCall(request)
-        continuation.invokeOnCancellation { call.cancel() }
-        call.enqueue(
-            object : Callback {
-                override fun onFailure(
-                    call: Call,
-                    e: IOException,
-                ) {
-                    val elapsed = start.elapsedNow().inWholeMilliseconds
-                    continuation.resume(AjaxReply(ApiResult.Failure(null, elapsed, "网络请求失败", FailureStage.Network)))
-                }
-
-                override fun onResponse(
-                    call: Call,
-                    response: Response,
-                ) {
-                    val elapsed = start.elapsedNow().inWholeMilliseconds
-                    val cookies = Cookie.parseAll(request.url, response.headers)
-                    val updated = session?.withRefreshedCookies(cookies.filter { it.matches(cookieScope) })
-                    val result =
-                        try {
-                            response.use { decodeHtml(it, elapsed, parse) }
-                        } catch (_: IOException) {
-                            ApiResult.Failure(response.code, elapsed, "响应读取失败", FailureStage.Response)
-                        }
-                    continuation.resume(AjaxReply(result, updated))
-                }
-            },
-        )
-    }
-
 private fun decodeHtml(
     response: Response,
     elapsed: Long,
@@ -362,7 +215,7 @@ private fun decodeHtml(
     }
 }
 
-private val rotatingCookieNames = setOf("XSRF-TOKEN", "WBPSESS")
+internal val rotatingCookieNames = setOf("XSRF-TOKEN", "WBPSESS")
 
 internal fun Session.withRefreshedCookies(cookies: List<Cookie>): Session {
     val updates = cookies.filter { it.name in rotatingCookieNames }

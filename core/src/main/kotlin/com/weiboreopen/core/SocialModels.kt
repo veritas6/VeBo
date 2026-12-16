@@ -44,7 +44,12 @@ data class DirectMessageThread(
     val unreadCount: Int = 0,
     val isSubscription: Boolean = false,
     val lastMessageId: String? = null,
-)
+) {
+    private val display = MessageDisplay(lastText)
+    val links = display.links
+    val singleLink = links.onlyLink(display.body)
+    val preview get() = singleLink?.label ?: display.body.ifBlank { "暂不支持的消息" }
+}
 
 @Immutable
 data class DirectMessageEntry(
@@ -53,7 +58,12 @@ data class DirectMessageEntry(
     val text: String,
     val createdAt: Instant?,
     val fromSelf: Boolean,
-)
+) {
+    private val display = MessageDisplay(text)
+    val displayText = display.body
+    val links = display.links
+    val singleLink = links.onlyLink(displayText)
+}
 
 @Immutable
 data class UserPage(

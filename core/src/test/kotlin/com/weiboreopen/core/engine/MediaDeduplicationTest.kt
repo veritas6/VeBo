@@ -18,11 +18,21 @@ class MediaDeduplicationTest {
         val signedB = deterministicMediaStem("https://sample.sinaimg.cn/path/example.jpeg?token=2")
         val otherPath = deterministicMediaStem("https://sample.sinaimg.cn/other/example.jpeg?token=1")
         assertEquals(signedA, signedB)
-        assertTrue(signedA.matches(Regex("example_[0-9a-f]{8}")))
+        assertEquals("example_cb24e366", signedA)
         assertNotEquals(signedA, otherPath)
         val nameless = deterministicMediaStem("https://sample.sinaimg.cn/")
-        assertTrue(nameless.matches(Regex("weibo_[0-9a-f]{16}")))
+        assertEquals("VeBo_ce570ee74b085e31", nameless)
         assertEquals(nameless, deterministicMediaStem("https://sample.sinaimg.cn/"))
+    }
+
+    @Test
+    fun `only the default album looks back and a named source never gets a legacy alias`() {
+        assertEquals(listOf("VeBo", "WeiboReopen"), mediaLookupAlbums("VeBo"))
+        assertEquals(listOf("收藏"), mediaLookupAlbums("收藏"))
+        assertEquals(listOf("WeiboReopen"), mediaLookupAlbums("WeiboReopen"))
+        val stem = deterministicMediaStem("https://sample.sinaimg.cn/path/VeBo.jpeg")
+        assertEquals("VeBo_5b76b6bb", stem)
+        assertFalse(mediaNames(stem, MediaKind.Image).any { it.startsWith("weibo_") })
     }
 
     @Test
@@ -83,6 +93,38 @@ class MediaDeduplicationTest {
                 assertTrue(pending.published)
                 assertFalse(pending.discarded)
             }
+        }
+
+    @Test
+    fun `nameless video matches the former hash name without downloading`() =
+        runBlocking {
+            MockWebServer().use { server ->
+                val origin = "http://127.0.0.1:${server.port}"
+                val hash = deterministicMediaStem("$origin/").substringAfter('_')
+                val legacy = "weibo_$hash.mp4"
+                val result =
+                    MediaTransfer(loopbackOrigin = origin).saveWithDedup(
+                        "/",
+                        MediaKind.Video,
+                        null,
+                        { error("must not insert") },
+                        { _, names ->
+                            assertTrue("VeBo_$hash.mp4" in names)
+                            assertTrue(legacy in names)
+                            "existing-uri" to legacy
+                        },
+                    ) { error("must not download") }
+                assertEquals(SavedMedia("existing-uri", legacy, true), result)
+                assertEquals(0, server.requestCount)
+            }
+        }
+
+    @Test
+    fun `invalid stem without dedup uses VeBo and timestamp`() =
+        runBlocking {
+            val saved =
+                MediaTransfer().saveImageBytes(byteArrayOf(1), "??.png", "image/png", { TestPending() }) {}
+            assertTrue(saved.second.matches(Regex("VeBo_[0-9]+[.]png")))
         }
 
     private class TestPending : PendingMedia<String> {

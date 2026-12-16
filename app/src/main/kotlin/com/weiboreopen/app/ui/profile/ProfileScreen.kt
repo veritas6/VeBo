@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.weiboreopen.app.AppStatusCard
+import com.weiboreopen.app.PreparedStatusCard
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.TabCenters
@@ -111,7 +112,7 @@ private fun ProfileTimeline(
     val searchScroll = key(state.inProfileSearchQuery) { rememberLazyListState() }
     val source = if (searching) state.inProfileSearch.items else timeline.items
     val album = tab == ProfileTab.Media && !searching
-    val cards = key(tab, state.inProfileSearchQuery) { rememberPreparedCards(if (album) emptyList() else source) }
+    val cards = rememberProfileCards(state)
     val pictures =
         remember(timeline.items) { timeline.items.flatMap { it.media.filterIsInstance<PostMedia.Picture>() } }
     LazyColumn(modifier.fillMaxSize(), state = if (searching) searchScroll else scrolls[tab.ordinal]) {
@@ -146,6 +147,24 @@ private fun ProfileTimeline(
                 timelineFooter(tab, timeline.copy(loading = timeline.loading || preparing), onAction)
             }
         }
+    }
+}
+
+/** Keep each loaded timeline's prepared rows mounted while another tab or a search covers it. */
+@Composable
+private fun rememberProfileCards(state: ProfileUiState): List<PreparedStatusCard> {
+    var selected = emptyList<PreparedStatusCard>()
+    state.visibleTabs.forEach { tab ->
+        if (tab == ProfileTab.Media) return@forEach
+        val posts = state.copy(tab = tab).visibleTimeline.items
+        if (posts.isEmpty()) return@forEach
+        val cards = key(tab) { rememberPreparedCards(posts) }
+        if (tab == state.visibleTab) selected = cards
+    }
+    return if (state.inProfileSearchQuery.isNotBlank()) {
+        key(state.inProfileSearchQuery) { rememberPreparedCards(state.inProfileSearch.items) }
+    } else {
+        selected
     }
 }
 

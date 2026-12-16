@@ -1,14 +1,7 @@
 package com.weiboreopen.app
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -54,6 +47,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -109,7 +103,10 @@ internal val primaryTabs = listOf(HomeTab.Feed, HomeTab.Messages, HomeTab.Discov
 
 internal fun visiblePrimaryTabs(hideHotTab: Boolean) = if (hideHotTab) primaryTabs.dropLast(1) else primaryTabs
 
-internal val HomeDockPadding = 88.dp
+// Scaffold has already removed the system navigation inset.
+private val DockBottomGap = WeiboSpacing.xLarge
+private val DockPillHeight = WeiboSpacing.minTouchTarget + WeiboSpacing.xSmall * 2
+internal val HomeDockPadding = DockBottomGap + DockPillHeight + WeiboSpacing.xLarge
 internal val LocalHomeDockPadding = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
 
 @Composable
@@ -223,7 +220,8 @@ private fun FloatingDockLayout(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Layout(content, modifier.fillMaxWidth().padding(vertical = 8.dp)) { children, constraints ->
+    val placement = modifier.fillMaxWidth().padding(top = WeiboSpacing.small, bottom = DockBottomGap)
+    Layout(content, placement) { children, constraints ->
         val width = constraints.maxWidth
         val edge = 12.dp.roundToPx()
         val dockMax = if (tabCount == 2) 136.dp.roundToPx() else 192.dp.roundToPx()
@@ -372,9 +370,12 @@ internal fun HomeHeader(
 }
 
 @Composable
-internal fun HomePanels(onTab: (HomeTab) -> Unit) {
+internal fun HomePanels(
+    onTab: (HomeTab) -> Unit,
+    drawer: HomeDrawerMotion,
+) {
     Box(Modifier.fillMaxSize()) {
-        HomeDrawer(onTab)
+        HomeDrawer(onTab, drawer)
         AccountSwitcherSheet()
         FriendGroupPicker()
     }
@@ -383,44 +384,39 @@ internal fun HomePanels(onTab: (HomeTab) -> Unit) {
 @Composable
 internal fun HomeDrawer(
     onTab: (HomeTab) -> Unit,
+    motion: HomeDrawerMotion,
     modifier: Modifier = Modifier,
 ) {
     val app = LocalAppWorkspace.current
     val colors = LocalWeiboColors.current
-    val reduced = rememberReducedMotion()
-    BackHandler(app.drawerOpen && !app.accountSwitcherOpen) { app.drawerOpen = false }
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    val open = app.drawerOpen
+    BackHandler(open && !app.accountSwitcherOpen) { app.drawerOpen = false }
+    val visible by remember(motion) { derivedStateOf { motion.progress > 0f } }
+    if (!open && !visible) return
+    val drag = if (open && !app.accountSwitcherOpen) Modifier.drawerDismissDrag(motion) else Modifier
+    val semantics = if (open) Modifier else Modifier.clearAndSetSemantics { }
+    BoxWithConstraints(modifier.fillMaxSize().then(drag).then(semantics)) {
         val drawerWidth = minOf(maxWidth * DRAWER_WIDTH_FRACTION, 316.dp)
-        AnimatedVisibility(
-            visible = app.drawerOpen,
-            enter = if (reduced) EnterTransition.None else fadeIn(),
-            exit = if (reduced) ExitTransition.None else fadeOut(),
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = motion.progress }
+                .background(Color.Black.copy(alpha = 0.36f))
+                .semantics { contentDescription = "关闭侧栏" }
+                .clickable(role = Role.Button) { app.drawerOpen = false },
+        )
+        Surface(
+            Modifier
+                .align(Alignment.CenterStart)
+                .width(drawerWidth)
+                .fillMaxHeight()
+                .graphicsLayer { translationX = size.width * (motion.progress - 1f) }
+                // Participate in hit testing over blank areas without consuming child gestures.
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
+            color = colors.surface,
+            shadowElevation = 12.dp,
         ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.36f))
-                    .semantics { contentDescription = "关闭侧栏" }
-                    .clickable(role = Role.Button) { app.drawerOpen = false },
-            )
-        }
-        AnimatedVisibility(
-            visible = app.drawerOpen,
-            modifier = Modifier.align(Alignment.CenterStart),
-            enter = if (reduced) EnterTransition.None else slideInHorizontally(Motion.Standard.spec()) { -it },
-            exit = if (reduced) ExitTransition.None else slideOutHorizontally(Motion.Standard.spec()) { -it },
-        ) {
-            Surface(
-                Modifier
-                    .width(drawerWidth)
-                    .fillMaxHeight()
-                    // Participate in hit testing over blank areas without consuming child gestures.
-                    .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
-                color = colors.surface,
-                shadowElevation = 12.dp,
-            ) {
-                DrawerContent(onTab)
-            }
+            DrawerContent(onTab)
         }
     }
 }

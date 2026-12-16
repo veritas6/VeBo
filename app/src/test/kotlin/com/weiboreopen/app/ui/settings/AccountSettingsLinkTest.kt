@@ -10,8 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import com.weiboreopen.app.settingsExternalUrl
+import com.weiboreopen.core.PictureReadingPreferences
 import com.weiboreopen.core.ReaderPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -27,6 +26,21 @@ import org.robolectric.annotation.GraphicsMode
 class AccountSettingsLinkTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun imageQualityChangesOnlyTheFullscreenSource() {
+        var settings = PictureReadingPreferences()
+        compose.setContent {
+            MaterialTheme {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    PictureSettings(settings) { transform -> settings = transform(settings) }
+                }
+            }
+        }
+        compose.onNodeWithText("图片清晰度").assertIsDisplayed()
+        compose.onNodeWithText("标清").performClick()
+        compose.runOnIdle { assertEquals(PictureReadingPreferences(viewOriginal = false), settings) }
+    }
 
     @Test
     fun privacyOmitsOfficialWeiboAccountHelp() {
@@ -45,23 +59,19 @@ class AccountSettingsLinkTest {
     }
 
     @Test
-    fun messagesShowOfficialAppPathAndOpenHelp() {
-        val destinations = mutableListOf<String?>()
+    fun messagesShowLocalPreferencesWithoutHelpLinks() {
+        val actions = mutableListOf<SettingsAction>()
         compose.setContent {
             MaterialTheme {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    MessageSettings(ReaderPreferences()) { destinations.add(settingsExternalUrl(it)) }
+                    MessageSettings(ReaderPreferences()) { actions.add(it) }
                 }
             }
         }
+        compose.onNodeWithText("私信回车发送").assertIsDisplayed()
         compose.onNodeWithText("账号消息设置 · 微博网页").assertDoesNotExist()
-        compose.onNodeWithText("微博客户端 → 消息 → 右上角设置 → 消息设置").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("账号消息设置 · 官方帮助").performScrollTo().performClick()
-        compose.runOnIdle {
-            assertEquals(
-                listOf("https://kefu.weibo.com/faqdetail?id=12860"),
-                destinations,
-            )
-        }
+        compose.onNodeWithText("官方帮助", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("微博客户端 →", substring = true).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(emptyList<SettingsAction>(), actions) }
     }
 }

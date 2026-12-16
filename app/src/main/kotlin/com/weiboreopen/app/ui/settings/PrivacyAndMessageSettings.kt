@@ -34,20 +34,6 @@ internal fun MessageSettings(
         MessageBadgeSettings(prefs, onAction)
     }
     SettingsFootnote("以上仅调整本机消息显示与输入方式，不改变微博服务器的接收权限。")
-    SettingsSection("微博账号") {
-        SettingsNavigationRow("账号消息设置 · 官方帮助", "查看评论提醒的设置步骤", null, {
-            onAction(SettingsAction.OpenMessageHelp)
-        })
-        WeiboHairlineDivider()
-        SettingsNavigationRow("@消息接收 · 官方帮助", "可设置接收哪些人的@消息", null, {
-            onAction(SettingsAction.OpenMentionHelp)
-        })
-        WeiboHairlineDivider()
-        SettingsNavigationRow("未关注人私信 · 官方帮助", "接收权限及消息箱由微博管理", null, {
-            onAction(SettingsAction.OpenMessagePrivacyHelp)
-        })
-    }
-    SettingsFootnote("微博客户端 → 消息 → 右上角设置 → 消息设置")
 }
 
 @Composable

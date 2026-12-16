@@ -104,10 +104,10 @@ class DirectMessageRecoveryLinkTest {
     }
 
     @Test
-    fun unavailableListOffersOfficialWebAndHelpWithoutRetry() {
+    fun unavailableListOffersWebMessagesWithoutHelpOrRetry() {
         val actions = mutableListOf<MessagesAction>()
         val failure = ApiResult.Failure(404, 1, "synthetic private content", FailureStage.Http)
-        val expected = "当前客户端无法读取私信列表。可尝试网页版私信，或查看官方帮助。"
+        val expected = "暂时无法读取私信列表，可在网页版查看。"
         compose.setContent {
             TestWorkspace {
                 MessagesScreen(
@@ -125,17 +125,15 @@ class DirectMessageRecoveryLinkTest {
         compose.onNodeWithText(expected).assertExists()
         val title = compose.onNodeWithText(expected).fetchSemanticsNode().boundsInRoot
         val recovery = compose.onNodeWithText("打开微博网页版私信").fetchSemanticsNode().boundsInRoot
-        val help = compose.onNodeWithText("查看官方私信帮助").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText("查看官方私信帮助").assertDoesNotExist()
         assertEquals(title.center.x, recovery.center.x, 2f)
-        assertEquals(title.center.x, help.center.x, 2f)
-        org.junit.Assert.assertTrue(title.bottom <= recovery.top && recovery.bottom <= help.top)
+        assertTrue(title.bottom <= recovery.top)
         compose.onNodeWithText("暂时没有私信会话").assertDoesNotExist()
         compose.onNodeWithText("重试").assertDoesNotExist()
         compose.onNodeWithText("打开微博网页版私信").performClick()
-        compose.onNodeWithText("查看官方私信帮助").performClick()
         compose.runOnIdle {
             assertEquals(
-                listOf("https://weibo.com/messages", "https://kefu.weibo.com/faqdetail?id=14577"),
+                listOf("https://weibo.com/messages"),
                 actions.map(::messageExternalUrl),
             )
         }

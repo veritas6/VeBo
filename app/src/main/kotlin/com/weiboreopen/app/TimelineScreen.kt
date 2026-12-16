@@ -158,7 +158,7 @@ private fun TimelineGroups(
     val groupId = app.selectedGroupId
     val groups = app.groups
     val selected = groups.firstOrNull { it.id == groupId }
-    LaunchedEffect(app) { app.source.request { app.loadGroups() } }
+    if (LocalHomePageActive.current) LaunchedEffect(app) { app.source.request { app.loadGroups() } }
     Column(Modifier.fillMaxSize()) {
         if (groupId != null && selected == null && !app.loadedGroups) {
             HomeHeader(ALL_FOLLOWED_LABEL)
@@ -202,15 +202,17 @@ private fun TimelineGroup(
         }
     val batch = feed
     val snapshot = batch?.data
-    ReportIsolatedFeedIds(app, snapshot)
-    LaunchedEffect(requests, snapshot != null) {
-        if (snapshot != null) requests.loadInitial(snapshot)
-    }
-    LaunchedEffect(requests, app.publishedCount) { requests.readPublication() }
     val list = remember(app, feedKey) { app.positions.getOrPut(feedKey) { LazyListState() } }
-    LaunchedEffect(list, diagnostics) { diagnostics?.observe(list) }
-    DisposableEffect(diagnostics) { onDispose { diagnostics?.stop() } }
-    ObserveHomeRetap(feedKey, homeRetapTick, snapshot, list, requests)
+    if (LocalHomePageActive.current) {
+        ReportIsolatedFeedIds(app, snapshot)
+        LaunchedEffect(requests, snapshot != null) {
+            if (snapshot != null) requests.loadInitial(snapshot)
+        }
+        LaunchedEffect(requests, app.publishedCount) { requests.readPublication() }
+        LaunchedEffect(list, diagnostics) { diagnostics?.observe(list) }
+        DisposableEffect(diagnostics) { onDispose { diagnostics?.stop() } }
+        ObserveHomeRetap(feedKey, homeRetapTick, snapshot, list, requests)
+    }
     Column(modifier.fillMaxSize()) {
         TimelineHeader(
             group,
@@ -346,7 +348,9 @@ private fun TimelineListContent(
             }
         }
         else -> {
-            TimelinePosition(list, snapshot, visibleEntries, contentFilter, requests)
+            if (trackTimelinePosition()) {
+                TimelinePosition(list, snapshot, visibleEntries, contentFilter, requests)
+            }
             TimelineEntries(list, batch, visibleEntries, readIds, requests)
         }
     }
@@ -485,7 +489,6 @@ private class TimelineRequests(
         private set
 
     var retainedOrder by mutableStateOf<OrderLayoutRetention?>(null)
-        private set
 
     val hideUndoPosition = HideUndoPosition()
     val olderAnchor = ReverseOlderLoadAnchor()
@@ -722,6 +725,10 @@ private fun TimelineRequests.refreshAfterRestore(app: AppWorkspace) {
 }
 
 @Composable
+private fun trackTimelinePosition() =
+    LocalHomePageActive.current || LocalTimelineVisibility.current == TimelineVisibility.Drawer
+
+@Composable
 private fun TimelinePosition(
     list: LazyListState,
     feed: RepositoryFeed,
@@ -774,6 +781,19 @@ private fun TimelinePosition(
             }
         }
     }
+    ObserveFeedRequests(list, feed, entries, filter, requests, restored)
+}
+
+@Composable
+private fun ObserveFeedRequests(
+    list: LazyListState,
+    feed: RepositoryFeed,
+    entries: List<TimelineEntry>,
+    filter: TimelineContentFilter,
+    requests: TimelineRequests,
+    restored: Boolean,
+) {
+    if (!LocalHomePageActive.current) return
     ObserveOlderEdge(list, feed, requests, restored)
     ObserveVisibleGaps(list, entries, feed.preferences.sortOrder == FeedSortOrder.OldestFirst, requests, restored)
     ObserveTopNewPosts(list, feed, entries, filter, requests, restored)
@@ -1077,6 +1097,27 @@ private suspend fun LazyListState.restoreSavedPosition(
     awaitMeasuredTarget(index, anchor.anchorStatusId, offset = anchor.anchorOffsetPx)
 }
 
+private fun TimelineRequests.retainTextPosition(
+    list: LazyListState,
+    postId: String,
+    change: TimelineTextChange,
+) {
+    val automatic = change == TimelineTextChange.CacheHit
+    val keepExisting = automatic && retainedOrder != null
+    if (orderAnchor != null || list.isScrollInProgress || keepExisting) return
+    val layout = list.layoutInfo
+    val item = layout.visibleItemsInfo.firstOrNull { it.key == "post:$postId" } ?: return
+    val top = layout.physicalTop(item)
+    if (change == TimelineTextChange.Collapse && top < 0) {
+        // The old top can be screens away. Keep the bottom in reverse, or reveal the summary in normal order.
+        retainedOrder = null
+        if (!layout.reverseLayout) list.requestScrollToItem(item.index)
+    } else {
+        val anchor = if (automatic) list.focusedOrderAnchor() else OrderSwitchAnchor(postId, top)
+        if (anchor != null) retainedOrder = OrderLayoutRetention.start(list, anchor)
+    }
+}
+
 @Composable
 private fun RetainOrderPosition(
     list: LazyListState,
@@ -1265,7 +1306,7 @@ private fun TimelineEntries(
         items(entries, key = ::timelineEntryKey, contentType = {
             if (it is TimelineEntry.Post) "post" else "gap"
         }) { entry ->
-            TimelineEntryItem(entry, batch, imageMotion, fixture, readIds, requests)
+            TimelineEntryItem(entry, batch, imageMotion, fixture, readIds, requests, list)
         }
         if (!reverse && feed.nextCursor != null) {
             item(key = "older-end", contentType = "page") {
@@ -1288,12 +1329,17 @@ private fun TimelineEntryItem(
     fixture: Boolean,
     readIds: Set<String>,
     requests: TimelineRequests,
+    list: LazyListState,
 ) {
     when (entry) {
         is TimelineEntry.Post ->
             CompositionLocalProvider(LocalTimelineImageMotion provides imageMotion.isMoving) {
+                val card =
+                    rememberTimelineCard(batch.cards.getValue(entry.status.id)) { change ->
+                        requests.retainTextPosition(list, entry.status.id, change)
+                    }
                 AppStatusCard(
-                    batch.cards.getValue(entry.status.id),
+                    card,
                     modifier = Modifier.fixtureTag(fixture, entry.status.id),
                     readDimmed = entry.status.id in readIds,
                 )

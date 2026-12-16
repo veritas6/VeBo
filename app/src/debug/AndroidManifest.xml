@@ -3,17 +3,11 @@
         <activity
             android:name=".StartupTrialActivity"
             android:exported="true"
-            android:label="启动刷新测试"
             android:process=":startup_trial"
             android:taskAffinity="com.weiboreopen.app.startup_trial"
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
     </application>
 </manifest>

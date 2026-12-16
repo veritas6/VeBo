@@ -10,6 +10,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -21,6 +24,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -66,6 +70,41 @@ class WeiboRepositoryTest {
                 assertTrue(filled.entries.none { it is TimelineEntry.Gap })
                 assertTrue("1010" in filled.postIds())
                 assertNull(filled.nextCursor)
+            }
+        }
+
+    @Test
+    fun `anchor updates reuse entries while hiding and reordering rebuild them`() =
+        runBlocking {
+            MockWebServer().use { server ->
+                val feed = "friends"
+                val cache = MemoryTimelineCache()
+                val posts = listOf("10", "11", "12").map { StatusEntity(it, "fixture", null).toStatus() }
+                cache.update(feed) { it.copy(timeline = it.timeline.copy(posts = posts)) }
+                val repo = timeline(server.localOrigin, cache)
+                val anchor = FeedReadAnchor(feed, "11", 19, 123)
+                val moved = anchor.copy(anchorOffsetPx = 37)
+                val oldestFirst = FeedPreferences(FeedSortOrder.OldestFirst)
+                val results =
+                    withTimeout(3_000) {
+                        repo
+                            .observeFeed(feed)
+                            .onEach { value ->
+                                when {
+                                    value.anchor == null -> repo.saveReadAnchor(anchor)
+                                    value.anchor == anchor -> repo.saveReadAnchor(moved)
+                                    value.entries.size == 3 -> repo.hide("12")
+                                    value.anchorIndex == 0 -> repo.setFeedPreferences(feed, oldestFirst)
+                                }
+                            }.take(5)
+                            .toList()
+                    }
+                assertSame(results[0].entries, results[1].entries)
+                assertSame(results[1].entries, results[2].entries)
+                assertEquals(37, results[2].anchor?.anchorOffsetPx)
+                assertEquals(listOf(null, 1, 1, 0, 1), results.map { it.anchorIndex })
+                assertEquals(listOf("11", "10"), results[3].postIds())
+                assertEquals(listOf("10", "11"), results[4].postIds())
             }
         }
 

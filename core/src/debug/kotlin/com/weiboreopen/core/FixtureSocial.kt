@@ -35,6 +35,13 @@ internal class FixtureSocial(
     fun configureDmReadStage(stage: String?) {
         dmReadStage = stage?.takeIf { it in DM_READ_STAGES }
         when (dmReadStage) {
+            "links" -> {
+                appendIncoming("查看 https://example.org/inbox 和 http://t.cn/local-only。")
+                appendIncoming("http://t.cn/synthetic")
+                val service = peers.last()
+                val history = conversations.getValue(requireNotNull(userId(service)))
+                history.add(message(service, "http://t.cn/brief", false))
+            }
             "replacement" -> appendIncoming("合成新会话消息")
             "long-incoming" -> appendIncoming(LONG_INCOMING)
             "dynamic-replaced" -> appendIncoming("合成动态会话消息")
@@ -248,13 +255,20 @@ internal class FixtureSocial(
         val messages = conversations[params["uid"]] ?: return null
         val maxId = params["max_id"]?.toLongOrNull()
         val rows =
-            if (dmReadStage == "empty" && params["uid"] == userId(peers.first())) {
+            if (emptyHistory(params["uid"])) {
                 emptyList()
             } else {
                 messages.filter { maxId == null || (it.fields.text("id")?.toLongOrNull() ?: 0) < maxId }
             }
         return fixtureSuccess(JsonArray(rows))
     }
+
+    private fun emptyHistory(peer: String?): Boolean =
+        when (dmReadStage) {
+            "empty" -> peer == userId(peers.first())
+            "links" -> peer == userId(peers.last())
+            else -> false
+        }
 
     private fun message(
         sender: JsonElement,
@@ -434,7 +448,8 @@ internal class FixtureSocial(
         const val FIRST_MESSAGE_ID = 4000L
         const val FIRST_GROUP_ID = 7000L
         const val DATE = "Mon Nov 23 09:20:00 +0800 2026"
-        val DM_READ_STAGES = setOf("initial", "replacement", "empty", "long-incoming", "dynamic", "dynamic-replaced")
+        val DM_READ_STAGES =
+            setOf("initial", "replacement", "empty", "long-incoming", "dynamic", "dynamic-replaced", "links")
         const val LONG_INCOMING =
             "这是一条专门用于离线私信排版验收的合成长消息，内容连续且没有人工换行。" +
                 "阅读时应自然折成多行，左侧边缘对齐并保留合理的内边距，同时完整显示最后一句。" +

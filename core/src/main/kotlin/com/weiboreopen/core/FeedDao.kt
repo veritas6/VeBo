@@ -116,6 +116,9 @@ interface DraftDao {
     @Query("SELECT * FROM DraftEntity WHERE id = :id")
     suspend fun readDraft(id: String): DraftEntity?
 
+    @Query("SELECT * FROM DraftEntity WHERE id = :id")
+    fun observeDraft(id: String): Flow<DraftEntity?>
+
     @Query("SELECT * FROM DraftEntity ORDER BY updatedAtMs DESC")
     fun observeDrafts(): Flow<List<DraftEntity>>
 

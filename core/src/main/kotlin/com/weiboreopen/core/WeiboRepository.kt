@@ -19,6 +19,7 @@ class WeiboRepository private constructor(
     private val postInteractions: PostInteractions,
 ) : WeiboTimeline by timeline,
     WeiboContent by content,
+    WeiboPostDetails by content.posts,
     WeiboMuteRules by rules,
     WeiboDiscovery by discovery,
     WeiboComposer by composer,

@@ -51,7 +51,7 @@ class MessagesDiscoverProfileTest {
     @Test
     fun privateMessageFailureSeparatesUserTextFromSafeDiagnosis() {
         val missing = ApiResult.Failure(404, 1, "synthetic private content", FailureStage.Http)
-        assertEquals("当前客户端无法读取私信列表。可尝试网页版私信，或查看官方帮助。", messageListReadFailure(missing))
+        assertEquals("暂时无法读取私信列表，可在网页版查看。", messageListReadFailure(missing))
         assertEquals("暂时无法加载私信记录", messageReadFailure(missing, "私信记录"))
         assertEquals("message_read stage=Http status=404", messageReadDiagnostic(missing))
         assertFalse(messageReadCanRetry(missing))

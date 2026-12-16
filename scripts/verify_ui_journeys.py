@@ -144,7 +144,7 @@ class Journey:
             raise HarnessError("no confirmed fixture launch")
         if app_pids(self.adb) != {self.fixture_pid}:
             raise HarnessError("fixture process changed")
-        require_app_foreground(self.adb)
+        require_app_foreground(self.adb, self.fixture_pid)
 
     def wait(self, *labels, absent=()):
         deadline = time.monotonic() + 12
@@ -237,10 +237,19 @@ class Journey:
         self.navigation.append({"event": "launch-home-ready", "pid": pid})
 
 
-def require_app_foreground(adb):
+def require_app_foreground(adb, fixture_pid=None):
     focus = adb.shell("dumpsys", "window")
-    if not re.search(rf"mCurrentFocus=Window\{{[^\n]*\bu\d+\s+{re.escape(PACKAGE)}/[^\n]*\}}", focus):
-        raise HarnessError("app is not the focused window")
+    if re.search(rf"mCurrentFocus=Window\{{[^\n]*\bu\d+\s+{re.escape(PACKAGE)}/[^\n]*\}}", focus):
+        return
+    # A Compose DropdownMenu owns a separate, anonymous sub-window on Android 15.
+    popup = re.search(r"mCurrentFocus=(Window\{[\da-f]+ u\d+ Pop-Up Window\})", focus)
+    if popup and fixture_pid is not None:
+        owner = (rf"Window #\d+ {re.escape(popup[1])}:\r?\n"
+                 rf"[^\n]*mSession=Session\{{\S+ {int(fixture_pid)}:u\d+\w+\}}[^\n]*\n"
+                 rf"[^\n]*\bpackage={re.escape(PACKAGE)}(?:\s|$)")
+        if re.search(owner, focus):
+            return
+    raise HarnessError("app is not the focused window")
 
 
 def await_fixture_ready(adb, since):
@@ -302,7 +311,9 @@ def groups(j):
     width, height = png_dimensions(screenshot(j.adb))
     if abs((left + right) / 2 - width / 2) > width * .05 or top < height * .25:
         raise HarnessError("group picker is not horizontally centered or bounded in height")
-    j.tap("管理分组")
+    x, y = clickable_point(xml, "管理分组")
+    j.require_fixture_foreground()
+    j.adb.shell("input", "tap", str(x), str(y))
     j.check("group-management", "分组管理", "新建分组")
     j.back()
     j.check("group-return", "全部关注 ▾")
@@ -401,16 +412,17 @@ def privacy_message_settings(j):
         j.check("message-setting-changed", label)
     finally:
         set_switch(j, label, original)
-    scroll_to(j, "微博账号")
-    j.check("message-account-help", "微博账号", "微博客户端 → 消息 → 右上角设置 → 消息设置",
-            "账号消息设置 · 官方帮助", absent=("账号消息设置 · 微博网页",))
+    note = "以上仅调整本机消息显示与输入方式，不改变微博服务器的接收权限。"
+    scroll_to(j, note)
+    j.check("message-settings-local", note, absent=("账号消息设置 · 微博网页", "账号消息设置 · 官方帮助",
+                                                   "@消息接收 · 官方帮助", "未关注人私信 · 官方帮助"))
     j.tap("返回")
     returned = j.wait("设置", "隐私设置", "消息设置", "屏蔽设置")
     if [node_bounds(clickable_target(returned, title)[0]) for title in ("隐私设置", "消息设置", "屏蔽设置")] != positions:
         raise HarnessError("settings directory scroll position changed after returning")
     scroll_to_clickable(j, "屏蔽设置")
-    j.check("blocking-settings", "屏蔽设置", "本机设置", "本机屏蔽规则", "微博账号",
-            "账号屏蔽微博 · 官方帮助", "账号屏蔽用户 · 官方帮助")
+    j.check("blocking-settings", "屏蔽设置", "本机设置", "本机屏蔽规则",
+            absent=("账号屏蔽微博 · 官方帮助", "账号屏蔽用户 · 官方帮助"))
     scroll_to_clickable(j, "本机屏蔽规则")
     j.check("local-blocking-rules", "本机屏蔽规则", "本机黑名单", absent=("本地屏蔽规则",))
     j.tap("本机黑名单")
@@ -736,8 +748,10 @@ def read_comment_clipboard(j, expected, checkpoint):
     j.adb.shell("input", "keyevent", "KEYCODE_PASTE")
     j.wait_editable(focused=True, text=expected)
     j.check(checkpoint, "评论内容", expected)
-    j.adb.shell("input", "keyevent", "KEYCODE_MOVE_END")
-    j.adb.shell("input", "keyevent", *(["KEYCODE_DEL"] * len(expected)))
+    # MOVE_END stops at the end of a visual line. Select the entire verified paste, including line breaks.
+    j.require_fixture_foreground()
+    j.adb.shell("input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_A")
+    j.adb.shell("input", "keyevent", "KEYCODE_DEL")
     j.wait_editable(focused=True, text="")
     j.tap("收起")
     j.check(f"{checkpoint}-reader-cleared", "写评论…")
@@ -1348,8 +1362,12 @@ def media_viewer(j):
             j.wait("全部关注 ▾")
             search_fixture(j, "qualityfixture", "存图画质验收 qualityfixture")
             j.tap("查看图片 1")
-            save_label = "保存原图" if save_original else "保存图片"
-            j.check(f"viewer-{save_original}", "全屏图片", "关闭", save_label, "分享")
+            save_label = "下载图片"
+            j.check(f"viewer-{save_original}", "全屏图片", "关闭", "更多图片选项",
+                    absent=(save_label, "保存图片", "保存原图", "原图", "标清"))
+            j.tap("更多图片选项")
+            j.check(f"viewer-menu-{save_original}", save_label, "系统分享",
+                    absent=("下载原图", "保存原图", "复制图片链接"))
             save_quality_image(j, user_id, album, filename, dimensions, save_label)
             j.tap("关闭")
             j.wait("存图画质验收 qualityfixture")
@@ -1379,10 +1397,18 @@ def media_viewer(j):
     j.tap("返回")
     search_fixture(j, "galleryfixture", "四图验收 galleryfixture")
     j.tap("查看图片 1")
-    j.check("gallery-first", "1 / 4", "存全部", "关闭")
+    j.check("gallery-first", "1 / 4", "更多图片选项", "关闭", absent=("下载全部 4 张",))
+    j.tap("更多图片选项")
+    j.check("gallery-first-menu", "下载全部 4 张", "下载图片", "系统分享", absent=("复制图片链接",))
+    j.back()
+    j.wait("1 / 4", absent=("下载全部 4 张",))
     width, height = png_dimensions(screenshot(j.adb))
     j.adb.shell("input", "swipe", str(int(width * .8)), str(height // 2), str(int(width * .2)), str(height // 2), "450")
-    j.check("gallery-second", "2 / 4", "存全部")
+    j.check("gallery-second", "2 / 4", "更多图片选项")
+    j.tap("更多图片选项")
+    j.check("gallery-second-menu", "下载全部 4 张", "下载图片", "系统分享", absent=("复制图片链接",))
+    j.back()
+    j.wait("2 / 4", absent=("下载全部 4 张",))
     j.tap("关闭")
     j.check("gallery-return", "四图验收 galleryfixture")
 
@@ -1435,6 +1461,14 @@ def video_player(j):
     j.check("video-return", AVC_BODY, absent=("播放进度",))
 
 
+def refresh_messages(j):
+    j.require_fixture_foreground()
+    width, height = png_dimensions(screenshot(j.adb))
+    x = str(width // 2)
+    j.adb.shell("input", "swipe", x, str(height * 3 // 10), x, str(height * 8 // 10), "500")
+    j.require_fixture_foreground()
+
+
 def dm_chat(j):
     peer = "推广样本"
     body = "syntheticdm01"
@@ -1445,8 +1479,7 @@ def dm_chat(j):
     j.check("dm-chat", peer, "合成会话消息", "写私信…")
     j.tap("返回")
     j.check("dm-read-back", "私信", peer, "未读消息 6 条", absent=(f"{peer} 未读 1 条", "打开微博网页版私信"))
-    j.tap("更多")
-    j.tap("刷新消息")
+    refresh_messages(j)
     j.check("dm-read-refresh", "私信", peer, "未读消息 6 条", absent=(f"{peer} 未读 1 条",))
     j.tap(peer)
     j.check("dm-read-reopen", peer, "合成会话消息", "写私信…")
@@ -1559,8 +1592,7 @@ def dm_read_versions(j):
     j.check("dm-a2-open", a, "合成新会话消息")
     j.tap("返回")
     j.check("dm-a2-read", "私信", a, b_badge, "未读消息 7 条", absent=(a_badge,))
-    j.tap("更多")
-    j.tap("刷新消息")
+    refresh_messages(j)
     j.check("dm-a2-refresh", "私信", a, b_badge, "未读消息 7 条", absent=(a_badge,))
     j.tap("一键已读（本机）")
     xml = j.check("dm-a2-bulk-read", "私信", a, b, absent=(a_badge, b_badge, "@我的 1", "评论 2", "赞 3"))
@@ -1570,9 +1602,12 @@ def dm_read_versions(j):
     j.tap("消息")
     j.check("dm-empty-before", *initial)
     j.tap(a)
-    j.check("dm-empty-history", "还没有聊天记录，打个招呼吧。")
+    j.check("dm-empty-history", a, "最新消息摘要", "合成会话消息",
+            "未返回历史记录，仅显示会话列表里的最新消息。", "复制摘要",
+            absent=("还没有聊天记录，打个招呼吧。", "暂时无法加载私信记录"))
     j.tap("返回")
-    j.check("dm-empty-keeps-badges", *initial)
+    j.check("dm-empty-summary-read", "私信", a, b, b_badge, "未读消息 7 条",
+            absent=(a_badge, "未读消息 8 条"))
 
 
 DM_404_PAYLOAD = "message_read stage=Http status=404"
@@ -1621,13 +1656,13 @@ def dm_404(j):
     j.require_fixture_foreground()
     j.tap("消息")
     xml = j.wait("私信")
-    unavailable = "当前客户端无法读取私信列表。可尝试网页版私信，或查看官方帮助。"
+    unavailable = "暂时无法读取私信列表，可在网页版查看。"
     if not matching_nodes(xml, unavailable):
         j.require_fixture_foreground()
         j.tap("私信")
     xml = j.check("dm-404-user-facing", unavailable, "私信", "打开微博网页版私信",
-                  "查看官方私信帮助", absent=("暂时没有私信会话", "重试", "推广样本"))
-    labels = (unavailable, "打开微博网页版私信", "查看官方私信帮助")
+                  absent=("查看官方私信帮助", "暂时没有私信会话", "重试", "推广样本"))
+    labels = (unavailable, "打开微博网页版私信")
     bounds = []
     for label in labels:
         nodes = matching_nodes(xml, label)
@@ -1686,7 +1721,7 @@ def secondary_pages(j):
     for section, expected in (
         ("本机屏蔽规则", "关键词"),
         ("账号管理", "添加账号"),
-        ("关于与帮助", "微博阅读客户端"),
+        ("关于与帮助", "VeBo"),
     ):
         drawer_page(j, "设置")
         if section == "本机屏蔽规则":
@@ -1696,8 +1731,11 @@ def secondary_pages(j):
         if section == "本机屏蔽规则":
             j.check("local-rule-title", section, expected, absent=("本地屏蔽规则",))
         if section == "关于与帮助":
-            j.check("about-version-help", "版本 0.1.0 · 1", "阅读帮助",
-                    "点击首页分组标题切换或管理分组。逆序阅读记住上次位置；单击微博导航回最新，双击刷新。")
+            build_file = Path(__file__).resolve().parents[1] / "app/build.gradle.kts"
+            version = re.search(r'val appVersion = "([0-9.]+)"', build_file.read_text(encoding="utf-8")).group(1)
+            j.check("about-version-help", f"版本 {version}", "阅读帮助",
+                    "点击首页分组标题切换或管理分组。逆序阅读记住上次位置；单击微博导航回最新，双击刷新。",
+                    absent=("调试工具", "本地测试与诊断", f"版本 {version} ·"))
         j.tap("返回")
         if section == "本机屏蔽规则":
             j.wait("屏蔽设置", "返回")
@@ -2231,7 +2269,7 @@ SCENARIOS = {"drawer": drawer, "groups": groups, "messages": messages,
              "privacy-message-settings": privacy_message_settings, "local-management": local_management,
              "account-entry": account_entry, "like-rejected": like_rejected}
 
-ISOLATED_SCENARIOS = {"reverse-insert", "compose-draft", "subfloor-history", "media-viewer",
+ISOLATED_SCENARIOS = {"text-selection", "detail", "reverse-insert", "compose-draft", "subfloor-history", "media-viewer",
                       "video-player", "dm-chat", "dm-read-versions", "secondary-pages", "portrait", "dm-404", "live-photo", "saved-posts",
                       "message-categories", "privacy-message-settings", "local-management", "account-entry", "like-rejected"}
 ISOLATED_SCENARIOS.update({"dm-send-rejected", "dm-sent-read-rejected"})

@@ -347,6 +347,8 @@ class LongImageSaveTest {
     ) {
         compose.waitUntil(10_000) { provider.pending == 0 && provider.file.length() > 0 }
         assertEquals(1, provider.inserts)
+        assertEquals("Pictures/VeBo", provider.relativePath)
+        assertEquals("VeBo_1004.png", provider.name)
         val actual = BitmapFactory.decodeFile(provider.file.path)
         val complete =
             runBlocking {

@@ -1,13 +1,6 @@
 package com.weiboreopen.app
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -50,12 +42,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.weiboreopen.app.design.LocalWeiboColors
-import com.weiboreopen.app.design.Motion
 import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboSheetDragHandle
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
-import com.weiboreopen.app.design.rememberReducedMotion
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.app.ui.components.SocialIconButton
@@ -67,40 +57,21 @@ private val LightAddButtonFill = Color(0xFFEDF1F4)
 @Composable
 internal fun AccountSwitcherSheet(modifier: Modifier = Modifier) {
     val app = LocalAppWorkspace.current
-    val reduced = rememberReducedMotion()
     BackHandler(app.accountSwitcherOpen) { app.accountSwitcherOpen = false }
-    Box(modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = app.accountSwitcherOpen,
-            enter = if (reduced) EnterTransition.None else fadeIn(),
-            exit = if (reduced) ExitTransition.None else fadeOut(),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.42f))
-                    .clickable { app.accountSwitcherOpen = false },
-            )
-        }
-        AnimatedVisibility(
-            visible = app.accountSwitcherOpen,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = if (reduced) EnterTransition.None else slideInVertically(Motion.Standard.spec()) { it },
-            exit = if (reduced) ExitTransition.None else slideOutVertically(Motion.Standard.spec()) { it },
-        ) {
-            AccountSwitcherPanel(app)
-        }
+    DraggableSheet(app.accountSwitcherOpen, { app.accountSwitcherOpen = false }, modifier) { drag ->
+        AccountSwitcherPanel(app, drag)
     }
 }
 
 @Composable
-private fun AccountSwitcherPanel(app: AppWorkspace) {
+private fun AccountSwitcherPanel(
+    app: AppWorkspace,
+    drag: SheetDrag,
+) {
     val colors = LocalWeiboColors.current
     val state by app.model.state.collectAsState()
-    val drag = rememberSheetDrag { app.accountSwitcherOpen = false }
     Surface(
         Modifier
-            .graphicsLayer { translationY = drag.offset }
             .widthIn(max = 520.dp)
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 8.dp)

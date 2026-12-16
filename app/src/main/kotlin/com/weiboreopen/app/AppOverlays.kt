@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +41,7 @@ import com.weiboreopen.app.design.findActivity
 import com.weiboreopen.app.media.FullScreenImageViewer
 import com.weiboreopen.app.media.ImageViewerActions
 import com.weiboreopen.app.media.compressJpegForUpload
+import com.weiboreopen.app.ui.components.CapsuleTextField
 import com.weiboreopen.app.ui.components.CastDeviceItem
 import com.weiboreopen.app.ui.components.CastDeviceSheet
 import com.weiboreopen.app.ui.components.CastDeviceUiState
@@ -501,7 +501,7 @@ private fun KeywordDialog() {
     AlertDialog(
         onDismissRequest = { app.keywordPost = null },
         title = { Text("按关键词屏蔽") },
-        text = { OutlinedTextField(text, { text = it }, label = { Text("关键词") }, singleLine = true) },
+        text = { CapsuleTextField(text, { text = it }, label = "关键词") },
         confirmButton = {
             WeiboButton("屏蔽", enabled = text.isNotBlank(), onClick = {
                 app.addRule(MuteRuleType.KEYWORD, text)

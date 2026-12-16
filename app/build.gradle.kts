@@ -9,6 +9,10 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
+val appVersion = "0.1.1"
+val numericVersion = appVersion.split('.').map(String::toInt)
+require(numericVersion.size == 3 && numericVersion.all { it in 0..999 })
+
 android {
     namespace = "com.weiboreopen.app"
     compileSdk = 36
@@ -17,8 +21,9 @@ android {
         applicationId = "com.weiboreopen.app"
         minSdk = 33
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionName = appVersion
+        versionCode = numericVersion.fold(0) { code, part -> code * 1000 + part }
         ndk.abiFilters += listOf("arm64-v8a", "x86_64")
     }
     buildFeatures.compose = true
@@ -123,6 +128,10 @@ dependencies {
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.uiautomator)
+    androidTestImplementation("androidx.test:runner:1.5.2")
+    androidTestImplementation(libs.mockwebserver)
 }
 
 abstract class PrepareBenchmarkFixtures : DefaultTask() {

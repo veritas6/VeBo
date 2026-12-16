@@ -46,8 +46,10 @@ internal fun SettingsPane(
     val feed by feedFlow.collectAsState(initial = null)
     val readerPrefs by app.model.readerPreferences.collectAsState()
     val preferences = feed?.preferences ?: FeedPreferences()
+    val project = rememberProjectSettings(app, state)
     val uiState =
         SettingsUiState(
+            project = project.ui,
             themeMode = ThemeMode.valueOf(state.appearance.name),
             palette = state.palette,
             defaultSortOrder = preferences.sortOrder,
@@ -56,7 +58,6 @@ internal fun SettingsPane(
             muteRules = rules,
             loggedIn = state.loggedIn,
             storageStats = storageStats,
-            showDebugProbeEntry = BuildConfig.DEBUG,
             readerPreferences = readerPrefs,
             accounts = state.accounts,
             activeAccountName = state.accounts.firstOrNull { it.active }?.displayName,
@@ -64,8 +65,10 @@ internal fun SettingsPane(
     SettingsScreen(
         state = uiState,
         onAction = { action ->
-            app.settingsAction(action, navigate, preferences, rules) {
-                storageRefreshTick++
+            if (action is SettingsAction.Project) {
+                project.dispatch(action.command)
+            } else {
+                app.settingsAction(action, navigate, preferences, rules) { storageRefreshTick++ }
             }
         },
         onBack = onBack,
@@ -80,10 +83,6 @@ private fun AppWorkspace.settingsAction(
     onStorageChanged: () -> Unit,
 ) {
     if (navigateSettingsPage(action, navigate)) return
-    settingsExternalUrl(action)?.let {
-        openLink(it)
-        return
-    }
     when (action) {
         is SettingsAction.ChangeTheme -> model.setAppearance(Appearance.valueOf(action.mode.name))
         is SettingsAction.ChangePalette -> model.setPalette(action.palette)
@@ -107,18 +106,6 @@ private fun AppWorkspace.settingsAction(
     }
 }
 
-internal fun settingsExternalUrl(action: SettingsAction): String? =
-    when (action) {
-        SettingsAction.OpenWeiboServiceAgreement -> "https://www.weibo.com/signup/v5/protocol"
-        SettingsAction.OpenWeiboPrivacyPolicy -> "https://privacy.weibo.com/policy"
-        SettingsAction.OpenMessageHelp -> "https://kefu.weibo.com/faqdetail?id=12860"
-        SettingsAction.OpenMentionHelp -> "https://kefu.weibo.com/faqdetail?id=19034"
-        SettingsAction.OpenMessagePrivacyHelp -> "https://kefu.weibo.com/faqdetail?id=21617"
-        SettingsAction.OpenBlockingHelp -> "https://kefu.weibo.com/faqdetail?id=13210"
-        SettingsAction.OpenBlockedPostsHelp -> "https://kefu.weibo.com/faqdetail?id=21522"
-        else -> null
-    }
-
 private fun navigateSettingsPage(
     action: SettingsAction,
     navigate: (AppPage) -> Unit,
@@ -126,11 +113,10 @@ private fun navigateSettingsPage(
     val page =
         when (action) {
             SettingsAction.RevalidateSession -> AppPage.Login(addAccount = false)
-            SettingsAction.OpenDebugProbe -> AppPage.Probe.takeIf { BuildConfig.DEBUG }
             SettingsAction.OpenAccountManager -> AppPage.AccountManager
             else -> return false
         }
-    page?.let(navigate)
+    navigate(page)
     return true
 }
 

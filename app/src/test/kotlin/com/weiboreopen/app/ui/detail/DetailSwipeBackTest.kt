@@ -65,6 +65,31 @@ class DetailSwipeBackTest {
     }
 
     @Test
+    fun regrabbingRestoringCardContinuesFromVisiblePosition() {
+        val underlay = mountCard { error("Unexpected pop") }
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().performTouchInput {
+            down(percentOffset(0.15f, 0.5f))
+            moveTo(percentOffset(0.7f, 0.5f))
+            cancel()
+        }
+        compose.mainClock.advanceTimeBy(64)
+        val visible = compose.runOnIdle { checkNotNull(underlay.geometry)(1000f).foregroundTranslationX }
+        assertTrue(visible > 0f && visible < 550f)
+        compose.onRoot().performTouchInput {
+            down(percentOffset(0.55f, 0.5f))
+            moveTo(percentOffset(0.65f, 0.5f))
+        }
+        compose.mainClock.advanceTimeBy(500)
+        compose.runOnIdle {
+            assertEquals(visible + 100f, checkNotNull(underlay.geometry)(1000f).foregroundTranslationX, 2f)
+        }
+        compose.onRoot().performTouchInput { cancel() }
+        compose.mainClock.autoAdvance = true
+        assertRestored(underlay)
+    }
+
+    @Test
     fun secondPointerPastThresholdCancelsSwipe() {
         var pops = 0
         val underlay = mountCard { pops++ }

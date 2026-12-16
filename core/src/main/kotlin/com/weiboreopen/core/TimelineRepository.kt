@@ -5,12 +5,15 @@ import com.weiboreopen.core.engine.ContentFilterEngine
 import com.weiboreopen.core.engine.FeedReadAnchor
 import com.weiboreopen.core.engine.MuteRule
 import com.weiboreopen.core.engine.ReverseTimelineEngine
+import com.weiboreopen.core.engine.ReverseTimelineState
 import com.weiboreopen.core.engine.TimelineEntry
 import com.weiboreopen.core.engine.compareIds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -78,6 +81,35 @@ interface WeiboTimeline {
     fun undoHide(statusId: String)
 }
 
+private data class FeedContent(
+    val timeline: ReverseTimelineState,
+    val preferences: FeedPreferences,
+    val rules: List<MuteRule>,
+    val hidden: Set<String>,
+    val overlays: Map<InteractionKey, Boolean>,
+    val loading: Set<String>,
+) {
+    fun render(engine: ReverseTimelineEngine): RepositoryFeed {
+        val filtered =
+            ContentFilterEngine.filterFeed(
+                timeline.posts.map { overlays.applyTo(it) },
+                rules,
+                hidden,
+                preferences.filterAds,
+            )
+        val gaps = timeline.gaps.map { it.copy(isLoading = it.gapId in loading) }
+        return RepositoryFeed(
+            entries = engine.buildDisplayList(filtered.visiblePosts, gaps, preferences.sortOrder),
+            preferences = preferences,
+            anchor = null,
+            anchorIndex = null,
+            nextCursor = timeline.nextCursor,
+            adBlockedCount = filtered.adBlockedCount,
+            ruleBlockedCount = filtered.ruleBlockedCount,
+        )
+    }
+}
+
 internal class TimelineRepository(
     private val api: WeiboAjaxClient,
     private val payloads: WeiboPayloads,
@@ -91,31 +123,28 @@ internal class TimelineRepository(
     private val loadingGaps = MutableStateFlow(emptySet<String>())
 
     override fun observeFeed(feedKey: String): Flow<RepositoryFeed> =
-        combine(
-            cache.observe(feedKey),
-            rules,
-            hidden,
-            interactions.optimistic,
-            loadingGaps,
-        ) { snapshot, rules, hidden, overlays, loading ->
-            val filtered =
-                ContentFilterEngine.filterFeed(
-                    snapshot.timeline.posts.map { overlays.applyTo(it) },
+        flow {
+            // Keep one projection per collector. Room reuses the timeline when only the anchor changes.
+            val engine = ReverseTimelineEngine(feedKey)
+            var previous: FeedContent? = null
+            var rendered: RepositoryFeed? = null
+            emitAll(
+                combine(
+                    cache.observe(feedKey),
                     rules,
                     hidden,
-                    snapshot.preferences.filterAds,
-                )
-            val engine = ReverseTimelineEngine(feedKey)
-            val gaps = snapshot.timeline.gaps.map { it.copy(isLoading = it.gapId in loading) }
-            val entries = engine.buildDisplayList(filtered.visiblePosts, gaps, snapshot.preferences.sortOrder)
-            RepositoryFeed(
-                entries,
-                snapshot.preferences,
-                snapshot.anchor,
-                snapshot.anchor?.let { engine.resolveAnchorIndex(entries, it) },
-                snapshot.timeline.nextCursor,
-                filtered.adBlockedCount,
-                filtered.ruleBlockedCount,
+                    interactions.optimistic,
+                    loadingGaps,
+                ) { snapshot, rules, hidden, overlays, loading ->
+                    val content = FeedContent(snapshot.timeline, snapshot.preferences, rules, hidden, overlays, loading)
+                    val feed = rendered?.takeIf { content == previous } ?: content.render(engine)
+                    previous = content
+                    rendered = feed
+                    feed.copy(
+                        anchor = snapshot.anchor,
+                        anchorIndex = snapshot.anchor?.let { engine.resolveAnchorIndex(feed.entries, it) },
+                    )
+                },
             )
         }.flowOn(Dispatchers.Default)
 

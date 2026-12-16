@@ -27,15 +27,21 @@ internal fun deterministicMediaStem(normalizedUrl: String): String {
     return if (rawStem.isNotBlank() && rawStem.any { it.isLetterOrDigit() }) {
         "${rawStem}_${pathHash.take(SHORT_PATH_HASH_CHARS)}"
     } else {
-        "weibo_$pathHash"
+        "VeBo_$pathHash"
     }
 }
+
+// A named source (even VeBo.jpg) has an eight-character suffix, never the full fallback hash.
+private val fallbackStem = Regex("VeBo_[0-9a-f]{16}")
 
 internal fun mediaNames(
     stem: String,
     kind: MediaKind,
-): List<String> =
-    extensionMimeTypes
-        .filterValues { it.startsWith(kind.defaultMimeType.substringBefore('/') + "/") }
-        .keys
-        .map { "$stem.$it" }
+): List<String> {
+    val type = kind.defaultMimeType.substringBefore('/') + "/"
+    val extensions = extensionMimeTypes.filterValues { it.startsWith(type) }.keys
+    val names = extensions.map { "$stem.$it" }
+    if (!fallbackStem.matches(stem)) return names
+    val legacy = "weibo_${stem.substringAfter('_')}"
+    return names + extensions.map { "$legacy.$it" }
+}

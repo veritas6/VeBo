@@ -17,9 +17,10 @@ import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -64,6 +65,7 @@ internal class ThumbnailTile(
     var bounds = Rect.Zero
         private set
     private var root = IntSize.Zero
+    var coordinates: LayoutCoordinates? = null
     var aspect: Float? = null
     var bias = MediaOffset(0f, 0f)
     var previewKey: MemoryCache.Key? = null
@@ -77,19 +79,27 @@ internal class ThumbnailTile(
         root = viewport
     }
 
-    fun visibleIn(viewport: IntSize): Boolean =
-        root == viewport &&
+    fun visibleIn(viewport: IntSize): Boolean {
+        // Resolve only the requested tile, including any movement of its scrolling ancestors.
+        coordinates?.let {
+            if (!it.isAttached) return false
+            place(it.boundsInRoot(), it.findRootCoordinates().size)
+        }
+        return root == viewport &&
             !bounds.isEmpty &&
             bounds.overlaps(Rect(0f, 0f, viewport.width.toFloat(), viewport.height.toFloat()))
+    }
 
     fun frame(
         size: Size,
         aspect: Float,
         progress: Float,
         zoom: Float = 1f,
+        drag: ImageDrag = ImageDrag(),
     ): ImageFrame {
         val p = progress.coerceIn(0f, 1f)
         val fit = fitMediaSize(MediaSize(size.width, size.height), aspect)
+        val widthScale = size.width / fit.width
         val crop = maxOf(bounds.width / fit.width, bounds.height / fit.height)
         val shift =
             Offset(
@@ -97,23 +107,23 @@ internal class ThumbnailTile(
                 (bounds.height - fit.height * crop) * bias.y / 2f,
             )
         val center = Offset(size.width / 2f, size.height / 2f)
-        val destination =
-            if (zoom > 1f) {
-                Rect(Offset.Zero, size)
-            } else {
-                Rect(
-                    center - Offset(fit.width / 2f, fit.height / 2f),
-                    Size(fit.width, fit.height),
-                )
-            }
+        val height = if (zoom > 1f) size.height else minOf(size.height, fit.height * widthScale)
+        val extent = Offset(size.width, height) * (drag.scale / 2f)
+        val destination = Rect(center + drag.offset - extent, center + drag.offset + extent)
         return ImageFrame(
             clip = lerp(bounds, destination, p),
-            scale = lerp(crop, zoom, p),
-            translation = (bounds.center + shift - center) * (1f - p),
-            cornerDp = THUMBNAIL_RADIUS * (1f - p),
+            scale = lerp(crop, zoom * widthScale * drag.scale, p),
+            translation = (bounds.center + shift - center) * (1f - p) + drag.offset * p,
+            cornerDp = lerp(THUMBNAIL_RADIUS, drag.cornerDp, p),
         )
     }
 }
+
+internal data class ImageDrag(
+    val offset: Offset = Offset.Zero,
+    val scale: Float = 1f,
+    val cornerDp: Float = 0f,
+)
 
 internal data class ImageFrame(
     val clip: Rect,
@@ -153,9 +163,7 @@ internal fun Modifier.thumbnailBounds(tile: ThumbnailTile?) =
     if (tile == null) {
         this
     } else {
-        onGloballyPositioned {
-            tile.place(it.boundsInRoot(), it.findRootCoordinates().size)
-        }.graphicsLayer { alpha = if (tile.covered) 0f else 1f }
+        onPlaced { tile.coordinates = it }.graphicsLayer { alpha = if (tile.covered) 0f else 1f }
     }
 
 internal class ImageWindow {
@@ -177,6 +185,7 @@ internal fun rememberImageFlight(
     index: Int,
     url: String,
     reduced: Boolean,
+    revealSource: Boolean,
 ): ImageFlight {
     val cache = LocalMediaGeometryCache.current
     val grid = remember(cache) { cache?.sourceGrid }
@@ -187,7 +196,7 @@ internal fun rememberImageFlight(
     DisposableEffect(cache, grid) {
         onDispose { if (cache?.sourceGrid === grid) cache?.sourceGrid = null }
     }
-    val thumbnail = flight.tile
+    val thumbnail = flight.tile.takeUnless { revealSource }
     DisposableEffect(thumbnail) {
         thumbnail?.covered = true
         onDispose { thumbnail?.covered = false }
@@ -210,8 +219,9 @@ internal class ImageFlight(
     fun frame(
         size: Size,
         zoom: ImageZoom,
+        drag: ImageDrag,
     ): ImageFrame? {
         val p = progress
-        return if (p < 1f) tile?.frame(size, zoom.aspect, p, zoom.scale) else null
+        return if (p < 1f || drag.offset != Offset.Zero) tile?.frame(size, zoom.aspect, p, zoom.scale, drag) else null
     }
 }

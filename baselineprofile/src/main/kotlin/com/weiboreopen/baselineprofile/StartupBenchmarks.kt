@@ -37,6 +37,21 @@ class StartupBenchmarks {
     @Test
     fun timelineFramesWithBaselineProfile() = timelineFrames(CompilationMode.Partial(BaselineProfileMode.Require))
 
+    @Test
+    fun tabSwipeFramesWithBaselineProfile() = interactionFrames(OfflineTimeline::swipeBetweenTabs)
+
+    @Test
+    fun detailReturnFramesWithBaselineProfile() = interactionFrames(OfflineTimeline::openDetailAndSwipeBack)
+
+    @Test
+    fun imageDismissFramesWithBaselineProfile() = interactionFrames(OfflineTimeline::openImageAndDismiss)
+
+    @Test
+    fun groupPickerFramesWithBaselineProfile() = interactionFrames(OfflineTimeline::openAndCloseGroupPicker)
+
+    private fun interactionFrames(journey: OfflineTimeline.() -> Unit) =
+        timelineFrames(CompilationMode.Partial(BaselineProfileMode.Require), journey)
+
     private fun coldStartup(compilationMode: CompilationMode) =
         rule.measureRepeated(
             packageName = timeline.packageName,
@@ -50,20 +65,22 @@ class StartupBenchmarks {
             timeline.waitUntilRendered()
         }
 
-    private fun timelineFrames(compilationMode: CompilationMode) =
-        rule.measureRepeated(
-            packageName = timeline.packageName,
-            metrics = listOf(FrameTimingMetric()),
-            compilationMode = compilationMode,
-            iterations = ITERATIONS,
-            setupBlock = {
-                killProcess()
-                startActivityAndWait()
-                timeline.waitUntilRendered()
-            },
-        ) {
-            timeline.scrollDownAndBack()
-        }
+    private fun timelineFrames(
+        compilationMode: CompilationMode,
+        journey: OfflineTimeline.() -> Unit = OfflineTimeline::scrollDownAndBack,
+    ) = rule.measureRepeated(
+        packageName = timeline.packageName,
+        metrics = listOf(FrameTimingMetric()),
+        compilationMode = compilationMode,
+        iterations = ITERATIONS,
+        setupBlock = {
+            killProcess()
+            startActivityAndWait()
+            timeline.waitUntilRendered()
+        },
+    ) {
+        timeline.journey()
+    }
 
     private companion object {
         const val ITERATIONS = 8

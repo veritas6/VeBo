@@ -50,7 +50,7 @@ internal fun MessagesPane(
     val prefs by app.model.readerPreferences.collectAsState()
     if (canFetch) {
         val owner = remember(app) { app.messagePage }
-        LaunchedEffect(owner) { owner.ensureLoaded() }
+        if (LocalHomePageActive.current) LaunchedEffect(owner) { owner.ensureLoaded() }
         val uiState =
             owner.state.copy(
                 unread = app.unreadSummary,
@@ -77,7 +77,6 @@ internal fun MessagesPane(
 
 internal fun messageExternalUrl(action: MessagesAction): String? =
     when (action) {
-        MessagesAction.OpenDirectMessageHelp -> "https://kefu.weibo.com/faqdetail?id=14577"
         MessagesAction.OpenDirectMessageWeb -> "https://weibo.com/messages"
         else -> null
     }
@@ -257,38 +256,28 @@ internal class MessagesStateOwner(
     private val cursors = mutableMapOf<MessageCategory, String?>()
     private val loaded = mutableSetOf<MessageCategory>()
     private val failedAppend = mutableMapOf<MessageCategory, Boolean>()
-    private var cachePrewarmed = false
-    private var initialized = false
+    private val attempted = mutableSetOf<MessageCategory>()
+    private var cacheJob: Job? = null
     private var pendingStatus: Job? = null
 
     fun prewarmCache() {
-        if (cachePrewarmed) return
-        cachePrewarmed = true
-        scope.launch(Dispatchers.IO) { hydrateCache() }
+        if (cacheJob == null) cacheJob = scope.launch(Dispatchers.IO) { hydrateCache() }
     }
 
     fun ensureLoaded() {
-        if (initialized) {
-            val active = state.activeCategory
-            if (active !in loaded) {
-                scope.launch { loadCategory(active, append = false, onlyIfUnloaded = true) }
-            }
-            return
-        }
-        initialized = true
-        val initialCategory = state.activeCategory
-        if (initialCategory == MessageCategory.DirectMessages && state.threads.items.isEmpty()) {
-            updateState { it.copy(initializingOverview = true) }
-        }
+        val category = state.activeCategory
+        if (category in attempted) return
         prewarmCache()
+        val overview = category == MessageCategory.DirectMessages
+        if (overview && state.threads.items.isEmpty()) updateState { it.copy(initializingOverview = true) }
         scope.launch {
             try {
-                app.refreshUnread()
-                if (state.activeCategory == initialCategory) {
-                    loadCategory(initialCategory, append = false, onlyIfUnloaded = true)
-                }
+                cacheJob?.join()
+                if (state.activeCategory != category || !attempted.add(category)) return@launch
+                val empty = if (overview) state.threads.items.isEmpty() else state.listFor(category).items.isEmpty()
+                if (empty) loadCategory(category, append = false, onlyIfUnloaded = true)
             } finally {
-                updateState { it.copy(initializingOverview = false) }
+                if (overview) updateState { it.copy(initializingOverview = false) }
             }
         }
     }
@@ -356,7 +345,7 @@ internal class MessagesStateOwner(
             is MessagesAction.SelectCategory -> {
                 pendingStatus?.cancel()
                 updateState { it.copy(activeCategory = action.category) }
-                scope.launch { loadCategory(action.category, append = false, onlyIfUnloaded = true) }
+                ensureLoaded()
             }
             is MessagesAction.Refresh -> refresh(action.category)
             is MessagesAction.Retry ->
@@ -364,9 +353,7 @@ internal class MessagesStateOwner(
                     failedAppend[action.category]?.let { append -> loadCategory(action.category, append) }
                 }
             is MessagesAction.LoadMore -> scope.launch { loadCategory(action.category, append = true) }
-            MessagesAction.OpenDirectMessageHelp,
-            MessagesAction.OpenDirectMessageWeb,
-            -> app.openLink(requireNotNull(messageExternalUrl(action)))
+            MessagesAction.OpenDirectMessageWeb -> app.openLink(requireNotNull(messageExternalUrl(action)))
             is MessagesAction.OpenStatus -> openStatus(action.id)
             is MessagesAction.OpenUser -> if (action.uid.isNotBlank()) navigateNow(AppPage.Profile(action.uid))
             is MessagesAction.OpenThread -> openThread(action.thread)
@@ -380,6 +367,7 @@ internal class MessagesStateOwner(
     }
 
     private fun refresh(category: MessageCategory) {
+        attempted.add(category)
         if (category == MessageCategory.DirectMessages) app.invalidateDirectMessageObservation()
         scope.launch {
             app.refreshUnread()
@@ -587,7 +575,7 @@ internal class MessagesStateOwner(
 
 internal fun messageListReadFailure(failure: ApiResult): String =
     if (failure is ApiResult.Failure && failure.status == java.net.HttpURLConnection.HTTP_NOT_FOUND) {
-        "当前客户端无法读取私信列表。可尝试网页版私信，或查看官方帮助。"
+        "暂时无法读取私信列表，可在网页版查看。"
     } else {
         messageReadFailure(failure, "私信列表")
     }

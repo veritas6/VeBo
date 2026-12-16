@@ -9,7 +9,9 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.runtime.Immutable
+import com.weiboreopen.core.DEFAULT_MEDIA_ALBUM
 import com.weiboreopen.core.DESKTOP_USER_AGENT
+import com.weiboreopen.core.LEGACY_MEDIA_ALBUM
 import com.weiboreopen.core.PictureReadingPreferences
 import com.weiboreopen.core.PostMedia
 import com.weiboreopen.core.SinaRefererInterceptor
@@ -303,14 +305,14 @@ private fun mediaFile(
             else -> throw MediaSaveException("媒体服务器未返回可保存的文件格式")
         }
     val extension = extensionMimeTypes.entries.firstOrNull { it.value == mime }?.key ?: mime.substringAfter('/')
-    val fallbackStem = "weibo_${System.currentTimeMillis()}"
     val stem =
         (displayName ?: pathName)
             .substringBeforeLast('.')
             .replace(unsafeFilename, "_")
             .trim('.')
             .take(MAX_FILE_STEM_LENGTH)
-            .ifBlank { fallbackStem }
+            .takeIf { it.any(Char::isLetterOrDigit) }
+            ?: "VeBo_${System.currentTimeMillis()}"
     val safeExtension = extension.replace(unsafeFilename, "_")
     return MediaFile(kind, "$stem.$safeExtension", mime)
 }
@@ -361,6 +363,9 @@ private fun MediaKind.album(): Pair<Uri, String> =
         MediaKind.Video -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_MOVIES
     }
 
+internal fun mediaLookupAlbums(album: String): List<String> =
+    if (album == DEFAULT_MEDIA_ALBUM) listOf(album, LEGACY_MEDIA_ALBUM) else listOf(album)
+
 private fun ContentResolver.findExistingMedia(
     kind: MediaKind,
     names: List<String>,
@@ -372,12 +377,14 @@ private fun ContentResolver.findExistingMedia(
     val selection =
         "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0 AND " +
             "${MediaStore.MediaColumns.DISPLAY_NAME} IN ($placeholders)"
-    val args = (listOf("$directory/$album/") + names).toTypedArray()
-    return query(collection, columns, selection, args, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            ContentUris.withAppendedId(collection, cursor.getLong(0)) to cursor.getString(1)
-        } else {
-            null
+    return mediaLookupAlbums(album).firstNotNullOfOrNull { candidate ->
+        val args = (listOf("$directory/$candidate/") + names).toTypedArray()
+        query(collection, columns, selection, args, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                ContentUris.withAppendedId(collection, cursor.getLong(0)) to cursor.getString(1)
+            } else {
+                null
+            }
         }
     }
 }
@@ -391,7 +398,7 @@ fun normalizedAlbumName(name: String): String =
             it != "." &&
             it != ".." &&
             it.none { c -> c in "/\\:*?\"<>|" || c.isISOControl() }
-    } ?: "WeiboReopen"
+    } ?: DEFAULT_MEDIA_ALBUM
 
 private fun ContentResolver.createPendingMedia(
     file: MediaFile,

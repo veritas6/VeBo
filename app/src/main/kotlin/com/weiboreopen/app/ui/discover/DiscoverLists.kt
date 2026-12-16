@@ -9,4 +9,5 @@ internal data class DiscoverLists(
     val users: LazyListState,
     val searchCards: List<PreparedStatusCard>,
     val hotCards: List<PreparedStatusCard>,
+    val browsePositions: DiscoverBrowsePositions? = null,
 )

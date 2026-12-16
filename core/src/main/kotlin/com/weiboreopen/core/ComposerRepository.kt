@@ -4,18 +4,25 @@ import android.graphics.BitmapFactory
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
-interface WeiboComposer {
+interface WeiboDrafts {
     fun observeDrafts(): Flow<List<DraftPost>>
 
-    suspend fun cachedStatus(id: String): Status?
+    fun observeDraft(id: String): Flow<DraftPost?>
+
+    suspend fun readDraft(id: String): DraftPost?
 
     suspend fun saveDraft(draft: DraftPost)
 
     suspend fun deleteDraft(id: String)
+}
+
+interface WeiboComposer : WeiboDrafts {
+    suspend fun cachedStatus(id: String): Status?
 
     suspend fun createComment(
         statusId: String,
@@ -53,29 +60,44 @@ interface WeiboComposer {
     ): WeiboWriteResult
 }
 
+private class RoomDrafts(
+    private val dao: DraftDao,
+) : WeiboDrafts {
+    override fun observeDrafts(): Flow<List<DraftPost>> =
+        dao
+            .observeDrafts()
+            .map { rows -> rows.mapNotNull(DraftEntity::toDraft) }
+            .flowOn(Dispatchers.Default)
+
+    override fun observeDraft(id: String): Flow<DraftPost?> =
+        dao
+            .observeDraft(id)
+            .distinctUntilChanged()
+            .map { it?.toDraft() }
+            .flowOn(Dispatchers.Default)
+
+    override suspend fun readDraft(id: String): DraftPost? =
+        withContext(Dispatchers.Default) { dao.readDraft(id)?.toDraft() }
+
+    override suspend fun saveDraft(draft: DraftPost) {
+        val updated = if (draft.updatedAtMs == 0L) draft.copy(updatedAtMs = System.currentTimeMillis()) else draft
+        val entity = withContext(Dispatchers.Default) { updated.toEntity() }
+        dao.putDraft(entity)
+    }
+
+    override suspend fun deleteDraft(id: String) = dao.deleteDraft(id)
+}
+
 internal class ComposerRepository(
     private val api: WeiboAjaxClient,
     private val payloads: WeiboPayloads,
     private val database: WeiboDatabase,
-) : WeiboComposer {
+) : WeiboComposer,
+    WeiboDrafts by RoomDrafts(database.drafts()) {
     private val dao get() = database.drafts()
 
-    override fun observeDrafts(): Flow<List<DraftPost>> =
-        dao.observeDrafts().map { rows -> rows.mapNotNull(DraftEntity::toDraft) }
-
     override suspend fun cachedStatus(id: String): Status? =
-        database
-            .timelineRows()
-            .observeStatus(id)
-            .first()
-            ?.toStatus()
-
-    override suspend fun saveDraft(draft: DraftPost) {
-        val updated = if (draft.updatedAtMs == 0L) draft.copy(updatedAtMs = System.currentTimeMillis()) else draft
-        dao.putDraft(updated.toEntity())
-    }
-
-    override suspend fun deleteDraft(id: String) = dao.deleteDraft(id)
+        withContext(Dispatchers.Default) { database.timelineRows().readStatus(id)?.toStatus() }
 
     override suspend fun createComment(
         statusId: String,

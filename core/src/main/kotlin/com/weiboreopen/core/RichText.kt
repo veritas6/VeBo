@@ -26,8 +26,10 @@ sealed interface TextSpan {
 }
 
 object RichText {
+    private const val WEB_URL = """https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+"""
     private val special =
-        Regex("""\[[^\[\]\n]{1,20}\]|#[^#\n]+#|@[\p{L}\p{N}_-]+|https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+""")
+        Regex("""\[[^\[\]\n]{1,20}\]|#[^#\n]+#|@[\p{L}\p{N}_-]+|$WEB_URL""")
+    private val links = Regex(WEB_URL, RegexOption.IGNORE_CASE)
     private val lineBreak = Regex("""(?i)<br\s*/?>""")
     private val tag = Regex("<[^>]+>")
     private val entities = mapOf("&lt;" to "<", "&gt;" to ">", "&nbsp;" to " ", "&quot;" to "\"", "&amp;" to "&")
@@ -78,6 +80,9 @@ object RichText {
                 if (start < clean.length) add(TextSpan.Plain(clean.substring(start)))
             }
         }
+
+    internal fun linksIn(text: String): List<Pair<Int, String>> =
+        links.findAll(text).map { it.range.first to trimUrlToken(it.value) }.toList()
 
     private fun trimUrlToken(raw: String): String {
         var end = raw.length

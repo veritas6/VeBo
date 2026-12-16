@@ -1,11 +1,8 @@
 package com.weiboreopen.app.ui.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
@@ -40,11 +37,11 @@ import com.weiboreopen.app.design.WeiboButton
 import com.weiboreopen.app.design.WeiboButtonVariant
 import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboHapticType
-import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.design.rememberWeiboHaptics
 import com.weiboreopen.app.design.trailingFooterItem
+import com.weiboreopen.app.ui.components.CapsuleInputDecoration
 import com.weiboreopen.core.engine.MuteRule
 import com.weiboreopen.core.engine.MuteRuleType
 
@@ -130,7 +127,7 @@ private fun MuteRuleEditor(
         horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MuteRuleInput(draft, { draft = it }, type, error != null, add, Modifier.weight(1f))
+        MuteRuleInput(draft, { draft = it }, type, error, add, Modifier.weight(1f))
         WeiboButton(
             "添加",
             add,
@@ -149,24 +146,20 @@ private fun MuteRuleInput(
     text: String,
     onChange: (String) -> Unit,
     type: MuteRuleType,
-    hasError: Boolean,
+    errorMessage: String?,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalWeiboColors.current
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val outline =
-        when {
-            hasError -> colors.danger
-            focused -> colors.accent
-            else -> null
-        }
-    val shape = RoundedCornerShape(WeiboRadius.control)
     BasicTextField(
         value = text,
         onValueChange = onChange,
-        modifier = modifier.semantics { contentDescription = type.inputLabel },
+        modifier =
+            modifier.semantics {
+                contentDescription = type.inputLabel
+                if (errorMessage != null) error(errorMessage)
+            },
         textStyle = WeiboTypography.bodySecondary.copy(color = colors.textPrimary),
         singleLine = true,
         interactionSource = interaction,
@@ -178,20 +171,13 @@ private fun MuteRuleInput(
             ),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
         decorationBox = { field ->
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = RuleEditorHeight)
-                    .background(colors.surfaceElevated, shape)
-                    .then(if (outline != null) Modifier.border(1.dp, outline, shape) else Modifier)
-                    .padding(horizontal = WeiboSpacing.medium),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (text.isEmpty()) {
-                    Text(type.inputLabel, style = WeiboTypography.bodySecondary, color = colors.textTertiary)
-                }
-                field()
-            }
+            CapsuleInputDecoration(
+                interaction,
+                type.inputLabel.takeIf { text.isEmpty() },
+                multiline = false,
+                isError = errorMessage != null,
+                field = field,
+            )
         },
     )
 }

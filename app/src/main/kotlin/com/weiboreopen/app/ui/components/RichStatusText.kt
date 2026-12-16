@@ -23,6 +23,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -37,7 +38,7 @@ import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.scaledBodyPrimary
 import com.weiboreopen.core.TextSpan
 
-internal val LocalReadingSelectionEnabled = compositionLocalOf { true }
+internal val LocalReadingSelectionEnabled = compositionLocalOf { false }
 
 @Composable
 internal fun ReadingSelectionContainer(
@@ -58,7 +59,7 @@ fun RichStatusText(
     modifier: Modifier = Modifier,
     style: TextStyle = LocalReaderStyle.current.scaledBodyPrimary().copy(color = LocalWeiboColors.current.textPrimary),
     maxLines: Int = Int.MAX_VALUE,
-    onOverflowChanged: ((Boolean) -> Unit)? = null,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     val colors = LocalWeiboColors.current
     val currentActions = rememberUpdatedState(actions)
@@ -69,14 +70,16 @@ fun RichStatusText(
         }
     val inline = remember(spans) { inlineStatusContent(spans) }
     val hasLinks = remember(annotated) { annotated.getLinkAnnotations(0, annotated.length).isNotEmpty() }
-    ReadingSelectionContainer(if (hasLinks) modifier.observeLinkTouches(touchGate) else modifier) {
+    val selectable = LocalReadingSelectionEnabled.current
+    val touches = if (hasLinks || !selectable) modifier.observeLinkTouches(touchGate, selectable) else modifier
+    ReadingSelectionContainer(touches) {
         Text(
             text = annotated,
             style = style,
             inlineContent = inline,
             overflow = TextOverflow.Ellipsis,
             maxLines = maxLines,
-            onTextLayout = { layout -> onOverflowChanged?.invoke(layout.hasVisualOverflow) },
+            onTextLayout = onTextLayout,
         )
     }
 }
@@ -87,27 +90,30 @@ private class RichLinkTouchGate {
 
 // Compose's inline link target can overlap neighboring glyphs. Observe the same
 // pointer stream before its click handler; do not consume events used by selection.
-private fun Modifier.observeLinkTouches(gate: RichLinkTouchGate): Modifier =
-    pointerInput(gate) {
+private fun Modifier.observeLinkTouches(
+    gate: RichLinkTouchGate,
+    selectable: Boolean,
+): Modifier =
+    pointerInput(gate, selectable) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             if (down.type != PointerType.Touch) return@awaitEachGesture
             val timeout = viewConfiguration.longPressTimeoutMillis
             val slop = viewConfiguration.touchSlop
+            var moved = false
             try {
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id }
-                    val exceededGesture =
-                        change?.let {
-                            it.uptimeMillis - down.uptimeMillis >= timeout ||
-                                (it.position - down.position).getDistance() > slop
-                        } ?: true
-                    if (exceededGesture || event.changes.count { it.pressed } > 1) {
-                        gate.allowsClick = false
-                    }
+                    if (change == null || (change.position - down.position).getDistance() > slop) moved = true
+                    val held = change != null && change.uptimeMillis - down.uptimeMillis >= timeout
+                    if (moved || held || event.changes.count { it.pressed } > 1) gate.allowsClick = false
                     val finished = event.changes.none { it.pressed }
-                    if (finished) awaitPointerEvent(PointerEventPass.Final)
+                    if (finished) {
+                        // In lists a held release is neither a text selection nor a click on the parent post.
+                        if (!selectable && held && !moved) change?.consume()
+                        awaitPointerEvent(PointerEventPass.Final)
+                    }
                 } while (!finished)
             } finally {
                 // Keyboard and accessibility actions outside the pointer dispatch remain valid.

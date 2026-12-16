@@ -4,9 +4,12 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -23,7 +26,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -44,6 +49,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -53,6 +59,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -64,7 +72,9 @@ import androidx.core.app.MultiWindowModeChangedInfo
 import androidx.core.util.Consumer
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import coil3.compose.setSingletonImageLoaderFactory
+import com.weiboreopen.app.design.LocalDockPosition
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.LocalSwipeUnderlay
 import com.weiboreopen.app.design.LocalWeiboColors
@@ -79,7 +89,10 @@ import com.weiboreopen.app.media.MediaGeometryCache
 import com.weiboreopen.app.ui.components.LocalReadingSelectionEnabled
 import com.weiboreopen.core.Author
 import com.weiboreopen.core.DirectMessageThread
+import com.weiboreopen.core.MessageCategory
 import com.weiboreopen.core.Status
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import android.graphics.Color as AndroidColor
 
@@ -87,6 +100,7 @@ private const val MAX_BADGE_COUNT = 99
 
 open class MainActivity : ComponentActivity() {
     private val model by lazy { ViewModelProvider(this)[WeiboAppViewModel::class.java] }
+    internal val projectModel by lazy { ViewModelProvider(this)[ProjectModel::class.java] }
     private var readingDiagnostics: ReadingDiagnostics? = null
     internal open val isStartupTrialEntry = false
 
@@ -218,6 +232,13 @@ open class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (!isStartupTrialEntry && !forceLoopback() && !model.isFixtureAccountTrial) {
+            lifecycleScope.launch { projectModel.communityPrompt.foreground() }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         restoreSystemBarsAppearance()
@@ -304,8 +325,6 @@ internal sealed interface AppPage {
 
     data object AccountManager : AppPage
 
-    data object Probe : AppPage
-
     data class Login(
         val addAccount: Boolean = false,
     ) : AppPage
@@ -341,13 +360,15 @@ internal fun WeiboApp(
     state: M0State,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Feed) }
-    var homeRetapTick by remember(source) { mutableStateOf(FeedRetap()) }
+    var settingsOrigin by rememberSaveable { mutableStateOf(HomeTab.Feed) }
+    val homeRetaps = remember(source) { mutableStateMapOf<HomeTab, FeedRetap>() }
     val feedRetaps = remember(source) { FeedRetapTracker() }
     val reader by model.readerPreferences.collectAsState()
     LaunchedEffect(reader.hideHotTab) {
         if (reader.hideHotTab && tab == HomeTab.Discover) tab = HomeTab.Feed
     }
     val navigateTab: (HomeTab) -> Unit = { destination ->
+        if (destination == HomeTab.Settings && tab != destination) settingsOrigin = tab
         if (destination != tab) model.startupRefresh.cancel()
         feedRetaps.reset()
         tab = destination
@@ -368,12 +389,12 @@ internal fun WeiboApp(
     val mediaGeometry = remember(source) { MediaGeometryCache() }
     val challenge by source.api.sessionChallenge.collectAsState()
     WeiboAppEffects(workspace, state, challenge != null)
-    val visiblePages = if (state.canReadTimeline) pages.toList() else pages.filter { it == AppPage.Probe }
+    val visiblePages = if (state.canReadTimeline) pages.toList() else emptyList()
     val page = loginPage ?: visiblePages.lastOrNull()
     ObservePipMainRoute(LocalContext.current, source, tab, page)
     val onSelectTab: (HomeTab) -> Unit = { selected ->
         if (selected == tab && selected in primaryTabs) {
-            homeRetapTick = feedRetaps.tap(android.os.SystemClock.elapsedRealtime())
+            homeRetaps[selected] = feedRetaps.tap(android.os.SystemClock.elapsedRealtime())
         } else {
             navigateTab(selected)
         }
@@ -384,9 +405,10 @@ internal fun WeiboApp(
             mediaGeometry = mediaGeometry,
             visiblePages = visiblePages,
             tab = tab,
+            settingsOrigin = settingsOrigin.visibleOrigin(reader.hideHotTab),
             state = state,
             challenged = challenge != null,
-            homeRetapTick = homeRetapTick,
+            homeRetaps = homeRetaps,
             loginPage = loginPage,
             back = workspaceBackHandler(model, workspace, pages),
             onNavigateTab = navigateTab,
@@ -395,6 +417,9 @@ internal fun WeiboApp(
         ),
     )
 }
+
+private fun HomeTab.visibleOrigin(hideHot: Boolean): HomeTab =
+    if (hideHot && this == HomeTab.Discover) HomeTab.Feed else this
 
 private fun restoredPages(returnToAccounts: Boolean) =
     mutableStateListOf<AppPage>().apply {
@@ -406,9 +431,10 @@ private data class AppScaffoldHost(
     val mediaGeometry: MediaGeometryCache,
     val visiblePages: List<AppPage>,
     val tab: HomeTab,
+    val settingsOrigin: HomeTab,
     val state: M0State,
     val challenged: Boolean,
-    val homeRetapTick: FeedRetap,
+    val homeRetaps: Map<HomeTab, FeedRetap>,
     val loginPage: AppPage.Login?,
     val back: (AppPage) -> Unit,
     val onNavigateTab: (HomeTab) -> Unit,
@@ -453,7 +479,7 @@ private fun WeiboAppScaffold(host: AppScaffoldHost) {
     val page = host.loginPage ?: host.visiblePages.lastOrNull()
     val handlesBack = page is AppPage.Detail || page == AppPage.GroupManager
     BackHandler(page != null && !handlesBack && host.loginPage == null) { page?.let(host.back) }
-    BackHandler(page == null && host.tab !in primaryTabs) { host.onNavigateTab(HomeTab.Feed) }
+    BackHandler(page == null && host.tab == HomeTab.Profile) { host.onNavigateTab(HomeTab.Feed) }
     Box(Modifier.fillMaxSize()) {
         WorkspaceProviders(host.workspace, host.mediaGeometry, host.state.canReadTimeline) {
             WorkspaceScreens(host)
@@ -500,8 +526,9 @@ private fun WorkspaceProviders(
 ) {
     CompositionLocalProvider(
         LocalAppWorkspace provides workspace,
+        LocalHomeDiscovery provides rememberHomeDiscovery(workspace),
         LocalMediaGeometryCache provides mediaGeometry,
-        LocalReadingSelectionEnabled provides (workspace.media == null),
+        LocalReadingSelectionEnabled provides false,
     ) {
         Box(Modifier.fillMaxSize()) {
             key(workspace.source) {
@@ -628,7 +655,9 @@ private fun rememberWorkspaceHolder(
     val active = tab == HomeTab.Messages && state.canReadTimeline
     LaunchedEffect(workspace, holder, active, state.online, state.canReadTimeline) {
         if (!active) {
-            holder.removeState(pageKey(null, HomeTab.Messages, state.online))
+            if (!state.canReadTimeline || workspace.activeMessagePageOrNull()?.isOverview() == false) {
+                holder.removeState(pageKey(null, HomeTab.Messages, state.online))
+            }
             if (state.canReadTimeline) {
                 workspace.resetMessageTabNavigation()
             } else {
@@ -639,24 +668,39 @@ private fun rememberWorkspaceHolder(
     return holder
 }
 
+private fun MessagesStateOwner.isOverview(): Boolean =
+    state.activeCategory == MessageCategory.DirectMessages && !state.subscriptionOnly
+
+@Composable
+private fun workspaceSwipeEnabled(host: AppScaffoldHost): Boolean {
+    val app = host.workspace
+    if (host.visiblePages.isNotEmpty() || host.loginPage != null || host.tab !in primaryTabs) return false
+    val editorState = app.source.editor.state
+    val editing by remember(editorState) { editorState.map { it != null }.distinctUntilChanged() }
+        .collectAsState(initial = true)
+    val exposed = timelineVisibility(app.media == null, app) == TimelineVisibility.Exposed
+    val sheetOpen = app.shareSheetPost != null || app.moreSheetPost != null || app.keywordPost != null
+    val overview = host.tab != HomeTab.Messages || !host.state.canReadTimeline || app.messagePage.isOverview()
+    return exposed && overview && !sheetOpen && !editing && app.pendingEditHistoryStatusId == null
+}
+
 @Composable
 private fun WorkspaceScreens(host: AppScaffoldHost) {
     val app = host.workspace
     val pages = host.visiblePages
-    val tab = host.tab
+    val tab = if (host.tab == HomeTab.Settings) host.settingsOrigin else host.tab
     val state = host.state
-    val details = pages.takeLastWhile { it is AppPage.Detail }.filterIsInstance<AppPage.Detail>()
     val underlay = remember { SwipeUnderlay() }
-    val basePage = pages.getOrNull(pages.lastIndex - details.size)
     val holder = rememberWorkspaceHolder(app, tab, state)
-    val showLogin = state.shouldShowLoginNotice(host.challenged, basePage)
-    val unreadTotal = visibleUnreadTotal(app.unreadSummary)
+    val settings = host.tab == HomeTab.Settings
+    val drawer = rememberHomeDrawerMotion(app.drawerOpen) { app.drawerOpen = it }
+    val settingsUnderlay = remember { SwipeUnderlay() }
     BoxWithConstraints(retainReadingViewport(app.media != null || VideoSessions.owns(app.model))) {
-        val shell = HomeShell(basePage, tab, maxWidth >= 600.dp)
-        val exposed = details.isEmpty() && app.media == null
+        val shell = HomeShell(null, tab, maxWidth >= 600.dp)
+        val exposed = pages.isEmpty() && app.media == null
         Scaffold(
             modifier =
-                Modifier.swipeUnderlay(underlay.takeIf { details.size == 1 }).coveredBy(
+                Modifier.swipeUnderlay(underlay.takeIf { pages.size == 1 }).coveredBy(
                     !exposed || app.drawerOpen || app.groupPickerOpen || app.accountSwitcherOpen,
                 ),
             containerColor = LocalWeiboColors.current.background,
@@ -664,37 +708,112 @@ private fun WorkspaceScreens(host: AppScaffoldHost) {
         ) { padding ->
             Box(Modifier.fillMaxSize()) {
                 StatusBarSurfaceBackdrop()
-                Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                    if (shell.rail) WideNavigation(tab, unreadTotal, host.onSelectTab, state.canReadTimeline)
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-                        Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
-                            if (showLogin) LoginNotice { app.navigate(AppPage.Login()) }
-                            if (shell.hasHeader) HomeTabHeader(tab) { host.onNavigateTab(HomeTab.Feed) }
-                            holder.SaveableStateProvider(pageKey(basePage, tab, state.online)) {
-                                CompositionLocalProvider(
-                                    LocalHomeDockPadding provides shell.dockPadding,
-                                    LocalTimelineVisibility provides timelineVisibility(exposed, app),
-                                ) {
-                                    WorkspaceContent(host, basePage)
-                                }
+                val content = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+                WorkspaceRow(
+                    host,
+                    shell,
+                    holder,
+                    exposed && !settings && host.loginPage == null,
+                    drawer,
+                    content.swipeUnderlay(settingsUnderlay.takeIf { settings }).coveredBy(settings),
+                )
+                if (settings) {
+                    Box(content) {
+                        CompositionLocalProvider(
+                            LocalSwipeUnderlay provides settingsUnderlay,
+                            LocalHomePageActive provides host.settingsVisible(exposed),
+                        ) {
+                            holder.SaveableStateProvider(pageKey(null, HomeTab.Settings, state.online)) {
+                                WorkspaceContent(host, null)
                             }
-                        }
-                        if (shell.showDock) {
-                            FloatingNavigation(
-                                tab,
-                                unreadTotal,
-                                host.onSelectTab,
-                                Modifier.align(Alignment.BottomCenter),
-                                tab != HomeTab.Feed || app.dockVisible,
-                                state.canReadTimeline,
-                            )
                         }
                     }
                 }
             }
         }
-        if (exposed) HomePanels(host.onNavigateTab)
-        DetailStack(details, holder, state.online, host.back, underlay)
+        if (exposed) HomePanels(host.onNavigateTab, drawer)
+        SecondaryStack(host, holder, underlay)
+    }
+}
+
+@Composable
+private fun WorkspaceRow(
+    host: AppScaffoldHost,
+    shell: HomeShell,
+    holder: SaveableStateHolder,
+    exposed: Boolean,
+    drawer: HomeDrawerMotion,
+    modifier: Modifier = Modifier,
+) {
+    val app = host.workspace
+    val tab = shell.tab
+    val basePage = shell.page
+    val state = host.state
+    val prefs by app.model.readerPreferences.collectAsState()
+    val home = basePage == null && tab in primaryTabs
+    val pager = if (home) rememberHomePager(tab, prefs.hideHotTab, drawer, host.onNavigateTab) else null
+    val select: (HomeTab) -> Unit = { destination ->
+        if (pager == null || destination == tab) host.onSelectTab(destination) else pager.select(destination)
+    }
+    val unreadTotal = visibleUnreadTotal(app.unreadSummary)
+    Row(modifier.fillMaxSize()) {
+        if (shell.rail) WideNavigation(tab, unreadTotal, select, state.canReadTimeline)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
+                if (state.shouldShowLoginNotice(host.challenged, basePage)) {
+                    LoginNotice { app.navigate(AppPage.Login()) }
+                }
+                if (pager != null) {
+                    HomeTabPager(
+                        pager,
+                        enabled = exposed && workspaceSwipeEnabled(host),
+                        exposed = timelineVisibility(exposed, app) == TimelineVisibility.Exposed,
+                    ) { entry ->
+                        WorkspaceTab(host, shell.copy(tab = entry), holder, exposed && entry == tab)
+                    }
+                } else if (shell.isProfile) {
+                    com.weiboreopen.app.design.ParallaxSwipeBackContainer(
+                        onBack = { host.onNavigateTab(HomeTab.Feed) },
+                    ) {
+                        WorkspaceTab(host, shell, holder, exposed)
+                    }
+                } else {
+                    WorkspaceTab(host, shell, holder, exposed)
+                }
+            }
+            if (shell.showDock && pager != null) {
+                CompositionLocalProvider(LocalDockPosition provides { pager.position }) {
+                    FloatingNavigation(
+                        tab,
+                        unreadTotal,
+                        select,
+                        Modifier.align(Alignment.BottomCenter),
+                        tab != HomeTab.Feed || app.dockVisible,
+                        state.canReadTimeline,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceTab(
+    host: AppScaffoldHost,
+    shell: HomeShell,
+    holder: SaveableStateHolder,
+    exposed: Boolean,
+) {
+    Column(Modifier.fillMaxSize()) {
+        if (shell.hasHeader) HomeTabHeader(shell.tab) { host.onNavigateTab(HomeTab.Feed) }
+        holder.SaveableStateProvider(pageKey(shell.page, shell.tab, host.state.online)) {
+            CompositionLocalProvider(
+                LocalHomeDockPadding provides shell.dockPadding,
+                LocalTimelineVisibility provides timelineVisibility(exposed, host.workspace),
+            ) {
+                WorkspaceContent(host, shell.page, shell.tab)
+            }
+        }
     }
 }
 
@@ -702,16 +821,17 @@ private fun WorkspaceScreens(host: AppScaffoldHost) {
 private fun WorkspaceContent(
     host: AppScaffoldHost,
     basePage: AppPage?,
+    tab: HomeTab = host.tab,
 ) {
     AppContent(
         page = basePage,
-        tab = host.tab,
+        tab = tab,
         state = host.state,
-        homeRetapTick = host.homeRetapTick,
+        homeRetapTick = host.homeRetaps[tab] ?: FeedRetap(),
         navigate = host.workspace.navigate,
         back = { basePage?.let(host.back) },
         onSettings = { host.onNavigateTab(HomeTab.Settings) },
-        onBackHome = { host.onNavigateTab(HomeTab.Feed) },
+        onBackHome = { host.onNavigateTab(host.settingsOrigin) },
     )
 }
 
@@ -780,6 +900,8 @@ private class ReadingViewport {
     }
 }
 
+private fun AppScaffoldHost.settingsVisible(exposed: Boolean) = exposed && loginPage == null && !workspace.drawerOpen
+
 private fun timelineVisibility(
     exposed: Boolean,
     app: AppWorkspace,
@@ -806,6 +928,7 @@ private data class HomeShell(
     val tab: HomeTab,
     val wide: Boolean,
 ) {
+    val isProfile get() = tab == HomeTab.Profile && page == null
     val showDock get() = page == null && !wide && tab in primaryTabs
     val dockPadding get() = if (showDock) HomeDockPadding else 0.dp
     val rail get() = page == null && wide
@@ -813,31 +936,63 @@ private data class HomeShell(
 }
 
 @Composable
-private fun DetailStack(
-    details: List<AppPage.Detail>,
+private fun SecondaryStack(
+    host: AppScaffoldHost,
     holder: SaveableStateHolder,
-    online: Boolean,
-    back: (AppPage) -> Unit,
     underlay: SwipeUnderlay,
 ) {
-    val app = LocalAppWorkspace.current
-    details.forEachIndexed { index, detail ->
-        val id = "$online:detail:${detail.post.id}:$index"
+    val pages = host.visiblePages
+    val top = pages.lastIndex
+    val parent = checkNotNull(LocalOnBackPressedDispatcherOwner.current)
+    val inactive =
+        remember(parent) {
+            object : OnBackPressedDispatcherOwner by parent {
+                override val onBackPressedDispatcher = OnBackPressedDispatcher()
+            }
+        }
+    for (index in maxOf(0, top - 1)..top) {
+        val page = pages[index]
+        val id = "${pageKey(page, host.tab, host.state.online)}:$index"
         key(id) {
-            val active = index == details.lastIndex
-            val exposed = active && app.media == null
-            val previous = underlay.takeIf { index == details.lastIndex - 1 }
-            Box(Modifier.fillMaxSize().swipeUnderlay(previous).coveredBy(!exposed)) {
-                CompositionLocalProvider(LocalSwipeUnderlay provides underlay.takeIf { active }) {
-                    holder.SaveableStateProvider(id) { DetailPane(detail, { back(detail) }, active = active) }
+            val active = index == top && host.workspace.media == null && host.loginPage == null
+            val previous = underlay.takeIf { index < top }
+            Box(Modifier.fillMaxSize().swipeUnderlay(previous).coveredBy(!active)) {
+                CompositionLocalProvider(
+                    LocalSwipeUnderlay provides underlay.takeIf { active },
+                    LocalOnBackPressedDispatcherOwner provides if (active) parent else inactive,
+                    LocalHomePageActive provides active,
+                    LocalReadingSelectionEnabled provides (active && page is AppPage.Detail),
+                ) {
+                    holder.SaveableStateProvider(id) {
+                        if (page is AppPage.Detail) {
+                            DetailPane(page, { host.back(page) }, active)
+                        } else {
+                            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
+                                WorkspaceContent(host, page)
+                            }
+                        }
+                    }
                 }
-                if (exposed) SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter))
+                if (active) SnackbarHost(host.workspace.snackbar, Modifier.align(Alignment.BottomCenter))
             }
         }
     }
 }
 
-private fun Modifier.coveredBy(covered: Boolean): Modifier = if (covered) clearAndSetSemantics { } else this
+private fun Modifier.coveredBy(covered: Boolean): Modifier =
+    if (covered) {
+        clearAndSetSemantics { }.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach {
+                        it.consume()
+                    }
+                }
+            }
+        }
+    } else {
+        this
+    }
 
 private fun pageKey(
     page: AppPage?,
@@ -853,7 +1008,6 @@ private fun pageKey(
         AppPage.DraftBox, AppPage.BrowseHistory, AppPage.Saved, AppPage.GroupManager,
         AppPage.AccountManager,
         -> "$online:${page.javaClass.simpleName}"
-        AppPage.Probe -> "probe"
         is AppPage.Login -> "login:${page.addAccount}"
         null -> "$online:${tab.name}"
     }

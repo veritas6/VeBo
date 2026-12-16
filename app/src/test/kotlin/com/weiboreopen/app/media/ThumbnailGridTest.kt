@@ -1,5 +1,6 @@
 package com.weiboreopen.app.media
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntSize
@@ -44,6 +45,22 @@ class ThumbnailGridTest {
         assertNull(grid.find(0, "one", viewport, false))
         first.place(Rect.Zero, viewport)
         assertNull(grid.find(0, "one", viewport, false))
+    }
+
+    @Test fun tallPictureFillsWidthAndReturnsToTheSameTileFromEitherDragDirection() {
+        val picture = ThumbnailTile("long")
+        picture.place(tile, viewport)
+        val size = Size(400f, 800f)
+        val full = picture.frame(size, 0.25f, 1f)
+        assertEquals(Rect(Offset.Zero, size), full.clip)
+        assertEquals(2f, full.scale, 0.001f)
+        for (travel in listOf(-160f, 160f)) {
+            val drag = ImageDrag(Offset(30f, travel), 0.8f, 8f)
+            val release = picture.frame(size, 0.25f, 1f, drag = drag)
+            assertEquals(Offset(230f, 400f + travel), release.clip.center)
+            assertEquals(1.6f, release.scale, 0.001f)
+            assertEquals(picture.frame(size, 0.25f, 0f), picture.frame(size, 0.25f, 0f, drag = drag))
+        }
     }
 
     @Test fun cropToFitAndReverseUseIdenticalFrames() {

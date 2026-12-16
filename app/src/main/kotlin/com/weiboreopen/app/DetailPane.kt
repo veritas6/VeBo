@@ -4,7 +4,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
@@ -31,7 +30,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -47,11 +45,15 @@ internal fun DetailPane(
     val item = rememberCardItem(current)
     val displayed = app.displayedStatus(current)
     val catalog = rememberEmojiCatalog(app)
-    val comments = key(owner.state.sort) { rememberCommentItems(owner.comments, catalog) }.orEmpty()
+    val comments = owner.commentRows.render(owner.comments, catalog)
     val repostCards = owner.repostCards
     val quickDraft = rememberQuickDraft(app, current.id)
-    val floor = owner.state.subFloor
-    val replies = key(floor?.floorId) { rememberCommentItems(owner.replies, catalog) }
+    // Media covers the mounted floor. Removing it here would reset the list and replay its enter motion.
+    val floor =
+        owner.state.subFloor?.let {
+            val replies = owner.replyRows.render(owner.replies, catalog)
+            it.copy(replies = replies.items, loading = it.loading || replies.source != owner.replies)
+        }
     LaunchedEffect(owner) { owner.ensureLoaded() }
     LaunchedEffect(owner, app.commentCount, active) {
         if (active) owner.refreshComments(app.commentCount)
@@ -72,11 +74,11 @@ internal fun DetailPane(
                         owner.longTextError,
                     )
                 },
-            comments = comments,
-            loading = owner.state.loading || comments.size != owner.comments.size,
+            comments = comments.items.orEmpty(),
+            loading = item == null || owner.state.loading || comments.source != owner.comments,
             reposts = repostCards.map(app::displayedCard),
             repostsLoading = owner.state.repostsLoading || repostCards.size != owner.reposts.size,
-            subFloor = floor?.copy(replies = replies).takeIf { active && app.media == null },
+            subFloor = floor,
             quickReplyReady = quickDraft.first,
             quickReplyDraft = quickDraft.second,
         )
@@ -101,23 +103,34 @@ private fun rememberQuickDraft(
     val key = quickCommentDraftId(statusId)
     val value by produceState<Pair<Boolean, com.weiboreopen.core.DraftPost?>>(false to null, app, statusId) {
         app.source.editor.awaitQuickComment(statusId)
-        app.draftsFlow.collect { drafts -> value = true to drafts.firstOrNull { it.id == key } }
+        app.repository.observeDraft(key).collect { draft -> value = true to draft }
     }
     return value
 }
 
-@Composable
-private fun rememberCommentItems(
-    comments: List<Comment>?,
-    catalog: EmojiCatalog?,
-): List<CommentItem>? {
-    val items by produceState<List<CommentItem>?>(null, comments, catalog) {
-        value =
-            withContext(Dispatchers.Default) {
-                comments?.map { it.toDetailCommentItem(catalog?.entries.orEmpty()) }
-            }
+internal data class PreparedComments(
+    val source: List<Comment>? = null,
+    val items: List<CommentItem>? = null,
+)
+
+/** Keep rendered rows with the route so a restored scroll state never measures against a temporary empty list. */
+internal class DetailCommentRows {
+    private var prepared by mutableStateOf(PreparedComments())
+
+    @Composable
+    fun render(
+        comments: List<Comment>?,
+        catalog: EmojiCatalog?,
+    ): PreparedComments {
+        LaunchedEffect(this, comments, catalog) {
+            val items =
+                withContext(Dispatchers.Default) {
+                    comments?.map { it.toDetailCommentItem(catalog?.entries.orEmpty()) }
+                }
+            prepared = PreparedComments(comments, items)
+        }
+        return prepared
     }
-    return items.takeIf { comments != null }
 }
 
 internal suspend fun Comment.toDetailCommentItem(emojis: Map<String, Emoji>): CommentItem =
@@ -139,14 +152,21 @@ internal class DetailState(
     initial: Status,
 ) {
     private val scope = CoroutineScope(app.scope.coroutineContext + SupervisorJob(app.scope.coroutineContext[Job]))
-    val position = LazyListState()
+    private val positions = mutableMapOf(DetailTab.Comments to LazyListState())
+    val position get() = positions.getValue(state.activeTab)
+    val commentRows = DetailCommentRows()
+    var replyRows = DetailCommentRows()
+        private set
     private var initialized = false
     var repostCards by mutableStateOf(emptyList<PreparedStatusCard>())
         private set
     var post by mutableStateOf(initial)
         private set
     var state by mutableStateOf(
-        DetailUiState(sort = initialCommentSort(app.model.readerPreferences.value.latestCommentsByDefault)),
+        DetailUiState(
+            sort = initialCommentSort(app.model.readerPreferences.value.latestCommentsByDefault),
+            loading = true,
+        ),
     )
         private set
     var comments by mutableStateOf(emptyList<Comment>())
@@ -165,9 +185,7 @@ internal class DetailState(
     private var nextLikesPage: Int? = null
     private var failedRepostPage: Int? = null
     private var failedLikesPage: Int? = null
-    private var repostsLoaded = false
     private var postRequest: Job? = null
-    private var likesLoaded = false
     private var commentsRequest: Job? = null
     private var repliesRequest: Job? = null
     private var repostsRequest: Job? = null
@@ -227,22 +245,38 @@ internal class DetailState(
     fun loadDetail() {
         if (postRequest?.isActive == true) return
         longTextError = null
-        postRequest =
-            scope.launch {
-                when (val result = app.repository.detail(post.mblogId, cacheId = post.id)) {
-                    is WeiboResult.Success -> post = result.value
-                    is WeiboResult.Failure -> longTextError = result.result.userFailureMessage("暂时无法读取全文")
+        postRequest = scope.launch { app.repository.detailUpdates(post).collect { applyDetail(it) } }
+    }
+
+    private fun applyDetail(result: WeiboResult<Status>) {
+        when (result) {
+            is WeiboResult.Success -> {
+                post = result.value
+                longTextError = null
+            }
+            is WeiboResult.Failure -> {
+                if (!post.details.isLongTextExpanded) {
+                    longTextError = result.result.userFailureMessage("暂时无法读取全文")
                 }
             }
+        }
     }
 
     fun selectTab(tab: DetailTab) {
         if (state.activeTab == tab) return
+        // On first use keep the shared post and tab header in place, even on a long post.
+        val firstVisit = tab !in positions
+        positions.getOrPut(tab) {
+            val current = position
+            LazyListState(current.firstVisibleItemIndex.coerceAtMost(1), current.firstVisibleItemScrollOffset)
+        }
         state = state.copy(activeTab = tab)
-        when (tab) {
-            DetailTab.Comments -> if (comments.isEmpty() && !state.loading) loadComments(append = false)
-            DetailTab.Reposts -> if (!repostsLoaded && !state.repostsLoading) loadReposts(page = 1)
-            DetailTab.Likes -> if (!likesLoaded && !state.likesLoading) loadLikes(page = 1)
+        if (firstVisit) {
+            when (tab) {
+                DetailTab.Comments -> Unit // Initial load and publishes are handled by refreshComments.
+                DetailTab.Reposts -> loadReposts(page = 1)
+                DetailTab.Likes -> loadLikes(page = 1)
+            }
         }
     }
 
@@ -268,7 +302,7 @@ internal class DetailState(
         val editor = app.source.editor
         val draftId = quickCommentDraftId(post.id)
         editor.awaitQuickComment(post.id)
-        val saved = app.draftsFlow.first().firstOrNull { it.id == draftId }
+        val saved = app.repository.readDraft(draftId)
         return if (saved?.imageUris?.isNotEmpty() == true || saved?.alsoRepost == true) {
             editor.openQuickComment(quickMode())
             QuickReplyOutcome.OpenedEditor
@@ -342,9 +376,8 @@ internal class DetailState(
         DetailCommentActions(
             onSort = { sort ->
                 if (sort != state.sort) {
-                    comments = emptyList()
                     nextComment = null
-                    state = state.copy(sort = sort)
+                    state = state.copy(sort = sort, hasMoreComments = false)
                     loadComments(append = false)
                 }
             },
@@ -391,7 +424,6 @@ internal class DetailState(
             scope.launch {
                 when (val result = app.repository.statusReposts(post.id, page)) {
                     is WeiboResult.Success -> {
-                        repostsLoaded = true
                         val items = result.value.visiblePosts
                         reposts = if (page == 1) items else (reposts + items).distinctBy(Status::id)
                         nextRepostPage = result.value.nextPage
@@ -415,7 +447,6 @@ internal class DetailState(
                 when (val result = app.repository.statusLikes(post.id, page)) {
                     is WeiboResult.Success -> {
                         val authors = result.value.users.map { Author(it.id, it.name, it.avatar) }
-                        likesLoaded = true
                         val merged = if (page == 1) authors else (state.likes + authors).distinctBy(Author::id)
                         nextLikesPage = result.value.nextPage
                         state = state.copy(likes = merged, hasMoreLikes = nextLikesPage != null)
@@ -436,7 +467,10 @@ internal class DetailState(
         val cursor = nextReply.takeIf { append }
         if (!append) nextReply = null
         repliesRequest?.cancel()
-        if (!append) replies = null
+        if (floorId != state.subFloor?.floorId) {
+            replies = null
+            replyRows = DetailCommentRows()
+        }
         state = state.copy(subFloor = SubFloorUiState(floorId, loading = true))
         repliesRequest =
             scope.launch {
@@ -444,7 +478,8 @@ internal class DetailState(
                 val updated =
                     when (result) {
                         is WeiboResult.Success -> {
-                            replies = (replies.orEmpty() + result.value.comments).distinctBy(Comment::id)
+                            val previous = if (append) replies.orEmpty() else emptyList()
+                            replies = (previous + result.value.comments).distinctBy(Comment::id)
                             nextReply = result.value.nextCursor?.takeUnless { it == cursor }
                             SubFloorUiState(floorId, hasMore = nextReply != null)
                         }

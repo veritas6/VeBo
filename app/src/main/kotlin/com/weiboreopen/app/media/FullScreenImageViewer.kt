@@ -1,13 +1,12 @@
 package com.weiboreopen.app.media
 
-import android.content.ClipData
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -37,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -62,8 +62,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -79,6 +77,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Scale
 import com.weiboreopen.app.BuildConfig
+import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.Motion
 import com.weiboreopen.app.design.ScreenTransition
 import com.weiboreopen.app.design.SyncDialogSystemBars
@@ -92,7 +91,6 @@ import com.weiboreopen.core.SingleExoPlayerManager
 import com.weiboreopen.core.isMediaPlaybackDenied
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -101,15 +99,12 @@ private const val DOUBLE_TAP_ZOOM = 2.5f
 private const val MAX_IMAGE_DECODE_EDGE = 3072
 private const val DISMISS_DRAG_DISTANCE_FRACTION = 0.42f
 private const val DISMISS_HORIZONTAL_DAMPING = 0.85f
-private const val DISMISS_UPWARD_RESISTANCE = 0.25f
 private const val DISMISS_SCALE_DROP = 0.34f
-private const val DISMISS_EXIT_SCALE_DROP = 0.18f
 private const val DISMISS_BACKDROP_FADE = 0.88f
 private const val DISMISS_CONTROLS_FADE_RATE = 4.5f
 private const val DISMISS_MAX_CORNER_DP = 20f
 private const val DISMISS_CORNER_EPSILON = 0.5f
-private const val DISMISS_EXIT_TRAVEL_FRACTION = 0.28f
-private const val DISMISS_EXIT_MIN_FRACTION = 0.55f
+private const val MAX_EXIT_VELOCITY = 5f
 private val DismissThreshold = 96.dp
 private val DismissFlingMinDistance = 36.dp
 private val DismissFlingVelocity = 720.dp
@@ -131,11 +126,11 @@ fun FullScreenImageViewer(
     SyncDialogSystemBars(darkBackground = true)
     val pager = rememberPagerState(initialPage = initialIndex.coerceIn(pictures.indices)) { pictures.size }
     val live = rememberViewerLivePhoto(playerManager, pager, pictures, onRefreshLivePhoto)
-    val finishImmediately = {
-        live.stop()
-        actions.onClose()
-    }
-    val transition = rememberScreenTransition(onClose = finishImmediately)
+    val transition =
+        rememberScreenTransition {
+            live.stop()
+            actions.onClose()
+        }
     var closingDuringScroll by remember { mutableStateOf(false) }
     val close = {
         if (pager.isScrollInProgress) closingDuringScroll = true
@@ -145,11 +140,10 @@ fun FullScreenImageViewer(
     val current = pictures[pager.currentPage.coerceIn(pictures.indices)]
     val reduced = rememberReducedMotion()
     val dismissal = rememberViewerDismissal(reduced)
-    val flight = rememberViewerFlight(transition, pager, current.url, reduced || closingDuringScroll)
-    val viewportHeight = flight.window.height
+    val flight = rememberViewerFlight(transition, pager, current.url, reduced || closingDuringScroll, dismissal)
     val options =
-        ViewerOptions(tapToDismiss, dragToDismiss, reduced, flight, close) {
-            dismissal.commitDismiss(viewportHeight, it, finishImmediately)
+        ViewerOptions(tapToDismiss, dragToDismiss, reduced, flight, pager, close) {
+            dismissal.commitDismiss(flight.window.height, it, transition)
         }
     LivePhotoLifecycle(live, pager, pictures)
 
@@ -159,12 +153,13 @@ fun FullScreenImageViewer(
                 .transform(modifier.fillMaxSize()) { flight.tile != null }
                 .onSizeChanged(flight.window::resize)
                 .drawBehind {
-                    drawRect(Color.Black.copy(alpha = flight.progress * dismissal.backdropAlpha(viewportHeight)))
+                    drawRect(Color.Black.copy(alpha = flight.progress * dismissal.backdropAlpha(size.height)))
                 },
     ) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { index ->
             ImageViewerPage(
                 picture = pictures[index],
+                page = index,
                 live = live.takeIf { pager.currentPage == index && !pager.isScrollInProgress },
                 dismissal = dismissal,
                 options = options,
@@ -180,7 +175,7 @@ fun FullScreenImageViewer(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = flight.chrome * dismissal.controlsAlpha(viewportHeight) }
+                        .graphicsLayer { alpha = flight.chrome * dismissal.controlsAlpha(size.height) }
                         .safeDrawingPadding(),
                 onSaveAll = actions.onSaveAllImages?.takeIf { pictures.size > 1 }?.let { save -> { save(pictures) } },
             )
@@ -194,13 +189,15 @@ private fun rememberViewerFlight(
     pager: PagerState,
     url: String,
     disableShared: Boolean,
+    dismissal: ViewerDismissal,
 ): ImageFlight {
+    val revealSource by remember(dismissal) { derivedStateOf { dismissal.translationY != 0f || dismissal.dismissing } }
     // Predictive back can start without a click. Keep its fallback even if the pager settles mid-exit.
     val fullyVisible by remember(transition) { derivedStateOf { transition.visibility == 1f } }
     val scrolling = pager.isScrollInProgress
     val startedDuringScroll = remember(fullyVisible) { !fullyVisible && scrolling }
     val sharedCloseActive = !disableShared && !scrolling && !startedDuringScroll
-    return rememberImageFlight(transition, pager.currentPage, url, reduced = !sharedCloseActive)
+    return rememberImageFlight(transition, pager.currentPage, url, !sharedCloseActive, revealSource)
 }
 
 @Composable
@@ -262,7 +259,6 @@ private fun LivePhotoLifecycle(
 }
 
 private val ViewerMenuSurface = Color(0xF21C1C1F)
-private val ViewerChipSurface = Color(0x33FFFFFF)
 
 @Composable
 private fun ViewerControls(
@@ -282,13 +278,9 @@ private fun ViewerControls(
                 }
             }
         }
-        ViewerBottomCapsule(
-            picture = picture,
-            live = live,
-            scrolling = page.isScrollInProgress,
-            onSave = { actions.onSaveOriginal(picture) },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        picture.livePhoto?.takeIf { !page.isScrollInProgress && !live.isForbidden(it) }?.let {
+            LivePhotoAction(live, it, Modifier.align(Alignment.BottomCenter))
+        }
     }
 }
 
@@ -352,8 +344,6 @@ private fun ImageViewerOverflow(
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
     Box(modifier) {
         SocialIconButton(
             glyph = SocialGlyph.More,
@@ -368,8 +358,12 @@ private fun ImageViewerOverflow(
             containerColor = ViewerMenuSurface,
             shape = RoundedCornerShape(14.dp),
         ) {
+            ViewerDarkMenuItem(SocialGlyph.Download, "下载图片") {
+                open = false
+                actions.onSaveOriginal(picture)
+            }
             onSaveAll?.let { saveAll ->
-                ViewerDarkMenuItem(SocialGlyph.Download, "保存全部 $pageCount 张") {
+                ViewerDarkMenuItem(SocialGlyph.Download, "下载全部 $pageCount 张") {
                     open = false
                     saveAll()
                 }
@@ -377,12 +371,6 @@ private fun ImageViewerOverflow(
             ViewerDarkMenuItem(SocialGlyph.Share, "系统分享") {
                 open = false
                 actions.onShare(picture)
-            }
-            ViewerDarkMenuItem(SocialGlyph.Copy, "复制图片链接") {
-                open = false
-                scope.launch {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("图片链接", picture.url)))
-                }
             }
         }
     }
@@ -399,50 +387,6 @@ private fun ViewerDarkMenuItem(
         leadingIcon = { SocialIcon(glyph, Color.White.copy(alpha = 0.85f), Modifier.size(18.dp)) },
         onClick = onClick,
     )
-}
-
-@Composable
-private fun ViewerBottomCapsule(
-    picture: PostMedia.Picture,
-    live: ViewerLivePhoto,
-    scrolling: Boolean,
-    onSave: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val saveOriginal = com.weiboreopen.app.design.LocalReaderStyle.current.mediaReading.pictures.saveOriginal
-    val liveUrl = picture.livePhoto?.takeIf { !scrolling && !live.isForbidden(it) }
-    Row(
-        modifier =
-            modifier
-                .background(MediaControlsBackground, CircleShape)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        liveUrl?.let { LivePhotoAction(live, it) }
-        Box(
-            Modifier
-                .defaultMinSize(minHeight = 40.dp)
-                .clip(CircleShape)
-                .background(ViewerChipSurface)
-                .clickable(role = Role.Button, onClick = onSave)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                if (saveOriginal) "原图" else "标清",
-                color = Color.White,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-            )
-        }
-        SocialIconButton(
-            glyph = SocialGlyph.Download,
-            onClick = onSave,
-            modifier = Modifier.size(44.dp).clip(CircleShape),
-            label = if (saveOriginal) "保存原图" else "保存图片",
-            tint = Color.White,
-        )
-    }
 }
 
 @Composable
@@ -520,15 +464,25 @@ private data class ViewerOptions(
     val dragToDismiss: Boolean,
     val reducedMotion: Boolean,
     val flight: ImageFlight,
+    val pager: PagerState,
     val close: () -> Unit,
     val commitDragClose: (Float) -> Unit,
 )
 
-private data class DismissThresholds(
+internal data class DismissThresholds(
     val distancePx: Float,
     val flingMinDistancePx: Float,
     val flingVelocityPx: Float,
-)
+) {
+    fun shouldDismiss(
+        dragY: Float,
+        velocityY: Float,
+    ): Boolean {
+        val outwardVelocity = if (dragY < 0f) -velocityY else velocityY
+        return outwardVelocity > -flingVelocityPx &&
+            (abs(dragY) >= distancePx || (outwardVelocity >= flingVelocityPx && abs(dragY) >= flingMinDistancePx))
+    }
+}
 
 @Composable
 private fun rememberDismissThresholds(): DismissThresholds {
@@ -545,32 +499,47 @@ private fun rememberDismissThresholds(): DismissThresholds {
 }
 
 @Composable
+internal fun rememberPageZoom(
+    url: String,
+    pager: PagerState,
+    page: Int,
+    reduced: Boolean,
+): ImageZoom {
+    val scope = rememberCoroutineScope()
+    val latestReduced by rememberUpdatedState(reduced)
+    val zoom = remember(url, scope) { ImageZoom(scope) { latestReduced } }
+    // Playback pauses as soon as the pager moves. Reading position survives until a different page settles.
+    val settled = pager.settledPage == page
+    LaunchedEffect(zoom, settled) { if (!settled) zoom.reset() }
+    return zoom
+}
+
+@Composable
 private fun ImageViewerPage(
     picture: PostMedia.Picture,
+    page: Int,
     live: ViewerLivePhoto?,
     dismissal: ViewerDismissal,
     options: ViewerOptions,
     modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
     val thresholds = rememberDismissThresholds()
     val latestClose by rememberUpdatedState(options.close)
     val latestCommit by rememberUpdatedState(options.commitDragClose)
-    val latestReduced by rememberUpdatedState(options.reducedMotion)
-    val zoom = remember(picture.url, scope) { ImageZoom(scope) { latestReduced } }
+    val zoom = rememberPageZoom(picture.url, options.pager, page, options.reducedMotion)
     val active = live != null
     val flight = options.flight.takeIf { active }
-    LaunchedEffect(active) { if (!active) zoom.reset() }
+    val previewAspect = flight?.tile?.aspect
+    SideEffect { if (previewAspect != null) zoom.previewAspect = previewAspect }
 
     Box(
         modifier =
             modifier
                 .graphicsLayer {
-                    val frame = flight?.frame(size, zoom)
+                    val frame = flight?.frame(size, zoom, dismissal.dragFrame(size.height))
                     clip = frame != null || zoom.scale > MINIMUM_ZOOM
                     shape = frame ?: RectangleShape
                 }.onSizeChanged {
-                    if (zoom.viewport.width == 0f) zoom.aspect = flight?.tile?.aspect ?: zoom.aspect
                     zoom.viewport = MediaSize(it.width.toFloat(), it.height.toFloat())
                 }.pointerInput(zoom, dismissal, thresholds, options.dragToDismiss) {
                     awaitEachGesture {
@@ -603,18 +572,16 @@ private fun imagePageTransform(
     flight: ImageFlight?,
 ): Modifier =
     Modifier.fillMaxSize().graphicsLayer {
-        val frame = flight?.frame(size, zoom)
+        val drag = dismissal.dragFrame(viewportHeight)
+        val frame = flight?.frame(size, zoom, drag)
         val p = flight?.progress ?: 1f
         val offset = zoom.boundedOffset
-        val dismissScale = dismissal.contentScale(viewportHeight)
-        val cornerDp = dismissal.contentCornerDp(viewportHeight)
-        scaleX = (frame?.scale ?: zoom.scale) * dismissScale
+        scaleX = frame?.scale ?: (zoom.scale * zoom.widthScale * drag.scale)
         scaleY = scaleX
-        translationX = (frame?.translation?.x ?: 0f) + offset.x * p + dismissal.offsetX.value
-        translationY = (frame?.translation?.y ?: 0f) + offset.y * p + dismissal.translationY
-        alpha = dismissal.contentAlpha()
-        clip = zoom.scale <= MINIMUM_ZOOM && cornerDp > DISMISS_CORNER_EPSILON
-        if (clip) shape = RoundedCornerShape(cornerDp.dp)
+        translationX = (frame?.translation?.x ?: drag.offset.x) + offset.x * p * drag.scale
+        translationY = (frame?.translation?.y ?: drag.offset.y) + offset.y * p * drag.scale
+        clip = frame == null && drag.cornerDp > DISMISS_CORNER_EPSILON
+        if (clip) shape = RoundedCornerShape(drag.cornerDp.dp)
     }
 
 private fun Modifier.viewerTapGestures(
@@ -666,12 +633,13 @@ private fun ViewerPicture(
     val context = LocalContext.current
     val viewport = zoom.viewport
     if (viewport.width <= 0f || viewport.height <= 0f) return
-    var failed by remember(picture.url) { mutableStateOf(false) }
+    val source = picture.preferredUrl(small = !LocalReaderStyle.current.mediaReading.pictures.viewOriginal)
+    var failed by remember(source) { mutableStateOf(false) }
     val request =
-        remember(context, picture.url, viewport) {
+        remember(context, source, viewport) {
             ImageRequest
                 .Builder(context)
-                .data(picture.url)
+                .data(source)
                 .apply { preview?.previewKey?.let { placeholderMemoryCacheKey(it) } }
                 .size(decodeEdge(viewport.width), decodeEdge(viewport.height))
                 .scale(Scale.FIT)
@@ -707,11 +675,10 @@ internal class ViewerDismissal(
     private val scope: CoroutineScope,
     private val reduced: Boolean,
 ) {
-    val offsetX = Animatable(0f)
-    private val offsetY = Animatable(0f)
-    private var directY by mutableFloatStateOf(0f)
-    val translationY get() = if (reduced) directY else offsetY.value
-    private val exitProgress = Animatable(0f)
+    private var translation by mutableStateOf(Offset.Zero)
+    private var rollback: Job? = null
+    private var originY = 0f
+    val translationY get() = translation.y
     var dismissing by mutableStateOf(false)
         private set
     var controlsVisible by mutableStateOf(true)
@@ -724,80 +691,58 @@ internal class ViewerDismissal(
     private fun progress(viewportHeight: Float): Float {
         if (reduced) return 0f
         val span = (viewportHeight * DISMISS_DRAG_DISTANCE_FRACTION).coerceAtLeast(1f)
-        return (abs(offsetY.value) / span).coerceIn(0f, 1f)
+        return (abs(translationY) / span).coerceIn(0f, 1f)
     }
 
-    fun backdropAlpha(viewportHeight: Float): Float =
-        ((1f - progress(viewportHeight) * DISMISS_BACKDROP_FADE) * (1f - exitProgress.value)).coerceIn(0f, 1f)
+    fun backdropAlpha(viewportHeight: Float): Float = 1f - progress(viewportHeight) * DISMISS_BACKDROP_FADE
 
     fun controlsAlpha(viewportHeight: Float): Float =
-        ((1f - progress(viewportHeight) * DISMISS_CONTROLS_FADE_RATE) * (1f - exitProgress.value)).coerceIn(0f, 1f)
+        (1f - progress(viewportHeight) * DISMISS_CONTROLS_FADE_RATE).coerceIn(0f, 1f)
 
-    fun contentScale(viewportHeight: Float): Float =
-        (1f - progress(viewportHeight) * DISMISS_SCALE_DROP) * (1f - exitProgress.value * DISMISS_EXIT_SCALE_DROP)
+    fun contentScale(viewportHeight: Float): Float = 1f - progress(viewportHeight) * DISMISS_SCALE_DROP
 
-    fun contentCornerDp(viewportHeight: Float): Float =
-        (progress(viewportHeight) * DISMISS_MAX_CORNER_DP).coerceIn(0f, DISMISS_MAX_CORNER_DP)
+    fun contentCornerDp(viewportHeight: Float): Float = progress(viewportHeight) * DISMISS_MAX_CORNER_DP
 
-    fun contentAlpha(): Float = (1f - exitProgress.value).coerceIn(0f, 1f)
+    fun dragFrame(height: Float) = ImageDrag(translation, contentScale(height), contentCornerDp(height))
 
     fun drag(
         pan: Offset,
         totalY: Float,
     ) {
         if (dismissing) return
-        if (reduced) {
-            directY = totalY
-            return
+        if (rollback != null) {
+            rollback?.cancel()
+            rollback = null
+            originY = translationY
         }
-        val nextX = offsetX.value + pan.x * DISMISS_HORIZONTAL_DAMPING
-        val nextY = offsetY.value + if (offsetY.value + pan.y < 0f) pan.y * DISMISS_UPWARD_RESISTANCE else pan.y
-        scope.launch {
-            offsetX.snapTo(nextX)
-            offsetY.snapTo(nextY)
-        }
+        translation = Offset(if (reduced) 0f else translation.x + pan.x * DISMISS_HORIZONTAL_DAMPING, originY + totalY)
     }
 
     fun restore() {
         if (dismissing) return
+        rollback?.cancel()
+        originY = 0f
+        val start = translation
         if (reduced) {
-            directY = 0f
-            return
-        }
-        scope.launch {
-            val spec = Motion.Expressive.spec<Float>()
-            coroutineScope {
-                launch { offsetX.animateTo(0f, spec) }
-                launch { offsetY.animateTo(0f, spec) }
-            }
+            translation = Offset.Zero
+        } else {
+            rollback =
+                scope.launch {
+                    Animatable(1f).animateTo(0f, Motion.Expressive.spec()) { translation = start * value }
+                }
         }
     }
 
+    // Return from the release position through the same thumbnail flight as tap and system back.
     fun commitDismiss(
         viewportHeight: Float,
         velocityY: Float,
-        onFinished: () -> Unit,
+        transition: ScreenTransition,
     ) {
         if (dismissing) return
         dismissing = true
-        if (reduced) {
-            onFinished()
-            return
-        }
-        scope.launch {
-            val targetY =
-                maxOf(
-                    offsetY.value + viewportHeight * DISMISS_EXIT_TRAVEL_FRACTION,
-                    viewportHeight * DISMISS_EXIT_MIN_FRACTION,
-                )
-            val exitSpec = Motion.Expressive.spec<Float>()
-            val velocity = velocityY / (targetY - offsetY.value).coerceAtLeast(1f)
-            coroutineScope {
-                launch { offsetY.animateTo(targetY, exitSpec, initialVelocity = velocityY) }
-                launch { exitProgress.animateTo(1f, exitSpec, initialVelocity = velocity) }
-            }
-            onFinished()
-        }
+        val speed = if (translationY * velocityY > 0f) abs(velocityY) / viewportHeight else 0f
+        transition.closeWithVelocity(speed.coerceAtMost(MAX_EXIT_VELOCITY))
     }
 }
 
@@ -807,20 +752,51 @@ internal class ImageZoom(
     private val reduced: () -> Boolean,
 ) {
     private var animation: Job? = null
+    private var fling: Job? = null
+    private var readingY: Float? = null
     private var zoomingIn = false
     private var anchored by mutableStateOf(false)
-    var aspect by mutableFloatStateOf(1f)
+    var previewAspect by mutableFloatStateOf(1f)
+    private var decodedAspect by mutableStateOf<Float?>(null)
+    var aspect: Float
+        get() = decodedAspect ?: previewAspect
+        set(value) {
+            decodedAspect = value
+        }
     var viewport by mutableStateOf(MediaSize(0f, 0f))
     var scale by mutableFloatStateOf(MINIMUM_ZOOM)
         private set
-    private var offset by mutableStateOf(MediaOffset(0f, 0f))
+    private var offset by mutableStateOf<MediaOffset?>(null)
 
-    // Clamp to the fitted picture itself so letterboxing never moves the tapped pixel.
+    // Keep the decoded image inside a viewport-sized layer. Only the GPU transform grows for a tall image.
+    val widthScale get() = if (viewport.height > 0f) maxOf(1f, viewport.width / (viewport.height * aspect)) else 1f
+    private val pictureSize get() = MediaSize(viewport.width, viewport.width / aspect)
+    private val travel get() = ((pictureSize.height - viewport.height) / 2f).coerceAtLeast(0f)
+
     val boundedOffset: MediaOffset
         get() {
-            val fitted = fitMediaSize(viewport, aspect)
-            return clampPan(offset, scale, fitted, if (anchored) fitted else viewport)
+            val picture = pictureSize
+            val bounds = if (anchored && picture.height < viewport.height) picture else viewport
+            return clampPan(offset ?: MediaOffset(0f, travel), scale, picture, bounds)
         }
+
+    fun canScroll(dy: Float): Boolean = if (dy > 0f) boundedOffset.y < travel else boundedOffset.y > -travel
+
+    fun stopScroll() {
+        fling?.cancel()
+    }
+
+    fun flingScroll(speed: Float) {
+        if (reduced() || !canScroll(speed)) return
+        stopScroll()
+        fling =
+            scope.launch {
+                Animatable(boundedOffset.y).apply {
+                    updateBounds(-travel, travel)
+                    animateDecay(speed, exponentialDecay()) { offset = MediaOffset(0f, value) }
+                }
+            }
+    }
 
     fun toggle(anchor: Offset) {
         zoomingIn = if (animation?.isActive == true) !zoomingIn else scale == MINIMUM_ZOOM
@@ -829,7 +805,8 @@ internal class ImageZoom(
         val from = boundedOffset
         val target = if (zoomingIn) DOUBLE_TAP_ZOOM else MINIMUM_ZOOM
         if (zoomingIn) anchored = true
-        val to = if (zoomingIn) anchoredOffset(target, anchor, Offset.Zero) else MediaOffset(0f, 0f)
+        if (start == MINIMUM_ZOOM) readingY = from.y
+        val to = if (zoomingIn) anchoredOffset(target, anchor, Offset.Zero) else MediaOffset(0f, readingY ?: travel)
         if (reduced()) {
             finishZoom(target, to)
         } else {
@@ -860,6 +837,7 @@ internal class ImageZoom(
         pan: Offset,
     ) {
         animation?.cancel()
+        if (scale == MINIMUM_ZOOM && factor > 1f) readingY = boundedOffset.y
         val target = clampZoom(scale * factor)
         offset = anchoredOffset(target, anchor, pan)
         scale = target
@@ -884,11 +862,15 @@ internal class ImageZoom(
 
     fun reset() {
         animation?.cancel()
-        finishZoom(MINIMUM_ZOOM, MediaOffset(0f, 0f))
+        stopScroll()
+        readingY = null
+        offset = null
+        scale = MINIMUM_ZOOM
+        anchored = false
     }
 }
 
-private enum class ImageGesture { Pager, Transform, Dismiss }
+private enum class ImageGesture { Pager, Transform, Scroll, Dismiss, Ignore }
 
 private data class ImageGestureConfig(
     val thresholds: DismissThresholds,
@@ -903,6 +885,7 @@ private suspend fun AwaitPointerEventScope.trackImageGesture(
 ) {
     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
     if (dismissal.dismissing) return
+    zoom.stopScroll()
     val touchSlop = viewConfiguration.touchSlop
     var total = Offset.Zero
     var gesture: ImageGesture? = null
@@ -913,45 +896,42 @@ private suspend fun AwaitPointerEventScope.trackImageGesture(
             val event = awaitPointerEvent(PointerEventPass.Initial)
             val pan = event.calculatePan()
             total += pan
-            gesture = gesture ?: classifyGesture(event, total, zoom.scale, touchSlop, config.dragToDismiss)
-            recordDismissSample(gesture, event, down.id, velocityTracker)
+            if (event.changes.any { it.isConsumed }) return
+            gesture = event.handlePinch(gesture, dismissal)
+            gesture = gesture ?: classifyGesture(total, zoom, touchSlop, config.dragToDismiss)
+            recordDragSample(gesture, event, down.id, velocityTracker)
             event.applyImageGesture(gesture, pan, zoom, dismissal, total.y)
         } while (event.changes.any { it.pressed })
         val velocityY = velocityTracker.calculateVelocity().y
+        if (gesture == ImageGesture.Scroll) zoom.flingScroll(velocityY)
         committed =
-            shouldCommitDismiss(
-                gesture = gesture,
-                dragY = total.y,
-                velocityY = velocityY,
-                thresholds = config.thresholds,
-            )
+            gesture == ImageGesture.Dismiss &&
+            !zoom.canScroll(dismissal.translationY) &&
+            config.thresholds.shouldDismiss(dismissal.translationY, velocityY)
         if (committed) config.onCommitClose(velocityY)
     } finally {
         if (gesture == ImageGesture.Dismiss && !committed) dismissal.restore()
     }
 }
 
-private fun recordDismissSample(
+private fun PointerEvent.handlePinch(
+    gesture: ImageGesture?,
+    dismissal: ViewerDismissal,
+): ImageGesture? {
+    if (gesture == ImageGesture.Pager || changes.count { it.pressed } < 2) return gesture
+    if (gesture == ImageGesture.Dismiss) dismissal.restore()
+    return ImageGesture.Transform
+}
+
+private fun recordDragSample(
     gesture: ImageGesture?,
     event: PointerEvent,
     pointerId: androidx.compose.ui.input.pointer.PointerId,
     tracker: VelocityTracker,
 ) {
-    if (gesture != ImageGesture.Dismiss) return
+    if (gesture != ImageGesture.Dismiss && gesture != ImageGesture.Scroll) return
     event.changes.firstOrNull { it.id == pointerId }?.let { tracker.addPosition(it.uptimeMillis, it.position) }
 }
-
-private fun shouldCommitDismiss(
-    gesture: ImageGesture?,
-    dragY: Float,
-    velocityY: Float,
-    thresholds: DismissThresholds,
-): Boolean =
-    gesture == ImageGesture.Dismiss &&
-        (
-            dragY >= thresholds.distancePx ||
-                (dragY >= thresholds.flingMinDistancePx && velocityY >= thresholds.flingVelocityPx)
-        )
 
 private fun PointerEvent.applyImageGesture(
     gesture: ImageGesture?,
@@ -965,26 +945,27 @@ private fun PointerEvent.applyImageGesture(
             val centroid = calculateCentroid(useCurrent = false)
             if (centroid != Offset.Unspecified) zoom.transform(calculateZoom(), centroid, pan)
         }
+        ImageGesture.Scroll -> zoom.transform(1f, Offset.Zero, pan)
         ImageGesture.Dismiss -> dismissal.drag(pan, totalY)
+        ImageGesture.Ignore -> Unit
         ImageGesture.Pager, null -> return
     }
     changes.forEach { it.consume() }
 }
 
 private fun classifyGesture(
-    event: PointerEvent,
     total: Offset,
-    zoom: Float,
+    zoom: ImageZoom,
     touchSlop: Float,
     dragToDismiss: Boolean,
 ): ImageGesture? =
     when {
-        event.changes.count { it.pressed } > 1 -> ImageGesture.Transform
         total.getDistance() < touchSlop -> null
-        zoom > MINIMUM_ZOOM -> ImageGesture.Transform
+        zoom.scale > MINIMUM_ZOOM -> ImageGesture.Transform
         abs(total.x) >= abs(total.y) -> ImageGesture.Pager
-        total.y > 0 && dragToDismiss -> ImageGesture.Dismiss
-        else -> ImageGesture.Pager
+        zoom.canScroll(total.y) -> ImageGesture.Scroll
+        dragToDismiss -> ImageGesture.Dismiss
+        else -> ImageGesture.Ignore
     }
 
 private class LiveHoldPress {

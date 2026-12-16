@@ -72,7 +72,7 @@ class ReadingEdgeGestureTest {
                     Modifier.fillMaxSize().testTag("list"),
                     state = state,
                     reverseLayout = true,
-                    contentPadding = PaddingValues(bottom = 88.dp),
+                    contentPadding = PaddingValues(bottom = HomeDockPadding),
                 ) {
                     item(key = "older-end", contentType = "page") {
                         Box(Modifier.fillMaxWidth().height(48.dp).testTag("older"))

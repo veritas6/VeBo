@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
@@ -38,8 +39,12 @@ class BaselineProfileGenerator {
         rule.collect(packageName = timeline.packageName) {
             startActivityAndWait()
             timeline.waitUntilRendered()
-            timeline.scrollDownAndBack()
+            timeline.swipeBetweenTabs()
+            timeline.openDetailAndSwipeBack()
+            timeline.openImageAndDismiss()
+            timeline.openAndCloseGroupPicker()
             timeline.switchGroupsAndTabs()
+            timeline.scrollDownAndBack()
         }
     }
 }
@@ -96,15 +101,93 @@ internal class OfflineTimeline {
             ),
         ) { "Could not read a visible fixture post." }
 
+    fun swipeBetweenTabs() {
+        swipeHorizontally(toRight = false, insetDivisor = SWIPE_DISTANCE_DIVISOR)
+        requireNode(By.text("私信"), "message inbox")
+        swipeHorizontally(toRight = true, insetDivisor = SWIPE_DISTANCE_DIVISOR)
+        waitUntilGone(By.text("私信"), "message inbox")
+        waitUntilRendered()
+    }
+
+    fun openDetailAndSwipeBack() {
+        // The middle of a wrapped post can land on its topic link. The synthetic prefix is plain text.
+        val body = requireNode(By.textContains("模拟性能样本"), "fixture post").visibleBounds
+        val inset = minOf(body.width(), body.height()) / SWIPE_INSET_DIVISOR
+        check(device.click(body.left + inset, body.top + inset))
+        requireNode(By.text("微博正文"), "post detail")
+        swipeHorizontally(toRight = true)
+        waitUntilGone(By.text("微博正文"), "post detail")
+        waitUntilRendered()
+    }
+
+    fun openImageAndDismiss() {
+        requireNode(By.desc("查看图片 1"), "fixture thumbnail").click()
+        requireNode(By.desc("更多图片选项"), "image viewer")
+        val x = device.displayWidth / 2
+        val height = device.displayHeight
+        check(device.swipe(x, height / 2, x, height - height / SWIPE_INSET_DIVISOR, SWIPE_STEPS))
+        waitUntilGone(By.desc("全屏图片"), "fullscreen image")
+        waitUntilGone(By.desc("更多图片选项"), "image viewer")
+        waitUntilRendered()
+    }
+
+    fun openAndCloseGroupPicker() {
+        openGroupPicker("全部关注")
+        requireNode(By.desc("关闭分组列表"), "close group picker").click()
+        waitUntilGone(By.desc("信息流选择面板"), "group picker")
+        waitUntilRendered()
+    }
+
     fun switchGroupsAndTabs() {
-        requireNode(By.text("数码研发"), "fixture group").click()
+        selectGroup("全部关注", "数码研发")
         requireNode(By.textContains("两段 AVC 测试画面"), "group post")
-        requireNode(By.text("全部关注"), "all follows group").click()
+        selectGroup("数码研发", "全部关注")
         waitUntilRendered()
-        requireNode(By.text("发现"), "discovery tab").click()
+        requireNode(By.text("热门"), "discovery tab").click()
         requireNode(By.text("热搜榜"), "discovery page")
-        requireNode(By.text("信息流"), "feed tab").click()
+        requireNode(By.text("微博"), "feed tab").click()
         waitUntilRendered()
+    }
+
+    private fun openGroupPicker(current: String) {
+        requireNode(By.text("$current ▾"), "current group").click()
+        requireNode(By.desc("信息流选择面板"), "group picker")
+    }
+
+    private fun selectGroup(
+        current: String,
+        target: String,
+    ) {
+        openGroupPicker(current)
+        // The sheet opens at the selected row. The first system group may be above the viewport.
+        if (target == "全部关注" && !device.hasObject(By.text(target).pkg(packageName))) {
+            val sheet = requireNode(By.desc("信息流选择面板"), "group picker")
+            checkNotNull(sheet.findObject(By.scrollable(true))).scroll(Direction.UP, 1f)
+        }
+        requireNode(By.text(target), "group option $target").click()
+        waitUntilGone(By.desc("信息流选择面板"), "group picker")
+        requireNode(By.text("$target ▾"), "selected group")
+    }
+
+    private fun swipeHorizontally(
+        toRight: Boolean,
+        insetDivisor: Int = SWIPE_INSET_DIVISOR,
+    ) {
+        val width = device.displayWidth
+        val left = width / insetDivisor
+        val right = width - left
+        val y = device.displayHeight / 2
+        val start = if (toRight) left else right
+        check(device.swipe(start, y, width - start, y, SWIPE_STEPS))
+    }
+
+    private fun waitUntilGone(
+        selector: BySelector,
+        description: String,
+    ) {
+        check(device.wait(Until.gone(selector.pkg(packageName)), UI_TIMEOUT_MS)) {
+            "Still showing $description in the fixture APK."
+        }
     }
 
     private fun feedList(): UiObject2 =
@@ -128,6 +211,7 @@ internal class OfflineTimeline {
         const val UI_TIMEOUT_MS = 15_000L
         const val SCROLL_ROUNDS = 2
         const val SWIPE_DISTANCE_DIVISOR = 3
+        const val SWIPE_INSET_DIVISOR = 4
         const val SWIPE_STEPS = 28
     }
 }

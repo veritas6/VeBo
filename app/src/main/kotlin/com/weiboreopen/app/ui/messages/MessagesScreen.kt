@@ -1,10 +1,10 @@
 package com.weiboreopen.app.ui.messages
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,6 +29,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +50,9 @@ import com.weiboreopen.app.HomeHeader
 import com.weiboreopen.app.LocalHomeDockPadding
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.LocalWeiboColors
+import com.weiboreopen.app.design.ParallaxSwipeBackContainer
+import com.weiboreopen.app.design.PressMenuState
+import com.weiboreopen.app.design.SwipeBackOptions
 import com.weiboreopen.app.design.WeiboAdaptiveContainer
 import com.weiboreopen.app.design.WeiboButton
 import com.weiboreopen.app.design.WeiboButtonVariant
@@ -57,6 +62,7 @@ import com.weiboreopen.app.design.WeiboEmptyState
 import com.weiboreopen.app.design.WeiboErrorState
 import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboLoadingSkeleton
+import com.weiboreopen.app.design.WeiboPressMenu
 import com.weiboreopen.app.design.WeiboPullToRefreshBox
 import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.design.WeiboTypography
@@ -83,44 +89,55 @@ fun MessagesScreen(
 ) {
     val colors = LocalWeiboColors.current
     val category = state.activeCategory
-    var query by androidx.compose.runtime.saveable
-        .rememberSaveable(category) { mutableStateOf("") }
-    var searching by androidx.compose.runtime.saveable
-        .rememberSaveable(category) { mutableStateOf(false) }
+    val categoryState = rememberSaveableStateHolder()
+    val queries = MessageCategory.entries.map { rememberSaveable { mutableStateOf("") } }
+    val searches = MessageCategory.entries.map { rememberSaveable { mutableStateOf(false) } }
+    var query by queries[category.ordinal]
+    var searching by searches[category.ordinal]
     val filtered = state.filtered(query)
+    val overview = category == MessageCategory.DirectMessages
+    val backToOverview = { onAction(MessagesAction.SelectCategory(MessageCategory.DirectMessages)) }
+    val nested = searching || !overview || state.subscriptionOnly
+    val back = {
+        when {
+            searching -> {
+                searching = false
+                query = ""
+            }
+            !overview -> backToOverview()
+            else -> onAction(MessagesAction.ToggleSubscriptionOnly)
+        }
+    }
     WeiboAdaptiveContainer(modifier.fillMaxSize().background(colors.background)) {
-        Column(Modifier.fillMaxSize()) {
-            val overview = category == MessageCategory.DirectMessages
-            val backToOverview = { onAction(MessagesAction.SelectCategory(MessageCategory.DirectMessages)) }
-            BackHandler(searching || !overview) {
-                if (searching) {
-                    searching = false
-                    query = ""
-                } else {
-                    backToOverview()
+        key(category, searching, state.subscriptionOnly) {
+            ParallaxSwipeBackContainer(
+                onBack = back,
+                options = SwipeBackOptions(enabled = nested, animateEnter = false),
+            ) { exit ->
+                Column(Modifier.fillMaxSize().background(colors.background)) {
+                    MessagesPageHeader(state, onAction, exit) {
+                        searching = !searching
+                        if (!searching) query = ""
+                    }
+                    if (searching) {
+                        com.weiboreopen.app.ui.components.CompactSearchField(
+                            query,
+                            { query = it },
+                            "搜索已加载消息",
+                            Modifier.padding(12.dp),
+                        )
+                    }
+                    categoryState.SaveableStateProvider(category.name) {
+                        MessagesCategoryList(
+                            category = category,
+                            state = state,
+                            filtered = filtered,
+                            retapSequence = retapSequence,
+                            retapRefresh = retapRefresh,
+                            onAction = onAction,
+                        )
+                    }
                 }
-            }
-            MessagesPageHeader(state, onAction, backToOverview) {
-                searching = !searching
-                if (!searching) query = ""
-            }
-            if (searching) {
-                com.weiboreopen.app.ui.components.CompactSearchField(
-                    query,
-                    { query = it },
-                    "搜索已加载消息",
-                    Modifier.padding(12.dp),
-                )
-            }
-            key(category) {
-                MessagesCategoryList(
-                    category = category,
-                    state = state,
-                    filtered = filtered,
-                    retapSequence = retapSequence,
-                    retapRefresh = retapRefresh,
-                    onAction = onAction,
-                )
             }
         }
     }
@@ -464,13 +481,6 @@ private fun MessageErrorFooter(
                 { onAction(MessagesAction.OpenDirectMessageWeb) },
                 variant = if (retryAllowed) WeiboButtonVariant.Tonal else WeiboButtonVariant.Primary,
             )
-            if (!retryAllowed) {
-                WeiboButton(
-                    "查看官方私信帮助",
-                    { onAction(MessagesAction.OpenDirectMessageHelp) },
-                    variant = WeiboButtonVariant.Ghost,
-                )
-            }
         }
     }
 }
@@ -561,16 +571,15 @@ private fun TargetExcerpt(
 }
 
 @Composable
-private fun ThreadRow(
+internal fun ThreadRow(
     thread: DirectMessageThread,
     onAction: (MessagesAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalWeiboColors.current
     val style = LocalReaderStyle.current
-    var menuOpen by remember(thread.peer.id) { mutableStateOf(false) }
+    val menu = remember(thread.peer.id) { PressMenuState() }
     var confirmDelete by remember(thread.peer.id) { mutableStateOf(false) }
-    Box(modifier.fillMaxWidth()) {
+    Box(modifier.fillMaxWidth().then(menu.pressObserver)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -578,7 +587,7 @@ private fun ThreadRow(
                 .pressScaleClickable(
                     role = Role.Button,
                     onClick = { onAction(MessagesAction.OpenThread(thread)) },
-                    onLongClick = { menuOpen = true },
+                    onLongClick = menu::open,
                     onLongClickLabel = "会话选项",
                     hapticFeedbackEnabled = style.mediaReading.hapticsEnabled,
                 ).padding(horizontal = 12.dp, vertical = 10.dp),
@@ -590,12 +599,10 @@ private fun ThreadRow(
         }
         ThreadRowDeleteMenu(
             peerName = thread.peer.name,
-            menuOpen = menuOpen,
+            menu = menu,
             confirmDelete = confirmDelete,
-            dangerColor = colors.danger,
-            onMenuDismiss = { menuOpen = false },
             onRequestDelete = {
-                menuOpen = false
+                menu.dismiss()
                 confirmDelete = true
             },
             onDismissDelete = { confirmDelete = false },
@@ -634,7 +641,7 @@ private fun ThreadRowSummary(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                thread.lastText,
+                thread.preview,
                 Modifier.weight(1f),
                 style = WeiboTypography.bodySecondary.copy(fontSize = 14.sp, fontWeight = FontWeight.Normal),
                 color = colors.textSecondary,
@@ -653,21 +660,18 @@ private fun ThreadRowSummary(
     }
 }
 
-@Suppress("LongParameterList") // Coordinates popup menu and confirmation dialog for deleting one DM thread.
 @Composable
-private fun ThreadRowDeleteMenu(
+private fun BoxScope.ThreadRowDeleteMenu(
     peerName: String,
-    menuOpen: Boolean,
+    menu: PressMenuState,
     confirmDelete: Boolean,
-    dangerColor: androidx.compose.ui.graphics.Color,
-    onMenuDismiss: () -> Unit,
     onRequestDelete: () -> Unit,
     onDismissDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
 ) {
-    WeiboDropdownMenu(menuOpen, onMenuDismiss) {
+    WeiboPressMenu(menu) {
         DropdownMenuItem(
-            text = { Text("删除会话", color = dangerColor) },
+            text = { Text("删除会话", color = LocalWeiboColors.current.danger) },
             onClick = onRequestDelete,
         )
     }

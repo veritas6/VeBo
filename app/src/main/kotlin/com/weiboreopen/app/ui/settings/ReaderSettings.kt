@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,11 +20,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.MagneticSegmentedControl
+import com.weiboreopen.app.design.WeiboDropdownMenu
 import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.design.WeiboSpacing
@@ -32,6 +36,7 @@ import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.core.FontScale
 import com.weiboreopen.core.LineSpacing
 import com.weiboreopen.core.ReaderPreferences
+import com.weiboreopen.core.SwipeBackMode
 import com.weiboreopen.core.engine.FeedSortOrder
 
 @Composable
@@ -111,6 +116,15 @@ internal fun ReadingSettings(
             { onAction(SettingsAction.ChangeSortOrder(SortOrders[it])) },
         )
         WeiboHairlineDivider()
+        ReadingSwitch("默认展开全文", reader.feedReading.expandFullText) { enabled ->
+            onAction(
+                SettingsAction.UpdateReadingPreference {
+                    it.copy(feedReading = it.feedReading.copy(expandFullText = enabled))
+                },
+            )
+        }
+        SettingsNote("时间线自动展开本地内容和已缓存的全文。未缓存的长文需手动点「展开全文」。")
+        WeiboHairlineDivider()
         NavigationPreferences(reader, onAction)
         WeiboHairlineDivider()
         LongPressPreference(state.readerPreferences.longPressToLike, onAction)
@@ -124,6 +138,21 @@ private fun NavigationPreferences(
     onAction: (SettingsAction) -> Unit,
 ) {
     Column {
+        SettingsChoiceRow(
+            "滑动返回",
+            SocialGlyph.Back,
+            SwipeBackMode.entries.map { it.label },
+            reader.feedReading.swipeBack.ordinal,
+            { index ->
+                onAction(
+                    SettingsAction.UpdateReadingPreference {
+                        it.copy(feedReading = it.feedReading.copy(swipeBack = SwipeBackMode.entries[index]))
+                    },
+                )
+            },
+        )
+        SettingsNote("有相邻分页时先切页，到边界再返回上一级。系统返回手势不受影响。")
+        WeiboHairlineDivider()
         SettingsChoiceRow(
             "写微博按钮",
             SocialGlyph.Edit,
@@ -167,7 +196,7 @@ private fun SettingsChoiceRow(
     onSelect: (Int) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    Box {
+    Box(Modifier.fillMaxWidth()) {
         val colors = LocalWeiboColors.current
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
@@ -181,15 +210,17 @@ private fun SettingsChoiceRow(
             Text(options[selected], style = WeiboTypography.caption, color = colors.textSecondary)
             SettingsChevron()
         }
-        com.weiboreopen.app.design.WeiboDropdownMenu(open, { open = false }) {
-            options.forEachIndexed { index, option ->
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(if (index == selected) "✓ $option" else option) },
-                    onClick = {
-                        onSelect(index)
-                        open = false
-                    },
-                )
+        Box(Modifier.align(Alignment.BottomEnd).size(1.dp).testTag("settings-menu-anchor-$label")) {
+            WeiboDropdownMenu(open, { open = false }) {
+                options.forEachIndexed { index, option ->
+                    DropdownMenuItem(
+                        text = { Text(if (index == selected) "✓ $option" else option) },
+                        onClick = {
+                            onSelect(index)
+                            open = false
+                        },
+                    )
+                }
             }
         }
     }

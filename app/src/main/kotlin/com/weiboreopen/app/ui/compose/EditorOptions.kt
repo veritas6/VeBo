@@ -17,7 +17,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -39,6 +38,7 @@ import com.weiboreopen.app.design.WeiboButtonVariant
 import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
+import com.weiboreopen.app.ui.components.CapsuleTextField
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.app.ui.components.SocialIconButton
@@ -56,13 +56,7 @@ internal fun ComposeTopicDialog(
         onDismissRequest = onDismiss,
         title = { Text("添加话题") },
         text = {
-            OutlinedTextField(
-                value = topic,
-                onValueChange = { topic = it },
-                label = { Text("话题名称") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            CapsuleTextField(topic, { topic = it }, label = "话题名称")
         },
         confirmButton = { WeiboButton("插入话题", { token?.let(onInsert) }, enabled = token != null) },
         dismissButton = { WeiboButton("取消", onDismiss, variant = WeiboButtonVariant.Ghost) },

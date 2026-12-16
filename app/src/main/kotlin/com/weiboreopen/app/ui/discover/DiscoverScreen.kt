@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.AppStatusCard
 import com.weiboreopen.app.LocalHomeDockPadding
 import com.weiboreopen.app.design.LocalWeiboColors
-import com.weiboreopen.app.design.MagneticSegmentedControl
 import com.weiboreopen.app.design.WeiboAdaptiveContainer
 import com.weiboreopen.app.design.WeiboButton
 import com.weiboreopen.app.design.WeiboButtonVariant
@@ -87,12 +86,11 @@ internal fun DiscoverScreen(
                 onSubmit = { submit(state.query) },
             )
             if (state.query.isBlank()) {
-                DiscoveryList(
-                    state = state,
-                    onAction = onAction,
-                    onSelect = submit,
-                    lists = lists,
-                )
+                BrowsePager(state, lists, onAction, recent = {
+                    if (state.recentSearches.isNotEmpty()) RecentSearches(state, onAction, submit)
+                }) { page, position ->
+                    DiscoveryList(state.copy(browseTab = page), onAction, submit, lists.copy(browse = position))
+                }
             } else {
                 key(state.visibleSearchQuery) {
                     SearchResults(state, onAction, onSubmit = { submit(state.query) }, lists = lists)
@@ -127,19 +125,11 @@ private fun DiscoveryList(
             state = lists.browse,
             contentPadding = PaddingValues(bottom = LocalHomeDockPadding.current),
         ) {
-            if (state.recentSearches.isNotEmpty()) {
-                item(key = "recent", contentType = "section") {
-                    RecentSearches(state, onAction, onSelect)
+            if (state.hideSearchHotTopics) {
+                if (state.recentSearches.isNotEmpty()) {
+                    item(key = "recent", contentType = "section") { RecentSearches(state, onAction, onSelect) }
                 }
-            }
-            if (state.hideSearchHotTopics) return@LazyColumn
-            item(key = "browse-tabs", contentType = "tabs") {
-                MagneticSegmentedControl(
-                    DiscoverBrowseTab.entries.map { it.label },
-                    state.browseTab.ordinal,
-                    { onAction(DiscoverAction.SelectBrowseTab(DiscoverBrowseTab.entries[it])) },
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                return@LazyColumn
             }
             if (topicsTab) {
                 item(key = "hot-heading", contentType = "section-heading") {
@@ -400,21 +390,20 @@ private fun SearchResults(
     modifier: Modifier = Modifier,
 ) {
     val query = state.visibleSearchQuery
-    Column(modifier.fillMaxSize()) {
-        if (query != null) {
-            MagneticSegmentedControl(
-                SearchResultTab.entries.map { it.label },
-                state.searchTab.ordinal,
-                { onAction(DiscoverAction.SelectSearchTab(SearchResultTab.entries[it])) },
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-        }
-        key(state.searchTab) {
-            if (query != null && state.searchTab == SearchResultTab.Users) {
-                UserSearchResults(state, onAction, onSubmit, lists.users)
-            } else {
-                PostSearchResults(state, onSubmit, lists)
-            }
+    if (query == null) {
+        PostSearchResults(state, onSubmit, lists, modifier)
+        return
+    }
+    DiscoverPages(
+        SearchResultTab.entries.map { it.label },
+        state.searchTab.ordinal,
+        { onAction(DiscoverAction.SelectSearchTab(SearchResultTab.entries[it])) },
+        modifier,
+    ) { index ->
+        if (SearchResultTab.entries[index] == SearchResultTab.Users) {
+            UserSearchResults(state, onAction, onSubmit, lists.users)
+        } else {
+            PostSearchResults(state, onSubmit, lists)
         }
     }
 }

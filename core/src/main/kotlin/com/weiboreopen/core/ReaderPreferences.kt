@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.runtime.Immutable
+import com.weiboreopen.core.engine.normalizedAlbumName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -13,6 +14,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+
+internal const val DEFAULT_MEDIA_ALBUM = "VeBo"
+internal const val LEGACY_MEDIA_ALBUM = "WeiboReopen"
 
 private const val SMALL_FONT_SCALE = 0.90f
 private const val LARGE_FONT_SCALE = 1.12f
@@ -94,13 +98,34 @@ data class MediaReadingPreferences(
 data class PictureReadingPreferences(
     val preferSmallImages: Boolean = false,
     val saveOriginal: Boolean = true,
-    val pictureAlbum: String = "WeiboReopen",
-    val videoAlbum: String = "WeiboReopen",
+    val pictureAlbum: String = DEFAULT_MEDIA_ALBUM,
+    val videoAlbum: String = DEFAULT_MEDIA_ALBUM,
     val compressJpegUploads: Boolean = false,
     val animateFeedImages: Boolean = false,
     val loadImagesWhenIdle: Boolean = false,
     val longImageMediaMode: LongImageMediaMode = LongImageMediaMode.Thumbnail,
+    val viewOriginal: Boolean = true,
 )
+
+@Immutable
+@Serializable
+enum class SwipeBackMode(
+    val label: String,
+) {
+    Off("关闭"),
+    Left("左滑返回"),
+    Right("右滑返回"),
+    Both("左右滑动均可返回"),
+    ;
+
+    fun accepts(dx: Float): Boolean =
+        when (this) {
+            Off -> false
+            Left -> dx < 0f
+            Right -> dx > 0f
+            Both -> dx != 0f
+        }
+}
 
 @Immutable
 @Serializable
@@ -116,6 +141,8 @@ data class FeedReadingPreferences(
     val hotCommentPreview: Boolean = false,
     val refreshOnGroupSwitch: Boolean = false,
     val refreshOnStartup: Boolean = false,
+    val expandFullText: Boolean = false,
+    val swipeBack: SwipeBackMode = SwipeBackMode.Both,
 )
 
 @Immutable
@@ -175,10 +202,11 @@ class ReaderPreferencesStore private constructor(
     private val initialization =
         CoroutineScope(Dispatchers.IO).async {
             val loaded = load()
+            val migrated = migrateAlbums(loaded)
             synchronized(this@ReaderPreferencesStore) {
                 val edits = checkNotNull(pending)
-                val initial = edits.fold(loaded) { value, edit -> edit(value) }
-                if (edits.isNotEmpty()) persist(initial)
+                val initial = edits.fold(migrated) { value, edit -> edit(value) }
+                if (edits.isNotEmpty() || migrated != loaded) persist(initial)
                 state.value = initial
                 pending = null
             }
@@ -197,8 +225,30 @@ class ReaderPreferencesStore private constructor(
         state.value = updated
     }
 
+    private fun migrateAlbums(loaded: ReaderPreferences): ReaderPreferences {
+        val media = loaded.mediaReading
+        val pictures = media.pictures
+        if (pictures.pictureAlbum == DEFAULT_MEDIA_ALBUM && pictures.videoAlbum == DEFAULT_MEDIA_ALBUM) return loaded
+        val legacy = storage.getString(ALBUM_DEFAULT_KEY, null) == null
+
+        fun album(name: String): String =
+            if (legacy && name == LEGACY_MEDIA_ALBUM) DEFAULT_MEDIA_ALBUM else normalizedAlbumName(name)
+
+        val migrated =
+            pictures.copy(
+                pictureAlbum = album(pictures.pictureAlbum),
+                videoAlbum = album(pictures.videoAlbum),
+            )
+        return loaded.copy(mediaReading = media.copy(pictures = migrated))
+    }
+
     private fun persist(updated: ReaderPreferences) {
-        storage.edit().putString(KEY, json.encodeToString(updated)).apply()
+        // Write both albums and their default together, including the first edit on a fresh install.
+        storage
+            .edit()
+            .putString(KEY, json.encodeToString(updated))
+            .putString(ALBUM_DEFAULT_KEY, DEFAULT_MEDIA_ALBUM)
+            .apply()
     }
 
     private fun load(): ReaderPreferences =
@@ -207,6 +257,7 @@ class ReaderPreferencesStore private constructor(
 
     private companion object {
         const val KEY = "preferences"
+        const val ALBUM_DEFAULT_KEY = "media_album_default"
         val json =
             Json {
                 ignoreUnknownKeys = true

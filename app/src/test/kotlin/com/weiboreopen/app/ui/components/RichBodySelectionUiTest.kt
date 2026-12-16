@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
@@ -71,7 +72,7 @@ class RichBodySelectionUiTest {
 
     @Test
     @Config(shadows = [SelectionMagnifierShadow::class])
-    fun feedLinkTapAndLongPressCopyAreIndependent() {
+    fun feedLongPressNeitherSelectsNorOpensButShortTapsStillWork() {
         val spans = listOf(TextSpan.Plain("before chosen after\n"), TextSpan.Accent(LINK))
         val item = post(spans)
         val opened = mutableListOf<String>()
@@ -98,7 +99,7 @@ class RichBodySelectionUiTest {
             assertTrue("long press must not open the detail", opened.isEmpty())
             assertEquals("long press must not activate a link", listOf(LINK), links)
         }
-        assertEquals("chosen", copySelection(body))
+        assertNoSelectionHandles()
         compose.runOnIdle {
             assertTrue(opened.isEmpty())
             assertEquals(listOf(LINK), links)
@@ -108,13 +109,45 @@ class RichBodySelectionUiTest {
             assertTrue(opened.isEmpty())
             assertEquals("long press directly on link must not navigate", listOf(LINK), links)
         }
-        val linkWord = layout.getWordBoundary(linkIndex)
-        assertEquals(text.substring(linkWord.start, linkWord.end), copySelection(body))
+        assertNoSelectionHandles()
         body.performTouchInput { click(link) }
         compose.runOnIdle {
             assertTrue(opened.isEmpty())
             assertEquals("subsequent short tap must still navigate", listOf(LINK, LINK), links)
         }
+    }
+
+    private fun assertNoSelectionHandles() {
+        compose
+            .onAllNodes(
+                SemanticsMatcher("selection handle") { node ->
+                    node.config.any { it.key.name == "SelectionHandleInfo" }
+                },
+                useUnmergedTree = true,
+            ).assertCountEquals(0)
+    }
+
+    @Test
+    @Config(shadows = [SelectionMagnifierShadow::class])
+    fun plainAndLinkedWordsRemainSelectableInDetail() {
+        val spans = listOf(TextSpan.Plain("before chosen after\n"), TextSpan.Accent(LINK))
+        compose.setContent {
+            MaterialTheme {
+                StatusDetailScreen(
+                    DetailUiState(status = StatusDetailItem(post(spans))),
+                    detailActions(cardActions({}, {})),
+                )
+            }
+        }
+        val body = bodyNode(spans)
+        val layout = textLayout(body)
+        val text = layout.layoutInput.text.text
+        val linkIndex = text.indexOf(LINK) + 8
+        body.performTouchInput { longClick(layout.getBoundingBox(text.indexOf("chosen") + 2).center) }
+        assertEquals("chosen", copySelection(body))
+        body.performTouchInput { longClick(layout.getBoundingBox(linkIndex).center) }
+        val word = layout.getWordBoundary(linkIndex)
+        assertEquals(text.substring(word.start, word.end), copySelection(body))
     }
 
     @Test

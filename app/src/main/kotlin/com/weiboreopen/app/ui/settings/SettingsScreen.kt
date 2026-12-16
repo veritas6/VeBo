@@ -1,6 +1,7 @@
 package com.weiboreopen.app.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,23 +13,30 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.BuildConfig
 import com.weiboreopen.app.HomeHeader
+import com.weiboreopen.app.design.LocalSwipeUnderlay
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.ParallaxSwipeBackContainer
+import com.weiboreopen.app.design.SwipeBackOptions
+import com.weiboreopen.app.design.SwipeUnderlay
 import com.weiboreopen.app.design.WeiboAdaptiveContainer
 import com.weiboreopen.app.design.WeiboDestructiveDialog
 import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
+import com.weiboreopen.app.design.swipeUnderlay
 import com.weiboreopen.app.ui.components.SocialGlyph
 
 @Composable
@@ -43,53 +51,91 @@ fun SettingsScreen(
     var confirmation by rememberSaveable { mutableStateOf<SettingsConfirmation?>(null) }
     val overviewScroll = rememberLazyListState()
     val aboutScroll = rememberScrollState()
+    ObserveProjectInvite(state.project, page == SettingsPage.Overview, overviewScroll, onAction)
     val back = {
-        page =
-            when (page) {
-                SettingsPage.Rules -> SettingsPage.Blocking
-                SettingsPage.Storage -> SettingsPage.Media
-                SettingsPage.UsageAndPrivacy -> SettingsPage.About
-                else -> SettingsPage.Overview
-            }
+        val parent = page.parent
+        if (parent != null) page = parent else onBack?.invoke()
+        Unit
     }
-    when (page) {
-        SettingsPage.Overview ->
-            SettingsOverview(state, onAction, { page = it }, overviewScroll, onBack, modifier)
-        else ->
-            key(page) {
-                ParallaxSwipeBackContainer(onBack = back) { exit ->
-                    when (page) {
-                        SettingsPage.Rules -> MuteRulesScreen(state, onAction, exit, modifier)
-                        SettingsPage.About ->
-                            AboutSettings(
-                                debugAvailable = state.showDebugProbeEntry,
-                                back = exit,
-                                onAction = onAction,
-                                onOpenUsageAndPrivacy = { page = SettingsPage.UsageAndPrivacy },
-                                scroll = aboutScroll,
-                                modifier = modifier,
-                            )
-                        SettingsPage.UsageAndPrivacy -> UsageAndPrivacySettings(exit, onAction, modifier)
-                        else ->
-                            SettingsDetail(
-                                page = page,
-                                state = state,
-                                onAction = onAction,
-                                onBack = exit,
-                                onOpenRules = { page = SettingsPage.Rules },
-                                onOpenStorage = { page = SettingsPage.Storage },
-                                onConfirm = { confirmation = it },
-                                modifier = modifier,
-                            )
-                    }
-                }
-            }
+    SettingsStack(page, onBack != null, back, modifier) { layer, exit ->
+        when (layer) {
+            SettingsPage.Overview ->
+                SettingsOverview(state, onAction, { page = it }, overviewScroll, onBack?.let { exit })
+            SettingsPage.Rules -> MuteRulesScreen(state, onAction, exit, Modifier)
+            SettingsPage.About ->
+                AboutSettings(
+                    back = exit,
+                    onOpenUsageAndPrivacy = { page = SettingsPage.UsageAndPrivacy },
+                    scroll = aboutScroll,
+                    project = state.project,
+                    onAction = onAction,
+                    modifier = Modifier,
+                )
+            SettingsPage.UsageAndPrivacy -> UsageAndPrivacySettings(exit)
+            else ->
+                SettingsDetail(
+                    page = layer,
+                    state = state,
+                    onAction = onAction,
+                    onBack = exit,
+                    onOpenRules = { page = SettingsPage.Rules },
+                    onOpenStorage = { page = SettingsPage.Storage },
+                    onConfirm = { confirmation = it },
+                )
+        }
+    }
+    if (page == SettingsPage.About && state.project.enabled && state.project.active) {
+        ProjectUpdateSheet(state.project, onAction)
     }
     confirmation?.let { action ->
         WeiboDestructiveDialog(action.title, action.description, action.label, { confirmation = null }, {
             confirmation = null
             onAction(action.action)
         })
+    }
+}
+
+private val SettingsPage.parent: SettingsPage?
+    get() =
+        when (this) {
+            SettingsPage.Overview -> null
+            SettingsPage.Rules -> SettingsPage.Blocking
+            SettingsPage.Storage -> SettingsPage.Media
+            SettingsPage.UsageAndPrivacy -> SettingsPage.About
+            else -> SettingsPage.Overview
+        }
+
+@Composable
+private fun SettingsStack(
+    current: SettingsPage,
+    canExit: Boolean,
+    back: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (SettingsPage, () -> Unit) -> Unit,
+) {
+    val underlay = remember { SwipeUnderlay() }
+    val layers = remember(current) { generateSequence(current) { it.parent }.toList().asReversed() }
+    Box(modifier) {
+        layers.forEach { layer ->
+            key(layer) {
+                val active = layer == current
+                val canPop = layer.parent != null || canExit
+                val behind = underlay.takeIf { layer == current.parent }
+                val background = if (active) Modifier else Modifier.swipeUnderlay(behind).clearAndSetSemantics { }
+                val parent = if (layer.parent == null) LocalSwipeUnderlay.current else underlay
+                CompositionLocalProvider(LocalSwipeUnderlay provides parent.takeIf { active }) {
+                    ParallaxSwipeBackContainer(
+                        onBack = back,
+                        modifier = background,
+                        options =
+                            SwipeBackOptions(
+                                enabled = active && canPop,
+                                animateEnter = canPop,
+                            ),
+                    ) { exit -> content(layer, exit) }
+                }
+            }
+        }
     }
 }
 
@@ -136,6 +182,11 @@ private fun SettingsOverview(
                 }
                 item(key = "data", contentType = "directory") {
                     SettingsDataSection(onOpen)
+                }
+                if (state.project.enabled && state.project.invite) {
+                    item(key = PROJECT_INVITE_KEY, contentType = "invitation") {
+                        ProjectInvite(onAction)
+                    }
                 }
                 item(key = "version", contentType = "footer") {
                     Text(
@@ -212,7 +263,7 @@ private fun SettingsExperienceSection(
         WeiboHairlineDivider()
         SettingsDirectoryRow(
             SettingsPage.Media,
-            "原图保存 · 视频手势 · 音效 · 存储与缓存",
+            "图片清晰度 · 视频手势 · 音效 · 存储与缓存",
             SettingsRowIcon(SocialGlyph.Photo),
             onOpen,
         )
@@ -224,7 +275,7 @@ private fun SettingsDataSection(onOpen: (SettingsPage) -> Unit) {
     SettingsSection("数据与帮助") {
         SettingsDirectoryRow(
             SettingsPage.About,
-            "版本信息 · 使用说明与隐私契约",
+            "版本信息 · 开源项目 · 使用说明与隐私",
             SettingsRowIcon(SocialGlyph.ExternalLink),
             onOpen,
         )
@@ -270,7 +321,7 @@ private fun SettingsDetail(
                         }
                     SettingsPage.Blocking ->
                         item(key = "blocking", contentType = "preferences") {
-                            BlockingSettings(state, onAction, onOpenRules)
+                            BlockingSettings(state, onOpenRules)
                         }
                     SettingsPage.Reading -> readingPreferenceItems(state, onAction)
                     SettingsPage.Media -> mediaPreferenceItems(state, onAction, onOpenStorage)
@@ -285,7 +336,6 @@ private fun SettingsDetail(
 @Composable
 private fun BlockingSettings(
     state: SettingsUiState,
-    onAction: (SettingsAction) -> Unit,
     onOpenRules: () -> Unit,
 ) {
     SettingsSection("本机设置") {
@@ -296,15 +346,7 @@ private fun BlockingSettings(
             onOpenRules,
         )
     }
-    SettingsSection("微博账号") {
-        SettingsNavigationRow("账号屏蔽微博 · 官方帮助", "微博账号的屏蔽微博设置由微博管理", null, {
-            onAction(SettingsAction.OpenBlockedPostsHelp)
-        })
-        WeiboHairlineDivider()
-        SettingsNavigationRow("账号屏蔽用户 · 官方帮助", "账号黑名单由微博管理", null, {
-            onAction(SettingsAction.OpenBlockingHelp)
-        })
-    }
+    SettingsFootnote("屏蔽规则只在本机生效，不改变微博账号的黑名单。")
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.readingPreferenceItems(

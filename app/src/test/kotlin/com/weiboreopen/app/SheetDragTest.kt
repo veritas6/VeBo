@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -120,6 +121,47 @@ class SheetDragTest {
         compose.runOnIdle {
             assertEquals(0f, drag.offset)
             assertEquals(0, dismissals)
+        }
+    }
+
+    @Test fun releaseContinuesToBottomWithVelocityAndScrimThenReopensCleanly() {
+        val visible = mutableStateOf(true)
+        compose.setContent {
+            CompositionLocalProvider(LocalReducedMotion provides false) {
+                DraggableSheet(visible.value, { visible.value = false }) { state ->
+                    drag = state
+                    Box(Modifier.fillMaxWidth().height(400.dp))
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        val start =
+            compose.runOnIdle {
+                val half = drag.height / 2f
+                drag.pull(half, 0, 0)
+                assertEquals(0.5f, drag.scrimFraction, 0.001f)
+                drag.release(4f * drag.height)
+                Snapshot.sendApplyNotifications()
+                assertEquals(half, drag.offset, 0f)
+                half
+            }
+        compose.mainClock.advanceTimeBy(64)
+        compose.runOnIdle {
+            assertFalse(visible.value)
+            assertTrue(drag.offset > start && drag.offset < drag.height)
+            assertTrue(drag.scrimFraction > 0f && drag.scrimFraction < 0.5f)
+        }
+        compose.mainClock.advanceTimeBy(800)
+        compose.runOnIdle {
+            assertEquals(0f, drag.scrimFraction, 0f)
+            visible.value = true
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle {
+            assertEquals(0f, drag.offset, 0f)
+            assertEquals(1f, drag.scrimFraction, 0f)
         }
     }
 

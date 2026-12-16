@@ -31,6 +31,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -40,6 +41,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -136,6 +138,32 @@ class ImageViewerSelectionTest {
         compose.onNodeWithContentDescription("查看图片 1").performClick()
         awaitCloseButton()
         compose.onRoot().performTouchInput { click(center) }
+        awaitCloseDismissed()
+        awaitText("微博正文")
+    }
+
+    @Test
+    fun saveIsOnlyInOverflowAlongsideSharing() {
+        openDetail()
+        compose.onNodeWithContentDescription("查看图片 1").performClick()
+        awaitCloseButton()
+        compose.onNodeWithContentDescription("保存原图").assertDoesNotExist()
+        compose.onNodeWithText("下载图片").assertDoesNotExist()
+        compose.onNodeWithText("保存原图").assertDoesNotExist()
+        compose.onNodeWithContentDescription("更多图片选项").performClick()
+        compose.onNodeWithText("下载图片").assertExists()
+        compose.onNodeWithText("系统分享").assertExists()
+        compose.onNodeWithText("保存原图").assertDoesNotExist()
+        compose.onNodeWithText("下载原图").assertDoesNotExist()
+        compose.onNodeWithText("复制图片链接").assertDoesNotExist()
+    }
+
+    @Test
+    fun upwardSwipeReturnsToDetail() {
+        openDetail()
+        compose.onNodeWithContentDescription("查看图片 1").performClick()
+        awaitCloseButton()
+        compose.onRoot().performTouchInput { swipeUp(startY = centerY, endY = height * 0.2f, durationMillis = 700) }
         awaitCloseDismissed()
         awaitText("微博正文")
     }
@@ -276,7 +304,8 @@ class ImageViewerSelectionTest {
     private fun body(): SemanticsNodeInteraction {
         val candidates = compose.onAllNodes(hasText(BODY, substring = true), useUnmergedTree = true)
         val nodes = candidates.fetchSemanticsNodes()
-        return candidates[nodes.indices.minBy { nodes[it].boundsInRoot.top }]
+        val exposed = compose.onNodeWithText(BODY, substring = true).fetchSemanticsNode().boundsInRoot
+        return candidates[nodes.indices.minBy { (nodes[it].boundsInRoot.center - exposed.center).getDistance() }]
     }
 
     private fun selectWord() {

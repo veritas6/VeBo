@@ -6,6 +6,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +65,7 @@ import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
+import com.weiboreopen.app.ui.components.CapsuleInputDecoration
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIconButton
 import com.weiboreopen.core.Emoji
@@ -739,8 +741,10 @@ private fun ComposeTextInput(
     onChange: (TextFieldValue) -> Unit,
 ) {
     val colors = LocalWeiboColors.current
+    val interaction = remember { MutableInteractionSource() }
     BasicTextField(
         value = value,
+        interactionSource = interaction,
         onValueChange = onChange,
         modifier = modifier.fillMaxWidth().padding(horizontal = WeiboSpacing.large, vertical = WeiboSpacing.medium),
         readOnly = frozen,
@@ -748,12 +752,7 @@ private fun ComposeTextInput(
         textStyle = WeiboTypography.bodyPrimary.copy(color = colors.textPrimary),
         cursorBrush = SolidColor(colors.accent),
         decorationBox = { field ->
-            Box {
-                if (value.text.isEmpty()) {
-                    Text(mode.placeholder(), color = colors.textSecondary, style = WeiboTypography.bodyPrimary)
-                }
-                field()
-            }
+            CapsuleInputDecoration(interaction, mode.placeholder().takeIf { value.text.isEmpty() }, field = field)
         },
     )
 }

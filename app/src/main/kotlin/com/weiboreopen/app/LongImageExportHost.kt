@@ -50,7 +50,7 @@ internal fun AppWorkspace.exportLongImage(
                 notice("内容超出长图生成上限，未保存")
                 return@launch
             }
-        repository.saveImageBytes(png, "weibo_${post.id}.png").collect { state ->
+        repository.saveImageBytes(png, "VeBo_${post.id}.png").collect { state ->
             when (state) {
                 is SaveProgress.Saved -> notice("长图已保存到系统相册")
                 is SaveProgress.Failed -> notice(userFailureMessage(state.reason, "长图未保存，请重试"))

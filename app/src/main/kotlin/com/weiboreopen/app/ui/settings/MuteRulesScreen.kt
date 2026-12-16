@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -35,6 +34,7 @@ import com.weiboreopen.app.design.WeiboButton
 import com.weiboreopen.app.design.WeiboButtonVariant
 import com.weiboreopen.app.design.WeiboDestructiveDialog
 import com.weiboreopen.app.design.WeiboTypography
+import com.weiboreopen.app.ui.components.CapsuleTextField
 import com.weiboreopen.core.engine.MuteRule
 import com.weiboreopen.core.engine.MuteRuleBackup
 import kotlinx.coroutines.launch
@@ -122,6 +122,8 @@ private fun BackupMenu(
     }
 }
 
+private val BackupInputLines = 3..6
+
 @Composable
 private fun ImportMuteRulesDialog(
     onDismiss: () -> Unit,
@@ -138,16 +140,15 @@ private fun ImportMuteRulesDialog(
         text = {
             Column {
                 SettingsNote("粘贴之前导出的 JSON 备份。")
-                OutlinedTextField(
+                CapsuleTextField(
                     value = raw,
                     onValueChange = {
                         raw = it
                         error = null
                     },
-                    label = { Text("JSON 备份") },
-                    isError = error != null,
-                    minLines = 3,
-                    maxLines = 6,
+                    label = "JSON 备份",
+                    errorMessage = error,
+                    lines = BackupInputLines,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 error?.let { Text(it, style = WeiboTypography.caption, color = colors.danger) }

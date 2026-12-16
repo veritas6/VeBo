@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +58,7 @@ import com.weiboreopen.app.design.WeiboLoadingSkeleton
 import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.design.rememberReducedMotion
+import com.weiboreopen.app.ui.components.CapsuleTextField
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIconButton
 import com.weiboreopen.app.ui.settings.SettingsSection
@@ -425,13 +425,7 @@ internal fun GroupNameDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("保存将向微博提交当前账号的分组变更。")
-                OutlinedTextField(
-                    name,
-                    { name = it },
-                    Modifier.fillMaxWidth(),
-                    label = { Text("分组名称") },
-                    singleLine = true,
-                )
+                CapsuleTextField(name, { name = it }, label = "分组名称")
             }
         },
         confirmButton = {

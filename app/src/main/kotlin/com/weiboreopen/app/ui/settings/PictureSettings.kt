@@ -1,7 +1,6 @@
 package com.weiboreopen.app.ui.settings
 
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,6 +11,7 @@ import com.weiboreopen.app.design.MagneticSegmentedControl
 import com.weiboreopen.app.design.WeiboButton
 import com.weiboreopen.app.design.WeiboButtonVariant
 import com.weiboreopen.app.design.WeiboHairlineDivider
+import com.weiboreopen.app.ui.components.CapsuleTextField
 import com.weiboreopen.core.LongImageMediaMode
 import com.weiboreopen.core.PictureReadingPreferences
 import com.weiboreopen.core.engine.normalizedAlbumName
@@ -22,8 +22,16 @@ internal fun PictureSettings(
     update: ((PictureReadingPreferences) -> PictureReadingPreferences) -> Unit,
 ) {
     SettingsSection("图片与保存") {
+        PreferenceLabel("图片清晰度")
+        MagneticSegmentedControl(
+            labels = listOf("原图", "标清"),
+            selectedIndex = if (prefs.viewOriginal) 0 else 1,
+            onSelect = { index -> update { it.copy(viewOriginal = index == 0) } },
+        )
+        SettingsNote("打开图片时使用。标清更省流量，没有标清图时显示原图。")
+        WeiboHairlineDivider()
         ReadingSwitch("优先加载小图", prefs.preferSmallImages) { value -> update { it.copy(preferSmallImages = value) } }
-        SettingsNote("列表使用服务端提供的小图，打开大图仍优先高清；缺少小图时回退。")
+        SettingsNote("只影响列表缩略图。")
         WeiboHairlineDivider()
         ReadingSwitch("列表自动播放动图", prefs.animateFeedImages) { value -> update { it.copy(animateFeedImages = value) } }
         WeiboHairlineDivider()
@@ -73,12 +81,11 @@ private fun AlbumRow(
             onDismissRequest = { editing = false },
             title = { Text(title) },
             text = {
-                OutlinedTextField(
+                CapsuleTextField(
                     name,
                     { name = it },
-                    singleLine = true,
-                    label = { Text("相册名称") },
-                    isError = !valid,
+                    label = "相册名称",
+                    errorMessage = if (valid) null else "相册名称无效",
                 )
             },
             confirmButton = {

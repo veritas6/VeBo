@@ -3,7 +3,6 @@ package com.weiboreopen.app
 import android.content.Intent
 import android.content.pm.PackageManager
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -20,7 +19,7 @@ class LauncherIconTest {
         val entries = app.packageManager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
         assertEquals(
             listOf("${app.packageName}.DefaultLauncher"),
-            entries.map { it.activityInfo.name }.filterNot { it.endsWith(".StartupTrialActivity") },
+            entries.map { it.activityInfo.name },
         )
     }
 
@@ -34,9 +33,9 @@ class LauncherIconTest {
             icon.select(app)
             assertEquals(icon, LauncherIcon.current(app))
             val entries = pm.queryIntentActivities(intent, flags)
-            val ordinary = entries.filterNot { it.activityInfo.name.endsWith(".StartupTrialActivity") }.single()
+            val ordinary = entries.single()
             assertEquals(icon.drawable, ordinary.activityInfo.icon)
-            assertTrue(entries.any { it.activityInfo.name.endsWith(".StartupTrialActivity") })
+            assertEquals("${app.packageName}.${icon.name}Launcher", ordinary.activityInfo.name)
             val shares =
                 listOf(
                     Intent.ACTION_SEND to "text/plain",

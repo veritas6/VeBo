@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -35,6 +36,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+
+internal val LocalTabPosition = compositionLocalOf<(() -> Float)?> { null }
+internal val LocalDockPosition = compositionLocalOf<(() -> Float)?> { null }
 
 private val SegmentedTrackLight = Color(0xFFEFF3F6)
 private const val SEGMENT_SHADOW_ALPHA = 0.06f
@@ -73,7 +77,7 @@ fun MagneticSegmentedControl(
 
     val indicator =
         if (selectedWidth > 0) {
-            Modifier.segmentIndicator(selectedStart, selectedWidth, reducedMotion, floatingDock)
+            Modifier.segmentIndicator(selectedStart, selectedWidth, reducedMotion, floatingDock, labels.size)
         } else {
             Modifier
         }
@@ -169,7 +173,9 @@ private fun Modifier.segmentIndicator(
     width: Int,
     reducedMotion: Boolean,
     floatingDock: Boolean,
+    count: Int,
 ): Modifier {
+    val position = if (floatingDock) LocalDockPosition.current else LocalTabPosition.current
     val spec = Motion.springOrSnap<Float>(Motion.Snappy, reducedMotion)
     val animatedStart by animateFloatAsState(start.toFloat(), spec, label = "Segment start")
     val animatedWidth by animateFloatAsState(width.toFloat(), spec, label = "Segment width")
@@ -182,9 +188,10 @@ private fun Modifier.segmentIndicator(
             else -> colors.surface
         }
     return drawBehind {
-        val filledWidth = animatedWidth.coerceAtLeast(0f)
-        val left =
-            if (layoutDirection == LayoutDirection.Ltr) animatedStart else size.width - animatedStart - filledWidth
+        // The floating dock has equal-weight slots. Read the pager only in draw, without an extra spring.
+        val filledWidth = if (position == null) animatedWidth.coerceAtLeast(0f) else size.width / count
+        val offset = position?.let { it().coerceIn(0f, count - 1f) * filledWidth } ?: animatedStart
+        val left = if (layoutDirection == LayoutDirection.Ltr) offset else size.width - offset - filledWidth
         val inset = if (floatingDock) 2.dp.toPx() else 1.dp.toPx()
         val pillWidth = (filledWidth - 2 * inset).coerceAtLeast(0f)
         val pillHeight = (size.height - 2 * inset).coerceAtLeast(0f)

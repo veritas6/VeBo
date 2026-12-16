@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.SnackbarDuration
@@ -118,7 +119,10 @@ fun StatusCard(
         modifier
             .fillMaxWidth()
             .then(removal)
-            .background(LocalWeiboColors.current.surface),
+            .background(LocalWeiboColors.current.surface)
+            .clickable(enabled = !removalPending, onClickLabel = "查看微博详情") {
+                actions.onOpenDetail(item.id)
+            },
     ) {
         header?.invoke()
         StatusContent(
@@ -264,10 +268,10 @@ private fun StatusPostBody(
             Modifier.animateContentSize(animateSize).alpha(layout.textAlpha),
             verticalArrangement = Arrangement.spacedBy(WeiboSpacing.xSmall),
         ) {
-            StatusBody(item, actions, layout.maxLines, layout.presentation)
+            StatusBody(item, actions, layout)
         }
         StatusMedia(item, actions)
-        StatusQuoteBlock(item.quote, actions, layout.textAlpha)
+        StatusQuoteBlock(item.quote, actions, layout)
     }
 }
 
@@ -292,6 +296,7 @@ private fun FeedAuthorHeaderRow(
         Row(
             Modifier
                 .weight(1f)
+                .wrapContentWidth(Alignment.Start)
                 .alpha(textAlpha)
                 .clickable(enabled = enabled, onClickLabel = "打开作者主页") {
                     actions.text.onUserClick(item.author.id.ifBlank { item.author.name })
@@ -326,30 +331,48 @@ private fun FeedAuthorHeaderRow(
 private fun StatusBody(
     item: StatusCardItem,
     actions: StatusCardActions,
-    maxLines: Int,
-    presentation: StatusBodyPresentation,
+    layout: StatusLayoutSpec,
 ) {
-    var overflow by remember(item.id, item.spans, maxLines) { mutableStateOf(false) }
+    val presentation = layout.presentation
+    var overflow by remember(item.id, item.spans, layout.maxLines) { mutableStateOf(false) }
     RichStatusText(
         item.spans,
         actions.text,
         modifier =
             if (presentation.showEngagement) {
-                Modifier.clickable(onClickLabel = "打开微博正文") {
+                Modifier.clickable(enabled = layout.enabled, onClickLabel = "打开微博正文") {
                     actions.onOpenDetail(item.id)
                 }
             } else {
                 Modifier
             },
-        maxLines = maxLines,
-        onOverflowChanged = { overflow = it },
+        maxLines = if (item.inlineText?.expanded == true) Int.MAX_VALUE else layout.maxLines,
+        onTextLayout = { overflow = it.hasVisualOverflow || it.lineCount > layout.maxLines },
     )
     val colors = LocalWeiboColors.current
     when {
         presentation.fullTextError != null -> InlineAction("全文加载失败，重试", onClick = presentation.onRetryLongText)
         presentation.fullTextLoading -> Text("正在载入全文…", color = colors.textSecondary, style = WeiboTypography.caption)
-        presentation.expandable || overflow -> InlineAction("展开全文") { actions.onOpenDetail(item.id) }
+        presentation.showEngagement && (presentation.expandable || overflow) -> {
+            FullTextAction(item.inlineText, layout.enabled) { actions.onOpenDetail(item.id) }
+        }
     }
+}
+
+@Composable
+private fun FullTextAction(
+    inline: InlineFullText?,
+    enabled: Boolean,
+    openDetail: () -> Unit,
+) {
+    val label =
+        when {
+            inline?.loading == true -> "正在载入全文…"
+            inline?.failed == true -> "全文加载失败，重试"
+            inline?.expanded == true -> "收起"
+            else -> "展开全文"
+        }
+    InlineAction(label, enabled = enabled && inline?.loading != true, onClick = inline?.onToggle ?: openDetail)
 }
 
 @Composable
@@ -531,15 +554,15 @@ private fun StatusMedia(
 private fun StatusQuoteBlock(
     quote: StatusQuote?,
     actions: StatusCardActions,
-    textAlpha: Float,
+    layout: StatusLayoutSpec,
 ) {
     if (quote == null) return
     val colors = LocalWeiboColors.current
     val shape = RoundedCornerShape(12.dp)
-    val open = if (quote is StatusQuote.Visible) actions.onOpenRepostDetail else null
+    val open = actions.onOpenRepostDetail ?: actions.onOpenDetail
     val click =
-        if (open != null && quote is StatusQuote.Visible) {
-            Modifier.clickable(onClickLabel = "打开原微博") { open(quote.status.id) }
+        if (quote is StatusQuote.Visible) {
+            Modifier.clickable(enabled = layout.enabled, onClickLabel = "打开原微博") { open(quote.status.id) }
         } else {
             Modifier
         }
@@ -563,16 +586,16 @@ private fun StatusQuoteBlock(
                 )
             is StatusQuote.Visible -> {
                 val status = quote.status
-                QuoteAuthorLine(status.author, textAlpha) {
+                QuoteAuthorLine(status.author, layout.textAlpha) {
                     actions.text.onUserClick(status.author.id.ifBlank { status.author.name })
                 }
                 RichStatusText(
                     status.spans,
                     actions.text,
-                    modifier = Modifier.alpha(textAlpha),
+                    modifier = Modifier.alpha(layout.textAlpha),
                     style = LocalReaderStyle.current.scaledBodySecondary().copy(color = colors.textPrimary),
                 )
-                if (status.isLongText) InlineAction("展开全文") { actions.onOpenDetail(status.id) }
+                if (status.isLongText) FullTextAction(status.inlineText, layout.enabled) { open(status.id) }
                 StatusMedia(status, actions)
             }
         }

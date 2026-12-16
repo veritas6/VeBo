@@ -1,8 +1,8 @@
 package com.weiboreopen.app.ui.detail
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,6 +41,7 @@ import com.weiboreopen.app.design.WeiboButton
 import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
+import com.weiboreopen.app.ui.components.CapsuleInputDecoration
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIconButton
 import kotlinx.coroutines.launch
@@ -160,7 +161,7 @@ private fun QuickReplyField(
 ) {
     val focus = remember { FocusRequester() }
     val colors = LocalWeiboColors.current
-    val shape = RoundedCornerShape(WeiboRadius.capsule)
+    val interaction = remember { MutableInteractionSource() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(focus) {
         focus.requestFocus()
@@ -172,6 +173,7 @@ private fun QuickReplyField(
     ) {
         BasicTextField(
             value = draft,
+            interactionSource = interaction,
             enabled = !sending,
             onValueChange = onChange,
             modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "评论内容" },
@@ -181,18 +183,11 @@ private fun QuickReplyField(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { onSubmit?.invoke() }),
             decorationBox = { inner ->
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .background(colors.surfaceElevated, shape)
-                        .border(1.dp, colors.accent, shape)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (draft.isEmpty()) Text("写评论…", style = WeiboTypography.labelMedium, color = colors.textSecondary)
-                    inner()
-                }
+                CapsuleInputDecoration(
+                    interaction,
+                    "写评论…".takeIf { draft.isEmpty() },
+                    field = inner,
+                )
             },
         )
         if (onExpand != null) SocialIconButton(SocialGlyph.Expand, onExpand, enabled = !sending)

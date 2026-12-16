@@ -53,6 +53,7 @@ import com.weiboreopen.app.design.rememberWeiboHaptics
 import com.weiboreopen.app.design.swipeUnderlay
 import com.weiboreopen.app.ui.components.EngagementButton
 import com.weiboreopen.app.ui.components.LikeEngagementButton
+import com.weiboreopen.app.ui.components.LocalReadingSelectionEnabled
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIconButton
 import com.weiboreopen.app.ui.components.StatusAction
@@ -140,7 +141,6 @@ fun StatusDetailScreen(
             SwipeBackOptions(
                 enabled = swipeBackEnabled,
                 allowFullWidthSwipe = true,
-                allowLeftSwipe = true,
             ),
     ) { exit ->
         WeiboAdaptiveContainer(
@@ -151,7 +151,9 @@ fun StatusDetailScreen(
         ) {
             Column(Modifier.fillMaxSize()) {
                 DetailHeader(exit, actions.onOpenMoreSheet)
-                DetailList(state, actions, listState, Modifier.weight(1f))
+                CompositionLocalProvider(LocalReadingSelectionEnabled provides active) {
+                    DetailList(state, actions, listState, Modifier.weight(1f))
+                }
                 if (item != null) DetailQuickBar(item.status, state, actions)
             }
         }
@@ -160,7 +162,7 @@ fun StatusDetailScreen(
     val floorState = state.subFloor
     if (item != null && floor != null && floorState != null) {
         CompositionLocalProvider(LocalSwipeUnderlay provides floorUnderlay) {
-            SubFloorSheet(floor, floorState, commentInteractions(item.status.id, actions))
+            SubFloorSheet(floor, floorState, commentInteractions(item.status.id, actions), active = active)
         }
     }
     if (editor != null) {
@@ -245,6 +247,7 @@ private fun StatusTabList(
     val status = detail.status
     val interactions = remember(status.id, actions) { commentInteractions(status.id, actions) }
     val loadMoreComments = rememberCommentAppendAction(state, listState, actions.comments.onLoadMore)
+    RetainDetailTailOnResize(listState)
     LazyColumn(
         Modifier.fillMaxWidth(),
         state = listState,

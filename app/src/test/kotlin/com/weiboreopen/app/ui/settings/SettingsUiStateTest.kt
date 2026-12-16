@@ -7,7 +7,6 @@ import com.weiboreopen.core.engine.MuteRuleType.TOPIC
 import com.weiboreopen.core.engine.MuteRuleType.USER_ID
 import com.weiboreopen.core.engine.MuteRuleType.USER_NAME
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -22,7 +21,7 @@ class SettingsUiStateTest {
         assertEquals(ThemeMode.System, state.themeMode)
         assertEquals(FeedSortOrder.OldestFirst, state.defaultSortOrder)
         assertTrue(state.filterAds)
-        assertFalse(state.showDebugProbeEntry)
+        assertTrue(state.accounts.isEmpty())
     }
 
     @Test

@@ -48,10 +48,10 @@ data class SettingsUiState(
     val loggedIn: Boolean = false,
     val cacheSizeText: String? = null,
     val storageStats: CacheStorageStats = CacheStorageStats(),
-    val showDebugProbeEntry: Boolean = false,
     val readerPreferences: ReaderPreferences = ReaderPreferences(),
     val accounts: List<AccountSummary> = emptyList(),
     val activeAccountName: String? = null,
+    val project: ProjectUi = ProjectUi(),
 ) {
     val displayCacheSize: String
         get() = cacheSizeText ?: if (storageStats.measured) formatStorageBytes(storageStats.totalBytes) else "计算中…"
@@ -83,6 +83,10 @@ data class SettingsUiState(
 }
 
 sealed interface SettingsAction {
+    data class Project(
+        val command: ProjectCommand,
+    ) : SettingsAction
+
     data class ChangePalette(
         val palette: WeiboPalette,
     ) : SettingsAction
@@ -125,22 +129,6 @@ sealed interface SettingsAction {
     data object ClearImageCache : SettingsAction
 
     data object SignOut : SettingsAction
-
-    data object OpenDebugProbe : SettingsAction
-
-    data object OpenWeiboServiceAgreement : SettingsAction
-
-    data object OpenWeiboPrivacyPolicy : SettingsAction
-
-    data object OpenMessageHelp : SettingsAction
-
-    data object OpenMentionHelp : SettingsAction
-
-    data object OpenMessagePrivacyHelp : SettingsAction
-
-    data object OpenBlockingHelp : SettingsAction
-
-    data object OpenBlockedPostsHelp : SettingsAction
 
     data class ChangeFontScale(
         val scale: FontScale,

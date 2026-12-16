@@ -1,7 +1,5 @@
 package com.weiboreopen.app.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -9,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,11 +28,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.WeiboColors
-import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
 
-private const val MIN_OUTLINE_CONTRAST = 3f
+internal const val MIN_OUTLINE_CONTRAST = 3f
 private const val CONTRAST_OFFSET = 0.05f
 
 internal fun searchOutlineColor(colors: WeiboColors): Color =
@@ -63,26 +59,12 @@ internal fun CompactSearchField(
 ) {
     val colors = LocalWeiboColors.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val shape = RoundedCornerShape(WeiboRadius.capsule)
     var focused by remember { mutableStateOf(false) }
-    val pillBg = colors.surfaceElevated
-    val focusModifier =
-        if (focused) {
-            Modifier.border(
-                1.25.dp,
-                colors.accent.takeIf { contrastRatio(it, pillBg) >= MIN_OUTLINE_CONTRAST }
-                    ?: searchOutlineColor(colors),
-                shape,
-            )
-        } else {
-            Modifier
-        }
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = if (embedded) 44.dp else 48.dp)
-            .background(pillBg, shape)
-            .then(focusModifier)
+            .capsuleInputSurface(colors, focused)
             .padding(start = if (embedded) 12.dp else WeiboSpacing.large, end = WeiboSpacing.xSmall),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.small),

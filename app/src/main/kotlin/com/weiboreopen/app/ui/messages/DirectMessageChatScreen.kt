@@ -2,9 +2,10 @@ package com.weiboreopen.app.ui.messages
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.LocalWeiboColors
+import com.weiboreopen.app.design.PressMenuState
 import com.weiboreopen.app.design.WeiboAdaptiveContainer
 import com.weiboreopen.app.design.WeiboButton
 import com.weiboreopen.app.design.WeiboButtonVariant
@@ -62,8 +64,10 @@ import com.weiboreopen.app.design.WeiboEmptyState
 import com.weiboreopen.app.design.WeiboErrorState
 import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboLoadingSkeleton
+import com.weiboreopen.app.design.WeiboPressMenu
 import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.design.WeiboTypography
+import com.weiboreopen.app.ui.components.CapsuleInputDecoration
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.core.Author
 import com.weiboreopen.core.DirectMessageEntry
@@ -122,7 +126,7 @@ fun DirectMessageChatScreen(
                         onOpenWebMessages = onOpenWebMessages,
                         onCopySummary = onCopyMessage,
                     ),
-                actions = ChatBubbleActions(onCopyMessage, onDeleteMessage),
+                actions = ChatBubbleActions(onCopyMessage, onDeleteMessage, onOpenLink),
                 modifier = Modifier.weight(1f),
             )
             error?.let {
@@ -155,6 +159,7 @@ private data class ChatHistoryState(
 private data class ChatBubbleActions(
     val onCopy: ((String) -> Unit)? = null,
     val onDelete: ((DirectMessageEntry) -> Unit)? = null,
+    val onOpen: ((String) -> Unit)? = null,
 )
 
 @Composable
@@ -200,7 +205,12 @@ private fun ChatMessages(
 ) {
     val scroll = rememberLazyListState()
     LaunchedEffect(messages.lastOrNull()?.id, history.sentRefreshFailed) {
-        if (messages.isNotEmpty() || history.sentRefreshFailed) scroll.scrollToItem(0)
+        val latest = messages.lastOrNull()
+        val nearBottom = scroll.firstVisibleItemIndex <= 1
+        val followLatest = latest != null && (latest.fromSelf || nearBottom)
+        if (history.sentRefreshFailed || followLatest) {
+            scroll.scrollToItem(0)
+        }
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val bubbleMax = maxWidth * CHAT_BUBBLE_WIDTH
@@ -250,16 +260,6 @@ private fun ChatHistoryFeedback(history: ChatHistoryState) {
     }
 }
 
-private val SummaryUrlPattern = Regex("https?://[^\\s\\u4e00-\\u9fff<>\"')）\\]]+")
-
-internal fun extractDirectSummaryUrl(text: String): String? =
-    SummaryUrlPattern
-        .find(text)
-        ?.value
-        ?.trimEnd('.', ',', ';', ':', '!', '?', '。', '，', '；', '：', '！', '？')
-        ?.replaceFirst("http://", "https://", ignoreCase = true)
-        ?.takeIf { it.startsWith("https://", ignoreCase = true) }
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatFallbackSummaryCard(
@@ -268,7 +268,7 @@ private fun ChatFallbackSummaryCard(
 ) {
     val colors = LocalWeiboColors.current
     val shape = RoundedCornerShape(WeiboRadius.panel)
-    val linkUrl = remember(summary.lastText) { extractDirectSummaryUrl(summary.lastText) }
+    val linkUrl = summary.links.firstOrNull()?.url
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -285,9 +285,10 @@ private fun ChatFallbackSummaryCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("最新消息摘要", style = WeiboTypography.caption, color = colors.textSecondary)
-            Text(summary.lastText, style = WeiboTypography.bodyPrimary, color = colors.textPrimary)
+            val heading = summary.singleLink?.let { "${summary.peer.name} · ${it.label}" } ?: summary.preview
+            Text(heading, style = WeiboTypography.bodyPrimary, color = colors.textPrimary)
             Text(
-                "网页私信接口未返回该官方或服务会话的完整历史记录，以上为列表中的最新一条摘要。",
+                "未返回历史记录，仅显示会话列表里的最新消息。",
                 style = WeiboTypography.bodySecondary,
                 color = colors.textSecondary,
             )
@@ -342,7 +343,7 @@ private fun ChatBubble(
     val colors = LocalWeiboColors.current
     val hapticsEnabled = LocalReaderStyle.current.mediaReading.hapticsEnabled
     val hasActions = actions.onCopy != null || actions.onDelete != null
-    var menuOpen by remember(entry.id) { mutableStateOf(false) }
+    val menu = remember(entry.id) { PressMenuState() }
     var confirmDelete by remember(entry.id) { mutableStateOf(false) }
     val shape = chatBubbleShape(entry.fromSelf)
     Column(
@@ -351,38 +352,26 @@ private fun ChatBubble(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         MessageTime(entry.createdAt, Modifier.align(Alignment.CenterHorizontally))
-        Box {
-            val interaction =
-                if (hasActions) {
-                    Modifier.combinedClickable(
-                        onClick = {},
-                        onLongClick = { menuOpen = true },
-                        onLongClickLabel = "消息操作",
-                        hapticFeedbackEnabled = hapticsEnabled,
-                    )
-                } else {
+        Box(if (hasActions) menu.pressObserver else Modifier) {
+            MessageBubbleBody(
+                entry = entry,
+                onOpen = actions.onOpen,
+                onMenu = if (hasActions) menu::open else null,
+                hapticsEnabled = hapticsEnabled,
+                modifier =
                     Modifier
-                }
-            Text(
-                entry.text,
-                Modifier
-                    .widthIn(max = maxWidth)
-                    .clip(shape)
-                    .background(if (entry.fromSelf) colors.accent else colors.surfaceElevated, shape)
-                    .then(interaction)
-                    .padding(horizontal = 13.dp, vertical = 9.dp),
-                style = WeiboTypography.bodyPrimary,
-                color = if (entry.fromSelf) colors.onAccent else colors.textPrimary,
+                        .widthIn(max = maxWidth)
+                        .clip(shape)
+                        .background(if (entry.fromSelf) colors.accent else colors.surfaceElevated, shape),
             )
             if (hasActions) {
                 ChatBubbleMenu(
-                    menuOpen = menuOpen,
+                    menu = menu,
                     confirmDelete = confirmDelete,
                     actions = actions,
                     entry = entry,
-                    onMenuDismiss = { menuOpen = false },
                     onRequestDelete = {
-                        menuOpen = false
+                        menu.dismiss()
                         confirmDelete = true
                     },
                     onDismissDelete = { confirmDelete = false },
@@ -392,24 +381,22 @@ private fun ChatBubble(
     }
 }
 
-@Suppress("LongParameterList") // Coordinates popup menu and destructive confirmation for a single bubble.
 @Composable
-private fun ChatBubbleMenu(
-    menuOpen: Boolean,
+private fun BoxScope.ChatBubbleMenu(
+    menu: PressMenuState,
     confirmDelete: Boolean,
     actions: ChatBubbleActions,
     entry: DirectMessageEntry,
-    onMenuDismiss: () -> Unit,
     onRequestDelete: () -> Unit,
     onDismissDelete: () -> Unit,
 ) {
     val colors = LocalWeiboColors.current
-    WeiboDropdownMenu(menuOpen, onMenuDismiss) {
+    WeiboPressMenu(menu) {
         actions.onCopy?.let { onCopy ->
             DropdownMenuItem(
                 text = { Text("复制") },
                 onClick = {
-                    onMenuDismiss()
+                    menu.dismiss()
                     onCopy(entry.text)
                 },
             )
@@ -436,6 +423,17 @@ private fun ChatBubbleMenu(
     }
 }
 
+private fun Modifier.sendOnEnter(send: () -> Unit): Modifier =
+    onPreviewKeyEvent { event ->
+        when (event.key) {
+            Key.Enter, Key.NumPadEnter -> {
+                if (event.type == KeyEventType.KeyUp) send()
+                true
+            }
+            else -> false
+        }
+    }
+
 @Composable
 private fun ChatInput(
     draft: String,
@@ -457,22 +455,12 @@ private fun ChatInput(
         val enterSends = LocalReaderStyle.current.mediaReading.directMessageEnterSends
         val canSend = !sending && draft.isNotBlank()
         val send = { if (canSend) onSend() }
-        val inputModifier =
-            if (enterSends) {
-                Modifier.onPreviewKeyEvent { event ->
-                    if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
-                        if (event.type == KeyEventType.KeyUp) send()
-                        true
-                    } else {
-                        false
-                    }
-                }
-            } else {
-                Modifier
-            }
+        val inputModifier = if (enterSends) Modifier.sendOnEnter(send) else Modifier
         // Keep the saved scroller orientation local to the input mode.
         key(enterSends) {
+            val interaction = remember { MutableInteractionSource() }
             BasicTextField(
+                interactionSource = interaction,
                 value = draft,
                 onValueChange = onChange,
                 modifier = Modifier.weight(1f).then(inputModifier).semantics { contentDescription = "私信内容" },
@@ -482,7 +470,14 @@ private fun ChatInput(
                 keyboardActions = if (enterSends) KeyboardActions(onSend = { send() }) else KeyboardActions.Default,
                 textStyle = WeiboTypography.bodyPrimary.copy(color = colors.textPrimary),
                 cursorBrush = SolidColor(colors.accent),
-                decorationBox = { inner -> ChatInputDecoration(draft.isEmpty(), inner) },
+                decorationBox = { inner ->
+                    CapsuleInputDecoration(
+                        interaction,
+                        "写私信…".takeIf { draft.isEmpty() },
+                        multiline = !enterSends,
+                        field = inner,
+                    )
+                },
             )
         }
         Button(
@@ -501,25 +496,5 @@ private fun ChatInput(
         ) {
             Text(if (sending) "发送中" else "发送", style = WeiboTypography.labelMedium)
         }
-    }
-}
-
-@Composable
-private fun ChatInputDecoration(
-    empty: Boolean,
-    inner: @Composable () -> Unit,
-) {
-    val colors = LocalWeiboColors.current
-    val shape = RoundedCornerShape(WeiboRadius.capsule)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .background(colors.surfaceElevated, shape)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        if (empty) Text("写私信…", style = WeiboTypography.bodyPrimary, color = colors.textSecondary)
-        inner()
     }
 }

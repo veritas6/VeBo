@@ -240,10 +240,12 @@ internal class AppWorkspace(
     private val engagementWrites = mutableSetOf<Pair<String, StatusAction>>()
     private var reflectedPublications = 0
     val cardItems = LruCache<Pair<Status, EmojiCatalog?>, StatusCardItem>(CARD_CACHE_SIZE)
+    val timelineText = LruCache<TimelineTextKey, TimelineTextState>(CARD_CACHE_SIZE)
     val positions = mutableMapOf<String, LazyListState>()
     val relationLists = mutableMapOf<AppPage.Relations, RelationListOwner>()
     val detailPages = IdentityHashMap<AppPage.Detail, DetailState>()
     val searchPages = IdentityHashMap<AppPage.Search, DiscoveryState>()
+    val profilePages = IdentityHashMap<AppPage.Profile, ProfileState>()
     val messagePage: MessagesStateOwner
         get() = messageOwner ?: createMessagePage().also { messageOwner = it }
     private var messageOwner: MessagesStateOwner? = null
@@ -282,6 +284,7 @@ internal class AppWorkspace(
             is AppPage.Relations -> if (page !in remaining) relationLists.remove(page)
             is AppPage.Detail -> detailPages.remove(page)?.close()
             is AppPage.Search -> searchPages.remove(page)?.close()
+            is AppPage.Profile -> profilePages.remove(page)?.close()
             else -> Unit
         }
     }
@@ -296,12 +299,15 @@ internal class AppWorkspace(
         specialFollows.clear()
         engagementWrites.clear()
         cardItems.evictAll()
+        timelineText.evictAll()
         authors.clear()
         relationLists.clear()
         detailPages.values.forEach(DetailState::close)
         detailPages.clear()
         searchPages.values.forEach(DiscoveryState::close)
         searchPages.clear()
+        profilePages.values.forEach(ProfileState::close)
+        profilePages.clear()
         closeMessagePage()
     }
 
@@ -460,7 +466,10 @@ internal class AppWorkspace(
         }
     }
 
-    fun openLink(url: String) {
+    fun openLink(
+        url: String,
+        preferExternalApp: Boolean = false,
+    ) {
         if (model.isFixtureAccountTrial) {
             notice("隔离试次不访问外部网页")
             return
@@ -471,7 +480,7 @@ internal class AppWorkspace(
             return
         }
         try {
-            if (model.readerPreferences.value.useCustomTabs) {
+            if (!preferExternalApp && model.readerPreferences.value.useCustomTabs) {
                 val colorScheme =
                     when (model.state.value.appearance) {
                         Appearance.System -> CustomTabsIntent.COLOR_SCHEME_SYSTEM

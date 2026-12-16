@@ -23,9 +23,19 @@ internal fun StatusEntity.toStatus(): Status =
             null,
         )
 
+internal fun Status.samePost(other: Status): Boolean =
+    id.isNotBlank() &&
+        id == other.id &&
+        mblogId.isNotBlank() &&
+        mblogId == other.mblogId &&
+        (author.id.isBlank() || other.author.id.isBlank() || author.id == other.author.id)
+
+internal val Status.hasFullText: Boolean
+    get() = details.isLongText && details.isLongTextExpanded && text.isNotBlank() && !isDeleted
+
 internal fun Status.withCachedLongText(cached: Status?): Status {
-    if (cached == null || !details.isLongText || details.isLongTextExpanded) return this
-    val sameRevision = cached.details.isLongTextExpanded && editCount == cached.editCount
+    if (cached == null || !details.isLongText || hasFullText) return this
+    val sameRevision = !isDeleted && cached.hasFullText && samePost(cached) && editCount == cached.editCount
     val useCachedMedia = media.size < cached.media.size
     return if (sameRevision) {
         copy(

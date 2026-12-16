@@ -220,8 +220,25 @@ internal class FixtureWrites(
         val parentId = fields["cid"].takeIf { reply }
         val parent = findComment(parentId)
         val valid = statusId != null && post(statusId) != null && !text.isNullOrBlank() && (!reply || parent != null)
-        if (!valid) return null
-        return storeComment(requireNotNull(statusId), requireNotNull(text), parent, fields["is_repost"] == "1")
+        val pictureId = fields["pic_id"]?.takeIf(String::isNotBlank)
+        val validPicture = pictureId == null || (!reply && pictureId in uploaded)
+        if (!valid || !validPicture) return null
+        val pictures =
+            if (pictureId == null) {
+                emptyMap()
+            } else {
+                mapOf(
+                    "pic_ids" to JsonArray(listOf(JsonPrimitive(pictureId))),
+                    "pic_infos" to fixturePictures(listOf(pictureId)),
+                )
+            }
+        return storeComment(
+            requireNotNull(statusId),
+            requireNotNull(text),
+            parent,
+            fields["is_repost"] == "1",
+            pictures,
+        )
     }
 
     private fun storeComment(
@@ -229,11 +246,12 @@ internal class FixtureWrites(
         text: String,
         parent: JsonElement?,
         alsoRepost: Boolean,
+        pictures: Map<String, JsonElement>,
     ): JsonElement {
         val comment =
             JsonObject(
                 fixtureObject("id" to (nextId++).toString(), "text_raw" to text, "created_at" to FIXTURE_DATE) +
-                    mapOf("user" to fixtures.localUser) +
+                    mapOf("user" to fixtures.localUser) + pictures +
                     (parent?.let { mapOf("reply_comment" to it) } ?: emptyMap()),
             )
         val parentId = parent.fields.text("id")

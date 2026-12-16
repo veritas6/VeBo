@@ -81,6 +81,17 @@ class ReaderPreferencesTest {
     }
 
     @Test
+    fun `legacy feed preferences keep previews until full text is explicitly enabled`() {
+        val storage = preferences(mutableMapOf("preferences" to """{"feedReading":{"fastScroll":true}}"""))
+        val store = hydrated(storage)
+        assertFalse(store.preferences.value.feedReading.expandFullText)
+        store.update { it.copy(feedReading = it.feedReading.copy(expandFullText = true)) }
+        val restored = hydrated(storage).preferences.value.feedReading
+        assertTrue(restored.expandFullText)
+        assertTrue(restored.fastScroll)
+    }
+
+    @Test
     fun `media and interaction choices survive store recreation`() {
         val storage = preferences(mutableMapOf())
         val store = hydrated(storage)
@@ -105,6 +116,7 @@ class ReaderPreferencesTest {
                         animateFeedImages = true,
                         loadImagesWhenIdle = true,
                         longImageMediaMode = LongImageMediaMode.Expanded,
+                        viewOriginal = false,
                     ),
             )
         store.update { it.copy(mediaReading = media) }
@@ -115,11 +127,64 @@ class ReaderPreferencesTest {
                     "preferences" to """{"mediaReading":{"pictures":{"saveOriginal":false}}}""",
                 ),
             )
-        assertEquals(
-            LongImageMediaMode.Thumbnail,
+        val legacyPictures =
             hydrated(legacy)
-                .preferences.value.mediaReading.pictures.longImageMediaMode,
-        )
+                .preferences.value.mediaReading.pictures
+        assertEquals("VeBo", legacyPictures.pictureAlbum)
+        assertEquals("VeBo", legacyPictures.videoAlbum)
+        assertTrue(legacyPictures.viewOriginal)
+        assertFalse(legacyPictures.saveOriginal)
+        assertEquals(LongImageMediaMode.Thumbnail, legacyPictures.longImageMediaMode)
+    }
+
+    @Test
+    fun `migrate each old default once and keep later explicit choices`() {
+        val defaults = PictureReadingPreferences()
+        assertEquals("VeBo", defaults.pictureAlbum)
+        assertEquals("VeBo", defaults.videoAlbum)
+        val choices = listOf("WeiboReopen" to "剪辑", "旅行" to "WeiboReopen", "WeiboReopen" to "WeiboReopen")
+        for ((picture, video) in choices) {
+            val values =
+                mutableMapOf(
+                    "preferences" to
+                        """
+                        {"fontScale":"Large","mediaReading":{"pictures":{
+                            "pictureAlbum":"$picture","videoAlbum":"$video"
+                        }}}
+                        """.trimIndent(),
+                )
+            val storage = preferences(values)
+            val store = hydrated(storage)
+            val migrated = store.preferences.value.mediaReading.pictures
+            assertEquals(if (picture == "旅行") picture else "VeBo", migrated.pictureAlbum)
+            assertEquals(if (video == "剪辑") video else "VeBo", migrated.videoAlbum)
+            assertFalse(values.getValue("preferences").contains("WeiboReopen"))
+            assertEquals(store.preferences.value, hydrated(storage).preferences.value)
+            store.update {
+                val chosen = migrated.copy(pictureAlbum = "WeiboReopen", videoAlbum = "WeiboReopen")
+                it.copy(mediaReading = it.mediaReading.copy(pictures = chosen))
+            }
+            val restored = hydrated(storage).preferences.value
+            assertEquals(FontScale.Large, restored.fontScale)
+            assertEquals("WeiboReopen", restored.mediaReading.pictures.pictureAlbum)
+            assertEquals("WeiboReopen", restored.mediaReading.pictures.videoAlbum)
+        }
+    }
+
+    @Test
+    fun `first edit after omitted album fields may select the former default`() {
+        val old = """{"mediaReading":{"pictures":{"viewOriginal":false}}}"""
+        val storage = preferences(mutableMapOf("preferences" to old))
+        hydrated(storage).update {
+            val pictures = it.mediaReading.pictures.copy(videoAlbum = "WeiboReopen")
+            it.copy(mediaReading = it.mediaReading.copy(pictures = pictures))
+        }
+        val restored =
+            hydrated(storage)
+                .preferences.value.mediaReading.pictures
+        assertEquals("VeBo", restored.pictureAlbum)
+        assertEquals("WeiboReopen", restored.videoAlbum)
+        assertFalse(restored.viewOriginal)
     }
 
     @Test
@@ -146,7 +211,7 @@ class ReaderPreferencesTest {
         )
         listOf("../other", "a/b", "..", "").forEach {
             assertEquals(
-                "WeiboReopen",
+                "VeBo",
                 com.weiboreopen.core.engine
                     .normalizedAlbumName(it),
             )

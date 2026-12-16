@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +55,7 @@ import com.weiboreopen.core.PostMedia
 private val GridGap = 3.dp
 private val CellShape = RoundedCornerShape(12.dp)
 private const val WIDESCREEN = 16f / 9f
+private const val SINGLE_MAX_WIDTH_DP = 360f
 private const val SINGLE_PORTRAIT_MAX_HEIGHT_DP = 196f
 private const val SINGLE_REGULAR_MAX_HEIGHT_DP = 224f
 
@@ -69,7 +70,17 @@ internal fun singleMediaPreviewWidth(
 internal val LocalTimelineImageMotion = compositionLocalOf<(() -> Boolean)?> { null }
 
 private fun singleTileWidth(media: PostMedia?): Modifier =
-    if (media != null) Modifier.widthIn(max = 360.dp) else Modifier
+    if (media != null) Modifier.widthIn(max = SINGLE_MAX_WIDTH_DP.dp) else Modifier
+
+private fun Modifier.previewSize(
+    single: Boolean,
+    aspect: Float,
+): Modifier =
+    if (single) {
+        wrapContentWidth(Alignment.Start).widthIn(max = singleMediaPreviewWidth(SINGLE_MAX_WIDTH_DP, aspect).dp)
+    } else {
+        this
+    }
 
 private const val PLAY_MARK_LEFT = 0.41f
 private const val PLAY_MARK_TOP = 0.32f
@@ -90,14 +101,15 @@ fun MediaGrid(
     val grid = remember(media) { ThumbnailGrid() }
     val geometry = LocalMediaGeometryCache.current
     val tiles = remember(media) { mediaTiles(media) }
-    val layout = mediaGridLayout(tiles.size)
-    if (layout.rows == 0) return
+    if (tiles.isEmpty()) return
+    val columns = mediaGridLayout(tiles.size).columns
+    val rows = remember(tiles) { tiles.chunked(columns) }
 
     Column(
         modifier = modifier.then(singleTileWidth(tiles.singleOrNull()?.media)),
         verticalArrangement = Arrangement.spacedBy(GridGap),
     ) {
-        for (row in tiles.chunked(layout.columns)) {
+        for (row in rows) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GridGap)) {
                 for (tile in row) {
                     key(tile.mediaIndex, tile.media) {
@@ -114,7 +126,7 @@ fun MediaGrid(
                         )
                     }
                 }
-                repeat(layout.columns - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -146,45 +158,41 @@ private fun MediaGridTile(
     val badge = tile.badge(metadata, sourceAspect)
     val thumbnail = rememberThumbnail(grid, tile.pictureIndex, picture?.url, bias, sourceAspect)
 
-    BoxWithConstraints(modifier) {
-        val previewWidth = if (single) singleMediaPreviewWidth(maxWidth.value, aspect).dp else maxWidth
-        Box(
-            modifier =
-                Modifier
-                    .widthIn(max = previewWidth)
-                    .aspectRatio(aspect)
-                    .then(admission.modifier)
-                    .thumbnailBounds(thumbnail)
-                    .clip(CellShape)
-                    .border(0.5.dp, LocalWeiboColors.current.borderSubtle, CellShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(onClickLabel = tile.actionLabel, role = Role.Button, onClick = onClick),
-        ) {
-            AsyncImage(
-                model = request,
-                contentDescription = tile.actionLabel,
-                modifier = Modifier.fillMaxSize(),
-                alignment = BiasAlignment(horizontalBias, bias.y),
-                contentScale = ContentScale.Crop,
-                onLoading = { logFixtureImage(asset, "started") { "scrolling=$scrolling" } },
-                onSuccess = { state ->
-                    logFixtureImage(asset, "completed") { "source=${state.result.dataSource}" }
-                    val image = state.result.image
-                    thumbnail?.previewKey = state.result.memoryCacheKey
-                    thumbnail?.aspect = mediaAspect(image.width, image.height)
-                    if (loadedAspect == null) {
-                        mediaAspect(image.width, image.height)?.let { measured ->
-                            geometry?.record(source, measured)
-                            loadedAspect = measured
-                        }
-                    }
-                },
-            )
-            if (video != null) PlayMark(Modifier.align(Alignment.Center))
-            if (badge != null) {
-                val corner = if (video == null) Alignment.BottomEnd else Alignment.TopEnd
-                TileBadge(badge, Modifier.align(corner).padding(6.dp))
-            }
+    Box(
+        modifier =
+            modifier
+                .previewSize(single, aspect)
+                .aspectRatio(aspect)
+                .then(admission.modifier)
+                .thumbnailBounds(thumbnail)
+                .clip(CellShape)
+                .border(0.5.dp, LocalWeiboColors.current.borderSubtle, CellShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable(onClickLabel = tile.actionLabel, role = Role.Button, onClick = onClick),
+    ) {
+        AsyncImage(
+            model = request,
+            contentDescription = tile.actionLabel,
+            modifier = Modifier.fillMaxSize(),
+            alignment = BiasAlignment(horizontalBias, bias.y),
+            contentScale = ContentScale.Crop,
+            onLoading = { logFixtureImage(asset, "started") { "scrolling=$scrolling" } },
+            onSuccess = { state ->
+                logFixtureImage(asset, "completed") { "source=${state.result.dataSource}" }
+                val image = state.result.image
+                thumbnail?.previewKey = state.result.memoryCacheKey
+                val measured = mediaAspect(image.width, image.height)
+                thumbnail?.aspect = measured
+                if (loadedAspect == null && measured != null) {
+                    geometry?.record(source, measured)
+                    loadedAspect = measured
+                }
+            },
+        )
+        if (video != null) PlayMark(Modifier.align(Alignment.Center))
+        if (badge != null) {
+            val corner = if (video == null) Alignment.BottomEnd else Alignment.TopEnd
+            TileBadge(badge, Modifier.align(corner).padding(6.dp))
         }
     }
 }

@@ -93,6 +93,11 @@ class StageOnePayloadsTest {
         val full = payloads.expandLongText(post, body).toEntity().toStatus()
         assertEquals("开头和全部正文", post.withCachedLongText(full).text)
         assertEquals("开头", post.copy(editCount = 2).withCachedLongText(full).text)
+        assertEquals(post, post.withCachedLongText(full.copy(id = "2")))
+        assertEquals(post, post.withCachedLongText(full.copy(mblogId = "another")))
+        assertEquals(post, post.withCachedLongText(full.copy(text = " ")))
+        assertEquals(post, post.withCachedLongText(full.copy(isDeleted = true)))
+        assertEquals(post, post.withCachedLongText(full.copy(details = full.details.copy(isLongText = false))))
     }
 
     @Test

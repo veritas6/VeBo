@@ -97,7 +97,7 @@ class ReadingOrderPositionTest {
                 Modifier.height(320.dp).fillMaxWidth(),
                 state = state,
                 reverseLayout = reverse.value,
-                contentPadding = PaddingValues(bottom = 88.dp),
+                contentPadding = PaddingValues(bottom = HomeDockPadding),
             ) {
                 items(entries, key = { "post:$it" }, contentType = { "post" }) { id ->
                     val adjustment = if (reverse.value && id == anchor?.statusId?.toInt()) 36 else 0
@@ -148,7 +148,7 @@ class ReadingOrderPositionTest {
                 Modifier.height(780.dp).fillMaxWidth(),
                 state = state,
                 reverseLayout = reverse.value,
-                contentPadding = PaddingValues(bottom = 88.dp),
+                contentPadding = PaddingValues(bottom = HomeDockPadding),
             ) {
                 if (reverse.value) item(key = "more", contentType = "page") { Box(Modifier.height(48.dp)) }
                 items(posts, key = { "post:$it" }, contentType = { "post" }) { id ->

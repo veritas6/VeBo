@@ -111,7 +111,10 @@ internal class SocialPayloads(
         peerUid: String? = null,
     ): List<DirectMessageEntry>? {
         val rows = messageRows(payload.content, "direct_messages", "messages", "list")
-        return rows?.mapComplete { message(it, ownUid, peerUid) }
+        // An unparseable non-empty response must not clear the cache or acknowledge a service thread.
+        if (rows == null) return null
+        val parsed = rows.mapNotNull { message(it, ownUid, peerUid) }.distinctBy { it.id }
+        return parsed.takeIf { rows.isEmpty() || it.isNotEmpty() }
     }
 
     fun sentMessage(payload: JsonElement): WeiboWriteResult {

@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,18 +20,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.ParallaxSwipeBackContainer
-import com.weiboreopen.app.design.SwipeBackOptions
 import com.weiboreopen.app.design.WeiboEmptyState
 import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.ui.discover.DiscoverAction
+import com.weiboreopen.app.ui.discover.DiscoverBrowsePositions
 import com.weiboreopen.app.ui.discover.DiscoverBrowseTab
 import com.weiboreopen.app.ui.discover.DiscoverLists
 import com.weiboreopen.app.ui.discover.DiscoverScreen
@@ -114,16 +112,12 @@ private fun SecondaryPageContent(
     key(page) {
         ParallaxSwipeBackContainer(
             onBack = back,
-            options =
-                SwipeBackOptions(
-                    allowFullWidthSwipe = page !is AppPage.Login,
-                ),
         ) { exit ->
             when (page) {
                 is AppPage.Detail, AppPage.GroupManager -> Unit
                 is AppPage.Profile ->
                     AppSecondary("用户主页", exit, actions = { ProfileShareMenu(page.uid) }) {
-                        ProfilePane(page.uid, state.online, canFetch, exit)
+                        ProfilePane(page, state.online, canFetch, exit)
                     }
                 is AppPage.Search -> AppSecondary("搜索微博", exit) { DiscoverPane(canFetch, page) }
                 is AppPage.DirectChat -> DirectChatPane(page.peer, page.fallbackSummary, exit)
@@ -133,7 +127,6 @@ private fun SecondaryPageContent(
                 AppPage.Saved -> MyInteractionsPane(exit, state.online, canFetch)
                 AppPage.AccountManager -> AccountManagePane(state, navigate, exit)
                 is AppPage.Login -> LoginPage(page.addAccount, state, exit)
-                AppPage.Probe -> ProbePage(state, navigate, exit)
             }
         }
     }
@@ -159,28 +152,9 @@ private fun LoginPage(
 }
 
 @Composable
-private fun ProbePage(
-    state: M0State,
-    navigate: (AppPage) -> Unit,
-    back: () -> Unit,
-) {
-    if (!BuildConfig.DEBUG) return
-    val app = LocalAppWorkspace.current
-    AppSecondary("M0 探针台", back, titleIcon = R.drawable.ic_probe) {
-        ProbeScreen(
-            state,
-            app.model,
-            onLogin = { navigate(AppPage.Login()) },
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-}
-
-@Composable
 private fun AppSecondary(
     title: String,
     back: () -> Unit,
-    titleIcon: Int? = null,
     actions: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -197,7 +171,6 @@ private fun AppSecondary(
                     back,
                     tint = colors.textPrimary,
                 )
-            titleIcon?.let { Icon(painterResource(it), contentDescription = null, modifier = Modifier.size(18.dp)) }
             Text(
                 title,
                 style = WeiboTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -213,6 +186,15 @@ private fun AppSecondary(
     }
 }
 
+// Keep loaded results and LazyListStates across tab changes, without starting observers before first entry.
+internal val LocalHomeDiscovery = staticCompositionLocalOf<Lazy<DiscoveryState>?> { null }
+
+@Composable
+internal fun rememberHomeDiscovery(app: AppWorkspace): Lazy<DiscoveryState> {
+    val scope = rememberSourceScope(app)
+    return remember(app, scope) { lazy { DiscoveryState(app, scope) } }
+}
+
 @Composable
 private fun DiscoverPane(
     canFetch: Boolean,
@@ -220,12 +202,11 @@ private fun DiscoverPane(
     retapTick: FeedRetap = FeedRetap(),
 ) {
     val app = LocalAppWorkspace.current
-    val scope = rememberSourceScope(app)
     val owner =
-        remember(app, route?.entryId, scope) {
-            if (route == null) {
-                DiscoveryState(app, scope)
-            } else {
+        if (route == null) {
+            (LocalHomeDiscovery.current ?: rememberHomeDiscovery(app)).value
+        } else {
+            remember(app, route.entryId) {
                 app.searchPages.getOrPut(route) {
                     val parent = app.scope.coroutineContext
                     DiscoveryState(app, CoroutineScope(parent + SupervisorJob(parent[Job])))
@@ -237,8 +218,9 @@ private fun DiscoverPane(
     val hideBrowse = prefs.hideSearchHotTopics && initialQuery != null
     val searchHistoryFlow = remember(app) { app.repository.observeSearchHistory() }
     val history by searchHistoryFlow.collectAsState(initial = emptyList())
-    LaunchedEffect(owner, canFetch, initialQuery) {
-        if (canFetch) owner.ensureLoaded(initialQuery)
+    val active = route != null || LocalHomePageActive.current
+    LaunchedEffect(owner, canFetch, initialQuery, active) {
+        if (canFetch && active) owner.ensureLoaded(initialQuery)
     }
     var handledRetap by remember(owner) { mutableStateOf(retapTick.sequence) }
     LaunchedEffect(retapTick.sequence) {
@@ -270,9 +252,11 @@ internal class DiscoveryState(
     private var userSearchJob: Job? = null
     private var searchRevision = 0L
     private val pendingFollows = mutableSetOf<String>()
-    private var hotFeedLoaded = false
+    private var hotFeedAttempted = false
+    private var usersAttempted = false
     private var initialized = false
-    private val browsePosition = LazyListState()
+    private val browsePositions = DiscoverBrowsePositions()
+    private val browsePosition get() = browsePositions[state.browseTab]
     private var postPosition by mutableStateOf(LazyListState())
     private var userPosition by mutableStateOf(LazyListState())
     private var searchBatch by mutableStateOf<CardBatch<List<Status>>?>(null)
@@ -296,6 +280,7 @@ internal class DiscoveryState(
                     ?.values
                     ?.toList()
                     .orEmpty(),
+                browsePositions = browsePositions,
             )
 
     init {
@@ -341,13 +326,16 @@ internal class DiscoveryState(
         when (action) {
             is DiscoverAction.SelectBrowseTab -> {
                 state = state.copy(browseTab = action.tab)
-                if (action.tab == DiscoverBrowseTab.HotFeed && !hotFeedLoaded) scope.launch { hotFeed() }
+                if (action.tab == DiscoverBrowseTab.HotFeed && !hotFeedAttempted) {
+                    hotFeedAttempted = true
+                    scope.launch { hotFeed() }
+                }
             }
             DiscoverAction.RefreshHotFeed -> scope.launch { hotFeed() }
             is DiscoverAction.SelectSearchTab -> {
                 state = state.copy(searchTab = action.tab)
                 val activeQuery = state.visibleSearchQuery
-                if (action.tab == SearchResultTab.Users && activeQuery != null && state.userResults.isEmpty()) {
+                if (action.tab == SearchResultTab.Users && activeQuery != null && !usersAttempted) {
                     searchUsers(activeQuery)
                 }
             }
@@ -375,11 +363,11 @@ internal class DiscoveryState(
 
     suspend fun hotFeed() {
         if (state.hotFeedLoading) return
+        hotFeedAttempted = true
         state = state.copy(hotFeedLoading = true, hotFeedError = null)
         state =
             when (val result = app.repository.hotFeed()) {
                 is WeiboResult.Success -> {
-                    hotFeedLoaded = true
                     state.copy(hotFeed = result.value.visiblePosts)
                 }
                 is WeiboResult.Failure -> state.copy(hotFeedError = "暂时无法读取热门动态")
@@ -392,6 +380,7 @@ internal class DiscoveryState(
         searchJob?.cancel()
         userSearchJob?.cancel()
         searchRevision++
+        usersAttempted = false
         postPosition = LazyListState()
         userPosition = LazyListState()
         state = state.beginSearch(trimmed)
@@ -410,6 +399,7 @@ internal class DiscoveryState(
     }
 
     private fun searchUsers(query: String) {
+        usersAttempted = true
         userSearchJob?.cancel()
         state = state.copy(usersSearching = true, usersError = null)
         userSearchJob =
@@ -455,7 +445,7 @@ internal class DiscoveryState(
 
 @Composable
 private fun ProfilePane(
-    requestedUid: String?,
+    route: AppPage.Profile?,
     online: Boolean,
     canFetch: Boolean,
     onSettings: () -> Unit,
@@ -463,10 +453,17 @@ private fun ProfilePane(
     val app = LocalAppWorkspace.current
     val scope = rememberSourceScope(app)
     val owner =
-        remember(app, requestedUid, scope) {
-            ProfileState(app, scope, requestedUid, online, onSettings)
+        if (route == null) {
+            remember(app, scope) { ProfileState(app, scope, null, online) }
+        } else {
+            app.profilePages.getOrPut(route) {
+                val parent = app.scope.coroutineContext
+                ProfileState(app, CoroutineScope(parent + SupervisorJob(parent[Job])), route.uid, online)
+            }
         }
-    LaunchedEffect(owner, canFetch, app.publishedCount) { if (canFetch) owner.load() }
+    LaunchedEffect(owner, canFetch, app.publishedCount) {
+        if (canFetch) owner.ensureLoaded(app.publishedCount)
+    }
     if (canFetch) {
         val profileId = owner.state.profile?.id
         val uiState =
@@ -476,30 +473,40 @@ private fun ProfilePane(
                 inProfileSearch = owner.search.timeline,
             )
         key(app) {
-            ProfileScreen(uiState, owner::perform, app.model.images)
+            ProfileScreen(uiState, { action ->
+                if (action == ProfileAction.OpenSettings) onSettings() else owner.perform(action)
+            }, app.model.images)
         }
     } else {
         WeiboEmptyState("登录后可以查看个人主页和收藏")
     }
 }
 
-private class ProfileState(
+internal class ProfileState(
     private val app: AppWorkspace,
     private val scope: CoroutineScope,
     private val requestedUid: String?,
     private val online: Boolean,
-    private val onSettings: () -> Unit,
 ) {
-    var state by mutableStateOf(ProfileUiState(tab = ProfileTab.Posts))
+    var state by mutableStateOf(ProfileUiState(tab = ProfileTab.Posts, profileLoading = true))
         private set
     private val next = mutableMapOf<ProfileTab, Int>()
     private var uid: String? = null
     val search = ProfileSearchPager(scope, app.repository::searchUserStatuses)
 
+    private var loadedAt: Int? = null
+
+    fun ensureLoaded(publishedCount: Int) {
+        if (loadedAt == publishedCount) return
+        loadedAt = publishedCount
+        scope.launch { load() }
+    }
+
+    fun close() = scope.cancel()
+
     fun perform(action: ProfileAction) {
         when (action) {
             ProfileAction.RetryProfile -> scope.launch { load() }
-            ProfileAction.OpenSettings -> onSettings()
             is ProfileAction.SelectTab -> {
                 state = state.copy(tab = action.tab)
                 if (action.tab !in next) scope.launch { loadPage(action.tab, 1) }
@@ -528,8 +535,7 @@ private class ProfileState(
         }
     }
 
-    suspend fun load() {
-        if (state.profileLoading) return
+    private suspend fun load() {
         state = state.copy(profileLoading = true, profileError = null)
         val target =
             requestedUid

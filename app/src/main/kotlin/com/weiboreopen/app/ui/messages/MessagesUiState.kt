@@ -71,7 +71,8 @@ data class MessagesUiState(
                     items =
                         threads.items.filter {
                             it.peer.name.contains(term, true) ||
-                                it.lastText.contains(term, true)
+                                it.lastText.contains(term, true) ||
+                                it.preview.contains(term, true)
                         },
                 ),
         )
@@ -92,8 +93,6 @@ data class MessagesUiState(
 
 sealed interface MessagesAction {
     data object MarkAllRead : MessagesAction
-
-    data object OpenDirectMessageHelp : MessagesAction
 
     data object OpenDirectMessageWeb : MessagesAction
 

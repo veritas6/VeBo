@@ -26,8 +26,13 @@ internal class NotificationPaginationTrace {
                 .getDeclaredField("transport")
                 .apply { isAccessible = true }
                 .get(api)
-        val field = transport.javaClass.getDeclaredField("client").apply { isAccessible = true }
-        val client = field.get(transport) as OkHttpClient
+        val scheduler =
+            transport.javaClass
+                .getDeclaredField("scheduler")
+                .apply { isAccessible = true }
+                .get(transport)
+        val field = scheduler.javaClass.getDeclaredField("client").apply { isAccessible = true }
+        val client = field.get(scheduler) as OkHttpClient
         val observed =
             client
                 .newBuilder()
@@ -51,7 +56,7 @@ internal class NotificationPaginationTrace {
                         ) = recordCall("client failure ${ioe.javaClass.simpleName}", call)
                     },
                 ).build()
-        field.set(transport, observed)
+        field.set(scheduler, observed)
     }
 
     private fun recordCall(

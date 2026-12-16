@@ -4,11 +4,14 @@ import android.database.sqlite.SQLiteException
 import com.weiboreopen.app.ui.compose.ComposeMode
 import com.weiboreopen.core.ContentDeclaration
 import com.weiboreopen.core.DraftEntity
+import com.weiboreopen.core.DraftMode
+import com.weiboreopen.core.DraftPost
 import com.weiboreopen.core.FeedPreferenceEntity
 import com.weiboreopen.core.FeedPreferences
 import com.weiboreopen.core.PostVisibility
 import com.weiboreopen.core.SentCommentEntity
 import com.weiboreopen.core.WeiboAjaxClient
+import com.weiboreopen.core.WeiboComposer
 import com.weiboreopen.core.WeiboDatabase
 import com.weiboreopen.core.WeiboPayloads
 import com.weiboreopen.core.WeiboRepository
@@ -18,6 +21,9 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -46,6 +52,44 @@ class RedesignRegressionTest {
         room.close()
         application.deleteDatabase("redesign-test.db")
     }
+
+    @Test
+    fun singleDraftTracksOnlyItsTargetAndEditorNeverReadsTheWholeBox() =
+        runBlocking {
+            MockWebServer().use { server ->
+                val origin = server.url("/").toString().trimEnd('/')
+                val repository = WeiboRepository(WeiboAjaxClient(origin, allowLoopback = true), room)
+                val singleOnly =
+                    object : WeiboComposer by repository {
+                        override fun observeDrafts(): Nothing = error("single draft requested the entire box")
+                    }
+                val editor = DraftEditor(this, singleOnly)
+                val mode = ComposeMode.Comment("1001", "fixture")
+                val id = quickCommentDraftId(mode.statusId)
+                val other = DraftPost("other", DraftMode.Publish, text = "unrelated", updatedAtMs = 1)
+                repository.saveDraft(other)
+                assertNull(repository.readDraft(id))
+                val observed =
+                    withTimeout(5_000) {
+                        repository
+                            .observeDraft(id)
+                            .onEach { draft ->
+                                if (draft == null) {
+                                    editor.saveQuickComment(mode, "saved")
+                                    editor.awaitQuickComment(mode.statusId)
+                                } else {
+                                    editor.openDraft(id)
+                                    assertEquals("saved", editor.state.value?.text)
+                                    repository.deleteDraft(id)
+                                }
+                            }.take(2)
+                            .toList()
+                    }
+                assertEquals(listOf(null, "saved"), observed.map { it?.text })
+                assertNull(repository.observeDraft(id).first())
+                assertEquals(other, repository.readDraft("other"))
+            }
+        }
 
     @Test
     fun quickCommentDraftSurvivesReopenAndTransfersToFullEditor() =

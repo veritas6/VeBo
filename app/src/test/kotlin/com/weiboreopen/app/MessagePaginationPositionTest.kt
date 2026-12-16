@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -110,10 +111,12 @@ class MessagePaginationPositionTest {
                     }
                 }
             }
+            val startup = parent.launch { workspace.refreshUnread() }
             compose.runOnIdle { owner.ensureLoaded() }
             compose.waitUntil(5_000) { entered.count == 0L }
             compose.onNodeWithText("赞").performClick()
             release.countDown()
+            compose.waitUntil(5_000) { startup.isCompleted }
             awaitText(row(LIKES, 1))
             tapFooter("加载更多")
             awaitText("重试")

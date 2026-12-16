@@ -30,9 +30,12 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import com.weiboreopen.app.ui.detail.CommentSort
+import com.weiboreopen.app.ui.detail.DetailTab
 import com.weiboreopen.app.ui.detail.QuickReplyOutcome
 import com.weiboreopen.core.DraftMode
 import com.weiboreopen.core.DraftPost
+import com.weiboreopen.core.PostMedia
 import com.weiboreopen.core.Status
 import com.weiboreopen.core.WeiboResult
 import kotlinx.coroutines.flow.first
@@ -84,9 +87,14 @@ class DetailPaginationPositionTest {
                     "repostsRetrySecondPage" -> "detail-reposts-2"
                     "likesRetryFirstPage" -> "detail-likes-1"
                     "repostsRetryFirstPage" -> "detail-reposts-1"
-                    "hotCommentsRetryCursor", "appendErrorKeepsRetryAboveReplyBar" -> "detail-comments-hot-2"
+                    "hotCommentsRetryCursor",
+                    "appendErrorKeepsRetryAboveReplyBar",
+                    "returningFromOtherTabsKeepsCommentViewport",
+                    "changingSortRetainsRowsButDisablesTheOldCursor",
+                    "mediaCoverKeepsTheCurrentFloorMounted",
+                    -> "detail-comments-hot-2"
                     "latestCommentsRetryCursor" -> "detail-comments-latest-2"
-                    "firstCommentsRetryCursor" -> "detail-comments-hot-1"
+                    "firstCommentsRetryCursor", "firstPageErrorSurvivesTabSwitch" -> "detail-comments-hot-1"
                     "commentSortDiscardsFailedCursor" -> "detail-comments-hot-2"
                     "repostRetryPositionAcrossHeldResponse" -> "detail-reposts-2-held"
                     "latestCommentRetryPositionAcrossHeldResponse" -> "detail-comments-latest-2-held"
@@ -132,6 +140,68 @@ class DetailPaginationPositionTest {
             editor.state.value?.imageUris == draft.imageUris
         }
         assertEquals(draft, runBlocking { workspace.draftsFlow.first().single() })
+    }
+
+    @Test
+    fun firstPageErrorSurvivesTabSwitch() {
+        openMain()
+        scrollToLoaded("重试")
+        val owner = workspace.detailPages.values.single()
+        compose.runOnIdle {
+            val error = requireNotNull(owner.state.error)
+            owner.selectTab(DetailTab.Likes)
+            owner.selectTab(DetailTab.Comments)
+            assertEquals(error, owner.state.error)
+            assertTrue(!owner.state.loading)
+        }
+        assertEquals(listOf("comment_page=Hot cursor=first rejected=true"), commentHistory())
+    }
+
+    @Test
+    fun returningFromOtherTabsKeepsCommentViewport() {
+        openMain()
+        scrollToLoaded("评论分页样本18")
+        val owner = workspace.detailPages.values.single()
+        val target = compose.onNodeWithText("评论分页样本18")
+        val before = target.fetchSemanticsNode().boundsInRoot.top
+        compose.runOnIdle { owner.selectTab(DetailTab.Reposts) }
+        scrollToLoaded("详情转发正文09")
+        compose.runOnIdle { owner.selectTab(DetailTab.Likes) }
+        scrollToLoaded("详情赞用户02")
+        compose.runOnIdle { owner.selectTab(DetailTab.Comments) }
+        assertEquals(before, target.fetchSemanticsNode().boundsInRoot.top, 2f)
+    }
+
+    @Test
+    fun changingSortRetainsRowsButDisablesTheOldCursor() {
+        openMain()
+        scrollToLoaded("加载更多")
+        val owner = workspace.detailPages.values.single()
+        compose.runOnIdle {
+            val previous = owner.comments
+            assertTrue(previous.isNotEmpty() && owner.state.hasMoreComments)
+            owner.commentActions().onSort(CommentSort.Latest)
+            assertEquals(previous, owner.comments)
+            assertTrue(owner.state.loading && !owner.state.hasMoreComments)
+        }
+        scrollToLoaded("评论分页样本22")
+        assertEquals("8522", compose.runOnIdle { owner.comments.first().id })
+    }
+
+    @Test
+    fun mediaCoverKeepsTheCurrentFloorMounted() {
+        openMain()
+        scrollToLoaded("评论分页样本01")
+        val owner = workspace.detailPages.values.single()
+        val floor = runBlocking { owner.comments.first().toDetailCommentItem(emptyMap()) }
+        compose.runOnIdle { owner.commentActions().onOpenFloor(floor) }
+        awaitText("评论回复")
+        val pictures = listOf(PostMedia.Picture("file:///synthetic-floor.jpg", null, null))
+        compose.runOnIdle { workspace.media = MediaPage.Images(pictures, 0) }
+        compose.onNodeWithText("评论回复").assertExists()
+        compose.runOnIdle { workspace.media = null }
+        compose.onNodeWithText("评论回复").assertExists()
+        assertEquals(floor.id, owner.state.subFloor?.floorId)
     }
 
     @Test

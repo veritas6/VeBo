@@ -12,7 +12,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import com.weiboreopen.app.AppSource
 import com.weiboreopen.app.AppWorkspace
@@ -31,6 +34,7 @@ import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.ReaderStyle
 import com.weiboreopen.app.openLoopbackDatabase
 import com.weiboreopen.core.Author
+import com.weiboreopen.core.DirectMessageEntry
 import com.weiboreopen.core.DirectMessageThread
 import com.weiboreopen.core.LoopbackFixtureServer
 import com.weiboreopen.core.MediaReadingPreferences
@@ -173,6 +177,55 @@ class DirectMessageChatInputTest {
     }
 
     @Test
+    fun linkBubbleOpensOnlyOnTapAndLongPressCopiesTheUnchangedMessage() {
+        val incoming = "http://t.cn/fixture"
+        val opened = mutableListOf<String>()
+        var copied = ""
+        compose.setContent {
+            MaterialTheme {
+                DirectMessageChatScreen(
+                    peer = Author("service", "活动通知", null),
+                    messages =
+                        listOf(
+                            DirectMessageEntry("1", "service", incoming, null, false),
+                            DirectMessageEntry("2", "service", "详情 https://example.org/news。", null, false),
+                        ),
+                    loading = false,
+                    sending = false,
+                    sentCount = 0,
+                    error = null,
+                    readError = null,
+                    onRetry = null,
+                    onSend = {},
+                    onBack = {},
+                    onOpenLink = { opened.add(it) },
+                    onCopyMessage = { copied = it },
+                    onDeleteMessage = {},
+                )
+            }
+        }
+        compose.onNodeWithText(incoming).assertDoesNotExist()
+        val link = compose.onNodeWithText("微博短链接")
+        link.performTouchInput { click() }
+        link.performTouchInput { longClick() }
+        compose.onNodeWithText("删除消息").assertExists()
+        compose.onNodeWithText("复制").performClick()
+        compose.runOnIdle {
+            assertEquals(incoming, copied)
+            assertEquals(listOf("https://t.cn/fixture"), opened)
+        }
+        val mixed = compose.onNodeWithText("详情 https://example.org/news。")
+        mixed.performTouchInput { click(centerLeft) }
+        mixed.performTouchInput { click(center) }
+        mixed.performTouchInput { longClick(center) }
+        compose.onNodeWithText("复制").performClick()
+        compose.runOnIdle {
+            assertEquals("详情 https://example.org/news。", copied)
+            assertEquals(listOf("https://t.cn/fixture", "https://example.org/news"), opened)
+        }
+    }
+
+    @Test
     fun emptyOfficialThreadShowsSummaryCardWithNormalizedHttpsLinkAndActions() {
         val peer = Author("official-hot", "热搜简报", null)
         val summary =
@@ -206,7 +259,8 @@ class DirectMessageChatInputTest {
             }
         }
         compose.onNodeWithText("最新消息摘要").assertIsDisplayed()
-        compose.onNodeWithText("http://t.cn/AXQUCKkG").assertIsDisplayed()
+        compose.onNodeWithText("http://t.cn/AXQUCKkG").assertDoesNotExist()
+        compose.onNodeWithText("热搜简报 · 微博短链接").assertIsDisplayed()
         compose.onNodeWithText("还没有聊天记录，打个招呼吧。").assertDoesNotExist()
         compose.onNodeWithText("打开链接").performClick()
         compose.onNodeWithText("网页版查看").performClick()

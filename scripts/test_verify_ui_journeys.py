@@ -14,7 +14,7 @@ from verify_ui_journeys import (Journey, assert_reading_anchor, assert_selected_
                                live_frame_color, matches_dm_404_diagnostic, reading_layout, run, sample_live_motion, save_quality_image,
                                scroll_to_clickable, search_fixture, tap_point, matching_nodes, switch_nodes, saved_posts,
                                notification_expected, selected_action, like_state, matches_single_like_action)
-from verify_ui_journeys import assert_no_unread_total
+from verify_ui_journeys import assert_no_unread_total, require_app_foreground
 from verify_ui_journeys import copy_selected_text, standard_copy_target, wait_clipboard_overlay_clear, read_comment_clipboard
 from verify_ui_journeys import matches_dm_write_fault
 from verify_ui_journeys import live_page_geometry
@@ -369,6 +369,9 @@ class SelectorTest(unittest.TestCase):
             read_comment_clipboard(j, 'selectiontail', 'partial')
         j.adb.shell.assert_any_call('input', 'keyevent', 'KEYCODE_PASTE')
         j.wait_editable.assert_any_call(focused=True, text='selectiontail')
+        self.assertEqual([call('input', 'keyevent', 'KEYCODE_PASTE'),
+                          call('input', 'keycombination', 'KEYCODE_CTRL_LEFT', 'KEYCODE_A'),
+                          call('input', 'keyevent', 'KEYCODE_DEL')], j.adb.shell.call_args_list)
         j.check.assert_called_with('partial-reader-cleared', '写评论…')
         j.reset_mock()
         j.wait.return_value = tree(node(desc='评论内容', bounds='[80,20][120,60]'))
@@ -790,6 +793,20 @@ class ReportTest(unittest.TestCase):
 
 
 class MediaSaveEvidenceTest(unittest.TestCase):
+    def test_viewer_popup_requires_matching_window_package_and_fixture_pid(self):
+        adb = Mock()
+        dump = ('mCurrentFocus=Window{abc u0 Pop-Up Window}\n'
+                '  Window #8 Window{abc u0 Pop-Up Window}:\n'
+                '    mDisplayId=0 mSession=Session{aa 123:u0a123}\n'
+                f'    mOwnerUid=10123 package={PACKAGE} appop=NONE\n')
+        adb.shell.return_value = dump
+        require_app_foreground(adb, 123)
+        for changed in (dump.replace('123:u', '456:u'), dump.replace(PACKAGE, PACKAGE + '.other'),
+                        dump.replace('#8 Window{abc', '#8 Window{def')):
+            adb.shell.return_value = changed
+            with self.assertRaises(HarnessError):
+                require_app_foreground(adb, 123)
+
     def test_existing_row_is_rejected_before_tap(self):
         j = Mock()
         j.steps = []

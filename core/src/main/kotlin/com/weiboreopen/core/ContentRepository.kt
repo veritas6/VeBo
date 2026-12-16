@@ -7,6 +7,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 
+interface WeiboPostDetails {
+    suspend fun cachedExpandedPost(post: Status): Status?
+
+    suspend fun expandedPost(post: Status): WeiboResult<Status>
+
+    fun detailUpdates(post: Status): Flow<WeiboResult<Status>>
+}
+
 interface WeiboContent {
     suspend fun detail(
         id: String,
@@ -44,49 +52,12 @@ internal class ContentRepository(
 ) : WeiboContent {
     private val dao get() = database.feed()
 
+    val posts = DetailPosts(api, payloads, RoomDetailCache(database), ::rememberInlineEmojis)
+
     override suspend fun detail(
         id: String,
         cacheId: String,
-    ): WeiboResult<Status> {
-        val shown = api.show(id).parseContent(payloads::status)
-        val post =
-            (shown as? WeiboResult.Success)?.value
-                ?: return loadCached(cacheId, id, shown as? WeiboResult.Failure ?: unrecognizedResponse())
-        val result =
-            if (post.details.isLongText) {
-                api.longText(post.mblogId).parseContent { payloads.expandLongText(post, it) }
-            } else {
-                WeiboResult.Success(post)
-            }
-        return when (result) {
-            is WeiboResult.Success ->
-                database.withTransaction {
-                    val current = database.timelineRows().readStatus(post.id)?.toStatus()
-                    val full = result.value.withCachedLongText(current)
-                    if (full != current) {
-                        val excerpt = current?.takeIf { it.editCount == full.editCount } ?: post
-                        dao.putStatuses(full.rowsWithExcerpt(excerpt))
-                    }
-                    WeiboResult.Success(full)
-                }
-            is WeiboResult.Failure -> loadCached(post.id, id, result)
-        }
-    }
-
-    private suspend fun loadCached(
-        cacheId: String,
-        fallbackId: String,
-        failure: WeiboResult.Failure,
-    ): WeiboResult<Status> =
-        if (failure.result is ApiResult.Failure && failure.result.status == null) {
-            val rows = database.timelineRows()
-            val cached =
-                rows.readStatus(cacheId)
-                    ?: fallbackId.takeIf { it != cacheId }?.let { rows.readStatus(it) }
-            cached?.toStatus()?.let { WeiboResult.Success(it) } ?: failure
-        } else {
-            failure
-        }
+    ): WeiboResult<Status> = posts.detail(id, cacheId)
 
     override suspend fun comments(
         id: String,
@@ -124,6 +95,24 @@ internal class ContentRepository(
         if (this is ApiResult.Success) rememberInlineEmojis(payload)
         return parse(transform)
     }
+}
+
+private class RoomDetailCache(
+    private val database: WeiboDatabase,
+) : DetailCache {
+    override suspend fun read(id: String): Status? =
+        withContext(Dispatchers.Default) { database.timelineRows().readStatus(id)?.toStatus() }
+
+    override suspend fun update(
+        preview: Status,
+        transform: (Status?) -> Status?,
+    ): Status? =
+        database.withTransaction {
+            val current = database.timelineRows().readStatus(preview.id)?.toStatus()
+            val next = transform(current) ?: return@withTransaction null
+            if (next != current) database.feed().putStatuses(next.detailRows(current, preview))
+            next
+        }
 }
 
 private fun List<EmojiEntity>.asEmojis(): Map<String, Emoji> = associate { it.shortcode to Emoji(it.shortcode, it.url) }

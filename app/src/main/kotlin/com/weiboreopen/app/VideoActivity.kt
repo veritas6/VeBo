@@ -15,8 +15,11 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,23 +32,29 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.viewModelScope
 import com.weiboreopen.app.design.LocalReaderStyle
+import com.weiboreopen.app.design.Motion
 import com.weiboreopen.app.design.ReaderStyle
 import com.weiboreopen.app.design.WeiboDesignTheme
 import com.weiboreopen.app.design.findActivity
+import com.weiboreopen.app.design.rememberReducedMotion
 import com.weiboreopen.app.media.MultiVideoPlayerOverlay
 import com.weiboreopen.app.media.VideoPlayerActions
 import com.weiboreopen.core.Playback
 import com.weiboreopen.core.PostMedia
 import com.weiboreopen.core.WeiboResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+private const val BACK_SCALE_DROP = 0.08f
 private const val VIDEO_TICKET = "video_ticket"
 private const val PIP_FIRST_SAMPLE_DELAY_MS = 500L
 private const val PIP_SECOND_SAMPLE_GAP_MS = 600L
@@ -111,6 +120,28 @@ class VideoCloseReceiver : BroadcastReceiver() {
         intent: Intent,
     ) {
         VideoSessions.closeTicket(intent.getStringExtra(VIDEO_TICKET))
+    }
+}
+
+// Keep the opaque PiP window and native slide-out. Only preview the gesture while the surface is mounted.
+@Composable
+internal fun VideoPredictiveBack(
+    progress: Animatable<Float, AnimationVector1D>,
+    onClose: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val reduced = rememberReducedMotion()
+    PredictiveBackHandler { events ->
+        val start = progress.value
+        try {
+            events.collect { event ->
+                if (!reduced) progress.snapTo(start + (1f - start) * event.progress.coerceIn(0f, 1f))
+            }
+            onClose()
+        } catch (cancelled: CancellationException) {
+            scope.launch { progress.animateTo(0f, Motion.springOrSnap(Motion.Expressive, reduced)) }
+            throw cancelled
+        }
     }
 }
 
@@ -308,12 +339,25 @@ class VideoActivity : ComponentActivity() {
         }
     }
 
+    private suspend fun refreshVideo(
+        binding: VideoSession,
+        clip: Int,
+    ) = binding.source
+        .request {
+            (binding.source.repository.detail(binding.route.post.mblogId) as? WeiboResult.Success)
+                ?.value
+                ?.videos
+                ?.filter { it.preferredUrl != null }
+                ?.getOrNull(clip)
+        }.takeIf { VideoSessions.owns(binding) }
+
     @Composable
     private fun VideoScreen(binding: VideoSession) {
         val source = binding.source
         val repository = source.repository
         val route = binding.route
         var cast by remember { mutableStateOf<Playback?>(null) }
+        val progress = remember(playbackLifecycle.inPipMode) { Animatable(0f) }
         Box(Modifier.fillMaxSize()) {
             MultiVideoPlayerOverlay(
                 videos = route.post.videos,
@@ -331,16 +375,7 @@ class VideoActivity : ComponentActivity() {
                             )
                         },
                         onCastVideo = { cast = it },
-                        onRefreshExpiredUrl = { clip ->
-                            source
-                                .request {
-                                    (repository.detail(route.post.mblogId) as? WeiboResult.Success)
-                                        ?.value
-                                        ?.videos
-                                        ?.filter { it.preferredUrl != null }
-                                        ?.getOrNull(clip)
-                                }.takeIf { VideoSessions.owns(binding) }
-                        },
+                        onRefreshExpiredUrl = { clip -> refreshVideo(binding, clip) },
                         onPlayClip = { clip, variant ->
                             if (VideoSessions.owns(binding)) {
                                 repository.playVideos(binding.model.player, route.post, clip, variant)
@@ -357,8 +392,14 @@ class VideoActivity : ComponentActivity() {
                 inPictureInPictureMode = playbackLifecycle.inPipMode,
                 onAutoPipAspectRatioChanged = { activePipRatio = it },
                 useComposeTransition = false,
+                modifier =
+                    Modifier.graphicsLayer {
+                        scaleX = 1f - BACK_SCALE_DROP * progress.value
+                        scaleY = scaleX
+                    },
             )
             if (!playbackLifecycle.inPipMode) {
+                VideoPredictiveBack(progress) { VideoSessions.close(binding) }
                 SnackbarHost(binding.snackbar, Modifier.align(Alignment.BottomCenter))
                 cast?.let {
                     CastPane(it, source, { if (VideoSessions.owns(binding)) binding.model.pause() }, binding::notice) {

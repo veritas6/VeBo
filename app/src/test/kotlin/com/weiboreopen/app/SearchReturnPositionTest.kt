@@ -91,7 +91,8 @@ class SearchReturnPositionTest {
             awaitText(text)
             val candidates = compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true)
             val bodies = candidates.fetchSemanticsNodes()
-            val detailIndex = bodies.indices.minBy { bodies[it].boundsInRoot.top }
+            val visible = compose.onNodeWithText(text, substring = true).fetchSemanticsNode().boundsInRoot
+            val detailIndex = bodies.indices.minBy { (bodies[it].boundsInRoot.center - visible.center).getDistance() }
             val body = candidates[detailIndex]
             val layouts = mutableListOf<TextLayoutResult>()
             body.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
@@ -103,8 +104,9 @@ class SearchReturnPositionTest {
             val point = layout.getBoundingBox(offset + 1).center
             body.performTouchInput { click(point) }
             awaitText("视频样本")
-            input.performTextReplacement("九宫格")
-            input.performImeAction()
+            val nestedInput = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText))
+            nestedInput.performTextReplacement("九宫格")
+            nestedInput.performImeAction()
             awaitText("九宫格的离线样本")
             compose.onNodeWithContentDescription("返回").performClick()
             awaitText("微博正文")

@@ -42,11 +42,21 @@ private val GestureHudBackground = Color(0xCC141418)
 internal fun rememberVideoGestures(): VideoGestures {
     val view = LocalView.current
     val window = (view.parent as? DialogWindowProvider)?.window ?: view.context.findActivity()?.window
-    val audio = view.context.getSystemService(AudioManager::class.java)
     DisposableEffect(window) {
         onDispose { window?.setBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) }
     }
-    return remember(window, audio) { VideoGestures(window, audio) }
+    return remember(window, view) {
+        val audio by lazy { view.context.getSystemService(AudioManager::class.java) }
+        VideoGestures(
+            readBrightness = { window?.currentBrightness() ?: DEFAULT_BRIGHTNESS_FRACTION },
+            readVolume = {
+                val stream = AudioManager.STREAM_MUSIC
+                (audio?.getStreamVolume(stream) ?: 0) to (audio?.getStreamMaxVolume(stream) ?: 0)
+            },
+            setBrightness = { window?.setBrightness(it) },
+            setVolume = { audio?.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) },
+        )
+    }
 }
 
 @Composable
@@ -66,8 +76,10 @@ internal fun VideoGestureHud(
 
 @Stable
 internal class VideoGestures(
-    private val window: Window?,
-    private val audio: AudioManager?,
+    private val readBrightness: () -> Float,
+    private val readVolume: () -> Pair<Int, Int>,
+    private val setBrightness: (Float) -> Unit,
+    private val setVolume: (Int) -> Unit,
 ) {
     var hud by mutableStateOf<String?>(null)
         private set
@@ -78,6 +90,8 @@ internal class VideoGestures(
     private var brightness = 0f
     private var volume = 0
     private var maxVolume = 0
+    private var lastBrightness = 0f
+    private var lastVolume = 0
 
     fun begin(
         position: Long,
@@ -88,9 +102,23 @@ internal class VideoGestures(
         startMs = position
         targetMs = position
         durationMs = duration
-        brightness = window?.currentBrightness() ?: DEFAULT_BRIGHTNESS_FRACTION
-        volume = audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
-        maxVolume = audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 0
+    }
+
+    private fun lock(next: VideoGestureAxis) {
+        axis = next
+        when (axis) {
+            VideoGestureAxis.Brightness -> {
+                brightness = readBrightness()
+                lastBrightness = brightness
+            }
+            VideoGestureAxis.Volume -> {
+                val (current, maximum) = readVolume()
+                volume = current
+                maxVolume = maximum
+                lastVolume = current
+            }
+            else -> Unit
+        }
     }
 
     fun update(
@@ -99,7 +127,7 @@ internal class VideoGestures(
         width: Float,
         height: Float,
     ) {
-        axis = next
+        if (axis == VideoGestureAxis.None) lock(next)
         hud =
             when (axis) {
                 VideoGestureAxis.Seek -> {
@@ -109,12 +137,17 @@ internal class VideoGestures(
                 }
                 VideoGestureAxis.Brightness -> {
                     val value = clampBrightness(brightness, total.y, height)
-                    window?.setBrightness(value)
+                    if (lastBrightness != value) {
+                        setBrightness(value)
+                        lastBrightness = value
+                    }
                     "亮度 ${(value * PERCENT).roundToInt()}%"
                 }
                 VideoGestureAxis.Volume -> {
                     val value = computeVolumeIndex(volume, maxVolume, total.y, height)
-                    runCatching { audio?.setStreamVolume(AudioManager.STREAM_MUSIC, value, 0) }
+                    if (lastVolume != value) {
+                        runCatching { setVolume(value) }.onSuccess { lastVolume = value }
+                    }
                     "音量 ${if (maxVolume > 0) value * PERCENT / maxVolume else 0}%"
                 }
                 VideoGestureAxis.None -> null

@@ -1,0 +1,150 @@
+package com.weiboreopen.app
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import com.weiboreopen.app.design.LocalReaderStyle
+import com.weiboreopen.app.ui.components.InlineFullText
+import com.weiboreopen.app.ui.components.StatusCardItem
+import com.weiboreopen.app.ui.components.StatusQuote
+import com.weiboreopen.core.Status
+import com.weiboreopen.core.WeiboResult
+import kotlinx.coroutines.launch
+
+internal enum class TimelineTextChange { CacheHit, Expand, Collapse }
+
+internal data class TimelineTextKey(
+    val ownerId: String,
+    val postId: String,
+    val editCount: Int,
+)
+
+private val Status.needsFullText: Boolean get() = details.isLongText && !details.isLongTextExpanded
+
+private fun Status.acceptFullText(candidate: Status?): Status? =
+    candidate?.takeIf { it.id == id && it.editCount == editCount && it.details.isLongTextExpanded }
+
+/** One card revision. A cache miss never starts a request, even after a feed invalidation. */
+internal class TimelineTextState(
+    val expandByDefault: Boolean,
+) {
+    var expanded by mutableStateOf(expandByDefault)
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+    var fullText by mutableStateOf<Status?>(null)
+        private set
+
+    private val canReadCache get() = expanded && fullText == null && !loading && !failed
+
+    suspend fun readCache(
+        post: Status,
+        read: suspend () -> Status?,
+    ): Boolean {
+        if (!post.needsFullText || !canReadCache) return false
+        val cached = post.acceptFullText(read())
+        val accepted = canReadCache && cached != null
+        if (accepted) fullText = cached
+        return accepted
+    }
+
+    suspend fun toggle(
+        post: Status,
+        load: suspend () -> Status?,
+    ) {
+        if (loading) return
+        if (!post.needsFullText || fullText != null) {
+            expanded = !expanded
+            return
+        }
+        loading = true
+        failed = false
+        try {
+            fullText = post.acceptFullText(load())
+            failed = fullText == null
+            expanded = !failed
+        } finally {
+            loading = false
+        }
+    }
+}
+
+@Composable
+internal fun rememberTimelineCard(
+    card: PreparedStatusCard,
+    keepPosition: (TimelineTextChange) -> Unit,
+): PreparedStatusCard {
+    val post = card.post
+    val body = rememberTimelineBody(post.id, post, card.item, keepPosition)
+    val quote = card.item.quote
+    val original = post.repost
+    val displayed =
+        if (quote is StatusQuote.Visible && original != null && original.details.isLongText) {
+            val text = rememberTimelineBody(post.id, original, quote.status, keepPosition)
+            body.copy(quote = StatusQuote.Visible(text))
+        } else {
+            body
+        }
+    return card.copy(item = displayed)
+}
+
+@Composable
+private fun rememberTimelineBody(
+    ownerId: String,
+    post: Status,
+    item: StatusCardItem,
+    keepPosition: (TimelineTextChange) -> Unit,
+): StatusCardItem {
+    val app = LocalAppWorkspace.current
+    val auto = LocalReaderStyle.current.feedReading.expandFullText
+    val revision = TimelineTextKey(ownerId, post.id, post.editCount)
+    val state =
+        remember(app, revision, auto) {
+            app.timelineText.get(revision)?.takeIf { it.expandByDefault == auto }
+                ?: TimelineTextState(auto).also { app.timelineText.put(revision, it) }
+        }
+    if (auto && post.needsFullText) {
+        ReadCachedText(post, state, keepPosition)
+    }
+    val scope = rememberCoroutineScope()
+    val full = state.fullText?.takeIf { post.needsFullText && state.expanded }
+    val parsed = full?.let { key(state) { rememberCardItem(it) } }
+    val expanded = state.expanded && (!post.needsFullText || parsed != null)
+    val inline =
+        InlineFullText(
+            expanded = expanded,
+            loading = state.loading || (full != null && parsed == null),
+            failed = state.failed,
+        ) {
+            keepPosition(if (expanded) TimelineTextChange.Collapse else TimelineTextChange.Expand)
+            scope.launch {
+                state.toggle(post) {
+                    val result = app.source.request { app.repository.expandedPost(post) }
+                    (result as? WeiboResult.Success)?.value
+                }
+            }
+        }
+    return item.copy(spans = parsed?.spans ?: item.spans, isLongText = post.needsFullText, inlineText = inline)
+}
+
+@Composable
+private fun ReadCachedText(
+    post: Status,
+    state: TimelineTextState,
+    keepPosition: (TimelineTextChange) -> Unit,
+) {
+    val app = LocalAppWorkspace.current
+    if (LocalTimelineVisibility.current == TimelineVisibility.Exposed) {
+        LaunchedEffect(state) {
+            val found = state.readCache(post) { app.source.request { app.repository.cachedExpandedPost(post) } }
+            if (found) keepPosition(TimelineTextChange.CacheHit)
+        }
+    }
+}
