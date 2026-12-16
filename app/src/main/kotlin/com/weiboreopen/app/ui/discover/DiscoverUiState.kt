@@ -53,6 +53,7 @@ data class DiscoverUiState(
     val submittedQuery: String? = null,
     val browseTab: DiscoverBrowseTab = DiscoverBrowseTab.HotTopics,
     val hotFeed: List<StatusSummary> = emptyList(),
+    val hotFeedAttempted: Boolean = false,
     val hotFeedLoading: Boolean = false,
     val hotFeedError: String? = null,
     val searchTab: SearchResultTab = SearchResultTab.Posts,

@@ -43,7 +43,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -229,17 +228,8 @@ internal class WeiboAppViewModel(
             source.collectLatest { active ->
                 mutableEmojis.value = null
                 if (active == null) return@collectLatest
-                coroutineScope {
-                    if (state.value.online) {
-                        launch {
-                            active.api.sessionChallenge.collect { challenge ->
-                                if (challenge != null) accountChallenges.recordScope(active.accountScope, challenge)
-                            }
-                        }
-                    }
-                    active.repository.observeEmojis().collect { entries ->
-                        if (mutableEmojis.value?.entries != entries) mutableEmojis.value = EmojiCatalog(active, entries)
-                    }
+                active.repository.observeEmojis().collect { entries ->
+                    if (mutableEmojis.value?.entries != entries) mutableEmojis.value = EmojiCatalog(active, entries)
                 }
             }
         }
@@ -384,7 +374,17 @@ internal class WeiboAppViewModel(
             val origin = if (fixtureAccountTrial) requireNotNull(local).origin else null
             val uid = accounts.firstOrNull { it.id == activeAccountId }?.uid
             val verifiedUid = uid?.takeIf { session?.loggedIn == true && it.isNotBlank() }
-            createSource(origin, verifiedUid).also { onlineSource = it }
+            createSource(origin, verifiedUid).also { source ->
+                onlineSource = source
+                // retire().join() must finish this collector before reauthentication clears the challenge.
+                if (origin == null) {
+                    source.scope.launch {
+                        source.api.sessionChallenge.collect { challenge ->
+                            if (challenge != null) accountChallenges.recordScope(source.accountScope, challenge)
+                        }
+                    }
+                }
+            }
         }
     }
 

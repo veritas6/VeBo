@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
@@ -22,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -40,7 +42,10 @@ import com.weiboreopen.app.design.MagneticSegmentedControl
 import com.weiboreopen.app.design.Motion
 import com.weiboreopen.app.design.rememberReducedMotion
 import com.weiboreopen.app.trackHorizontalDrag
+import com.weiboreopen.app.ui.components.SocialGlyph
+import com.weiboreopen.app.ui.components.SocialIconButton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -63,7 +68,23 @@ internal fun BrowsePager(
         pages.map { it.label },
         state.browseTab.ordinal,
         { onAction(DiscoverAction.SelectBrowseTab(pages[it])) },
-        recent = recent,
+        header = { tabs ->
+            recent()
+            Row(
+                Modifier.padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs(Modifier.weight(1f))
+                val topics = state.browseTab == DiscoverBrowseTab.HotTopics
+                val refresh = if (topics) DiscoverAction.RefreshHot else DiscoverAction.RefreshHotFeed
+                SocialIconButton(
+                    SocialGlyph.Refresh,
+                    onClick = { onAction(refresh) },
+                    label = "刷新${state.browseTab.label}",
+                    enabled = if (topics) !state.hotLoading else !state.hotFeedLoading,
+                )
+            }
+        },
     ) { index ->
         val tab = pages[index]
         val position =
@@ -79,7 +100,9 @@ internal fun DiscoverPages(
     selected: Int,
     select: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    recent: @Composable () -> Unit = {},
+    header: @Composable (@Composable (Modifier) -> Unit) -> Unit = { tabs ->
+        tabs(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    },
     content: @Composable (Int) -> Unit,
 ) {
     val pager = rememberPagerState(initialPage = selected) { labels.size }
@@ -87,19 +110,20 @@ internal fun DiscoverPages(
     val reduced = rememberReducedMotion()
     val active = LocalHomePageActive.current
     val latestSelect by rememberUpdatedState(select)
-    LaunchedEffect(pager, selected, active) {
-        if (pager.currentPage != selected || pager.currentPageOffsetFraction != 0f) pager.scrollToPage(selected)
-    }
-    val input =
-        if (active) {
-            Modifier.browseSwipe(pager, selected, scope, reduced) { latestSelect(it) }
-        } else {
-            Modifier
+    val latestSelected by rememberUpdatedState(selected)
+    val motion =
+        remember(pager, scope) {
+            BrowseMotion(pager, scope) { if (it != latestSelected) latestSelect(it) }
         }
+    LaunchedEffect(motion, selected, active) {
+        motion.align(selected, active)
+    }
+    val input = if (active) Modifier.browseSwipe(motion, reduced) else Modifier
     CollapsingPages(modifier = modifier.then(input), header = {
-        recent()
-        CompositionLocalProvider(LocalTabPosition provides { pager.currentPage + pager.currentPageOffsetFraction }) {
-            MagneticSegmentedControl(labels, selected, select, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        header { tabModifier ->
+            CompositionLocalProvider(LocalTabPosition provides { motion.position }) {
+                MagneticSegmentedControl(labels, pager.currentPage, motion::choose, tabModifier)
+            }
         }
     }) {
         HorizontalPager(
@@ -162,38 +186,87 @@ private suspend fun PagerState.followBrowseDrag(offsets: Channel<Float>) {
     }
 }
 
-/** Claim a drag only if a neighbour exists in this direction. The parent sees every unclaimed event. */
+// The business selection follows settlement. A second gesture must already know where
+// the first one was heading, and resume from the pixels currently on screen.
+private class BrowseMotion(
+    private val pager: PagerState,
+    private val scope: CoroutineScope,
+    private val select: (Int) -> Unit,
+) {
+    val position get() = pager.currentPage + pager.currentPageOffsetFraction
+    private var target = pager.currentPage
+    private var motion: Job? = null
+
+    fun neighbour(direction: Float): Int? = (target - direction.toInt()).takeIf { it in 0 until pager.pageCount }
+
+    suspend fun align(
+        selected: Int,
+        active: Boolean,
+    ) {
+        if (!active || selected != target || motion == null) {
+            motion?.cancel()
+            target = selected
+            pager.scrollToPage(selected)
+        }
+    }
+
+    fun choose(page: Int) {
+        motion?.cancel()
+        target = page
+        motion =
+            scope.launch {
+                pager.scrollToPage(page)
+                select(page)
+            }
+    }
+
+    fun drag(
+        offsets: Channel<Float>,
+        reduced: Boolean,
+    ) {
+        motion?.cancel()
+        motion =
+            scope.launch {
+                pager.followBrowseDrag(offsets)
+                if (reduced) {
+                    pager.scrollToPage(target)
+                } else {
+                    pager.animateScrollToPage(target, animationSpec = Motion.Snappy.spec())
+                }
+                if (pager.settledPage == target) select(target)
+            }
+    }
+
+    fun release(page: Int) {
+        target = page
+    }
+}
+
 private fun Modifier.browseSwipe(
-    pager: PagerState,
-    selected: Int,
-    scope: CoroutineScope,
+    motion: BrowseMotion,
     reduced: Boolean,
-    select: (Int) -> Unit,
 ): Modifier =
-    pointerInput(pager, selected, reduced) {
+    pointerInput(motion, reduced) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val start = awaitHorizontalStart(down) ?: return@awaitEachGesture
             val direction = (start.position.x - down.position.x).sign
-            val neighbour = selected - direction.toInt()
-            if (neighbour !in 0 until pager.pageCount) return@awaitEachGesture
+            val neighbour = motion.neighbour(direction)
+            if (neighbour == null) {
+                // Only the leading edge hands off to the previous screen. At the last
+                // tab keep the whole outward drag here, including a reversal before up.
+                if (direction < 0f) trackHorizontalDrag(down, start, move = {}, finish = {})
+                return@awaitEachGesture
+            }
+            val origin = motion.position
             val offsets = Channel<Float>(Channel.CONFLATED)
             var distance = 0f
-            var destination = selected
-            scope.launch {
-                pager.followBrowseDrag(offsets)
-                if (reduced) {
-                    pager.scrollToPage(destination)
-                } else {
-                    pager.animateScrollToPage(destination, animationSpec = Motion.Snappy.spec())
-                }
-                if (destination != selected && pager.settledPage == destination) select(destination)
-            }
+            motion.drag(offsets, reduced)
             trackHorizontalDrag(down, start, move = { dx ->
                 distance = (dx * direction).coerceIn(0f, 1f)
-                offsets.trySend(selected - direction * distance)
+                offsets.trySend(origin - direction * distance)
             }) { velocity ->
-                if (velocity != null && commitTabSwipe(distance, velocity * direction)) destination = neighbour
+                if (velocity != null && commitTabSwipe(distance, velocity * direction)) motion.release(neighbour)
                 offsets.close()
             }
         }

@@ -51,6 +51,7 @@ import com.weiboreopen.core.UserTimelineFilter
 import com.weiboreopen.core.WeiboResult
 import com.weiboreopen.core.WeiboWriteResult
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -252,7 +253,6 @@ internal class DiscoveryState(
     private var userSearchJob: Job? = null
     private var searchRevision = 0L
     private val pendingFollows = mutableSetOf<String>()
-    private var hotFeedAttempted = false
     private var usersAttempted = false
     private var initialized = false
     private val browsePositions = DiscoverBrowsePositions()
@@ -326,9 +326,8 @@ internal class DiscoveryState(
         when (action) {
             is DiscoverAction.SelectBrowseTab -> {
                 state = state.copy(browseTab = action.tab)
-                if (action.tab == DiscoverBrowseTab.HotFeed && !hotFeedAttempted) {
-                    hotFeedAttempted = true
-                    scope.launch { hotFeed() }
+                if (action.tab == DiscoverBrowseTab.HotFeed && !state.hotFeedAttempted) {
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) { hotFeed() }
                 }
             }
             DiscoverAction.RefreshHotFeed -> scope.launch { hotFeed() }
@@ -363,8 +362,7 @@ internal class DiscoveryState(
 
     suspend fun hotFeed() {
         if (state.hotFeedLoading) return
-        hotFeedAttempted = true
-        state = state.copy(hotFeedLoading = true, hotFeedError = null)
+        state = state.copy(hotFeedAttempted = true, hotFeedLoading = true, hotFeedError = null)
         state =
             when (val result = app.repository.hotFeed()) {
                 is WeiboResult.Success -> {

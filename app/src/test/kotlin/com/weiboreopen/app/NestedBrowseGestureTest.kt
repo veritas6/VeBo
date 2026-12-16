@@ -9,11 +9,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import com.weiboreopen.app.design.LocalReducedMotion
+import com.weiboreopen.app.design.ParallaxSwipeBackContainer
 import com.weiboreopen.app.ui.discover.DiscoverAction
 import com.weiboreopen.app.ui.discover.DiscoverBrowsePositions
 import com.weiboreopen.app.ui.discover.DiscoverBrowseTab
@@ -42,6 +46,7 @@ class NestedBrowseGestureTest {
     fun innerPagesTakeOneGestureBeforeOuterPagesCanMove() {
         mount(false)
         repeat(3) { swipe(true) }
+        repeat(3) { swipe(true) }
         assertEquals(listOf("消息", "热门", "热门动态"), visits)
         swipe(false)
         assertEquals(HomeTab.Discover, tab)
@@ -66,8 +71,23 @@ class NestedBrowseGestureTest {
     }
 
     @Test
+    fun searchStopsAtLastPageAndOnlyFirstPageHandsBackToParent() {
+        mount(true)
+        swipe(true)
+        repeat(3) { swipe(true) }
+        assertEquals(listOf("热门动态"), visits)
+        swipe(false)
+        assertEquals(listOf("热门动态", "热搜榜"), visits)
+        swipe(false)
+        assertEquals(listOf("热门动态", "热搜榜", "退出搜索"), visits)
+    }
+
+    @Test
     fun draggingMovesOnlyResultsNotTheTabStrip() {
         mount(true)
+        compose.onAllNodesWithText("热搜榜").assertCountEquals(1)
+        val refresh = compose.onNodeWithContentDescription("刷新热搜榜")
+        val buttonBounds = refresh.fetchSemanticsNode().boundsInRoot
         val tabNode = compose.onNodeWithText("热门动态")
         val before = tabNode.fetchSemanticsNode().boundsInRoot
         compose.onRoot().performTouchInput {
@@ -76,9 +96,33 @@ class NestedBrowseGestureTest {
         }
         compose.waitForIdle()
         assertEquals(before, tabNode.fetchSemanticsNode().boundsInRoot)
+        assertEquals(buttonBounds, refresh.fetchSemanticsNode().boundsInRoot)
         compose.onRoot().performTouchInput { up() }
         compose.waitForIdle()
         assertEquals(DiscoverBrowseTab.HotFeed, browse)
+        compose.onAllNodesWithText("热门动态").assertCountEquals(1)
+        compose.onNodeWithContentDescription("刷新热门动态").assertExists()
+    }
+
+    @Test
+    fun immediateReverseDuringSettleStaysInSearch() {
+        mount(true)
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().performTouchInput {
+            down(percentOffset(0.8f, 0.6f))
+            moveTo(percentOffset(0.35f, 0.6f), delayMillis = 120)
+            up()
+        }
+        compose.mainClock.advanceTimeBy(48)
+        compose.onRoot().performTouchInput {
+            down(percentOffset(0.2f, 0.6f))
+            moveTo(percentOffset(0.85f, 0.6f), delayMillis = 140)
+            up()
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(DiscoverBrowseTab.HotTopics, browse)
+        assertEquals(false, "退出搜索" in visits)
     }
 
     @Test
@@ -100,7 +144,7 @@ class NestedBrowseGestureTest {
             MaterialTheme {
                 CompositionLocalProvider(LocalReducedMotion provides false) {
                     if (search) {
-                        Browse()
+                        ParallaxSwipeBackContainer(onBack = { visits.add("退出搜索") }) { Browse() }
                     } else {
                         val drawer = rememberHomeDrawerMotion(false) {}
                         val state =

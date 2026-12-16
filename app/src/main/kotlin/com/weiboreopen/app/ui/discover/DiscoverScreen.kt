@@ -132,9 +132,6 @@ private fun DiscoveryList(
                 return@LazyColumn
             }
             if (topicsTab) {
-                item(key = "hot-heading", contentType = "section-heading") {
-                    DiscoverSectionHeader("热搜榜", "刷新", refreshHot, actionEnabled = !state.hotLoading)
-                }
                 hotTopics(state, refreshHot, onSelect)
             } else {
                 hotFeedItems(state, cards, refreshFeed)
@@ -148,13 +145,11 @@ private fun LazyListScope.hotFeedItems(
     cards: List<com.weiboreopen.app.PreparedStatusCard>,
     onRefresh: () -> Unit,
 ) {
-    item(key = "feed-heading", contentType = "section-heading") {
-        DiscoverSectionHeader("热门动态", "刷新", onRefresh, actionEnabled = !state.hotFeedLoading)
-    }
     items(cards, key = { "hot-feed:${it.item.id}" }, contentType = { "status" }) { HotFeedCard(it) }
     trailingFooterItem("feed-feedback", empty = cards.isEmpty()) {
+        val preparing = !state.hotFeedAttempted || state.hotFeedLoading || state.hotFeed.isNotEmpty()
         when {
-            cards.isEmpty() && (state.hotFeedLoading || state.hotFeed.isNotEmpty()) -> WeiboLoadingSkeleton()
+            cards.isEmpty() && preparing -> WeiboLoadingSkeleton()
             state.hotFeedError != null -> WeiboErrorState(state.hotFeedError, onRefresh)
             cards.isEmpty() -> WeiboEmptyState("暂时没有热门动态，稍后可以刷新。")
         }
@@ -272,28 +267,6 @@ private fun RecentSearchRow(
             )
         }
         SocialIconButton(SocialGlyph.Close, onDelete, label = "删除搜索记录：$term")
-    }
-}
-
-@Composable
-private fun DiscoverSectionHeader(
-    title: String,
-    action: String,
-    onAction: () -> Unit,
-    modifier: Modifier = Modifier,
-    actionEnabled: Boolean = true,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth().padding(start = WeiboSpacing.large, end = WeiboSpacing.small),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            title,
-            modifier = Modifier.weight(1f).semantics { heading() },
-            style = WeiboTypography.titleMedium,
-            color = LocalWeiboColors.current.textPrimary,
-        )
-        WeiboButton(action, onAction, variant = WeiboButtonVariant.Ghost, enabled = actionEnabled)
     }
 }
 
