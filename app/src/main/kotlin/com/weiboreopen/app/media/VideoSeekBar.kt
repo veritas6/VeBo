@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -51,8 +52,8 @@ internal fun VideoSeekBar(
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     enabled: Boolean,
-    modifier: Modifier = Modifier,
     previewLabel: String? = null,
+    compact: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val dragged by interaction.collectIsDraggedAsState()
@@ -67,8 +68,9 @@ internal fun VideoSeekBar(
         animationSpec = Motion.springOrSnap(Motion.Snappy, reduced),
         label = "视频进度轨道",
     )
+    val inset = if (compact) 16.dp else 0.dp
     val foreground = if (enabled) Color.White else DisabledThumb
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         SeekPreviewBubble(visible = dragged && previewLabel != null, label = previewLabel.orEmpty())
         Slider(
             value = progress,
@@ -78,13 +80,13 @@ internal fun VideoSeekBar(
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = "播放进度" },
             interactionSource = interaction,
             thumb = {
-                Canvas(Modifier.size(14.dp)) {
+                Canvas(Modifier.offset(y = inset).size(14.dp)) {
                     val r = diameter.toPx() / 2f
                     if (r > MIN_VISIBLE_THUMB_RADIUS) drawCircle(foreground, radius = r)
                 }
             },
             track = { slider ->
-                Canvas(Modifier.fillMaxWidth().height(trackHeight)) {
+                Canvas(Modifier.offset(y = inset).fillMaxWidth().height(trackHeight)) {
                     val leftToRight = layoutDirection == LayoutDirection.Ltr
                     val start = Offset(if (leftToRight) 0f else size.width, center.y)
                     val end = Offset(if (leftToRight) size.width else 0f, center.y)

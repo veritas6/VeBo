@@ -1,9 +1,11 @@
 package com.weiboreopen.app.media
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -23,9 +24,12 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -37,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.WeiboSheetDragHandle
 import com.weiboreopen.app.design.WeiboTypography
+import com.weiboreopen.app.design.rememberReducedMotion
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
 
@@ -110,6 +115,8 @@ internal fun MediaOption(
     }
 }
 
+private const val INACTIVE_SCALE = 0.88f
+
 @Composable
 internal fun MediaSpeedSelector(
     speeds: List<Float>,
@@ -117,32 +124,44 @@ internal fun MediaSpeedSelector(
     onSelect: (Float) -> Unit,
 ) {
     val colors = LocalWeiboColors.current
+    val reduced = rememberReducedMotion()
     Row(
         Modifier
             .padding(horizontal = 12.dp, vertical = 4.dp)
             .fillMaxWidth()
             .background(colors.textPrimary.copy(alpha = 0.07f), CircleShape)
-            .horizontalScroll(rememberScrollState())
             .selectableGroup(),
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         speeds.forEach { speed ->
             val active = speed == current
+            val source = remember { MutableInteractionSource() }
+            val pressed by source.collectIsPressedAsState()
+            val scale by animateFloatAsState(
+                if (reduced || (active && !pressed)) 1f else INACTIVE_SCALE,
+                label = "倍速选中反馈",
+            )
             Box(
                 Modifier
-                    .widthIn(min = 48.dp)
+                    .weight(1f)
                     .heightIn(min = 48.dp)
-                    .clip(CircleShape)
-                    .selectable(active, role = Role.RadioButton) { onSelect(speed) },
+                    .selectable(active, source, null, role = Role.RadioButton) { onSelect(speed) },
                 contentAlignment = Alignment.Center,
             ) {
+                if (active) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .padding(horizontal = 1.dp, vertical = 6.dp)
+                            .scale(scale)
+                            .background(colors.textPrimary, CircleShape),
+                    )
+                }
                 Text(
                     "${speed.toString().removeSuffix(".0")}×",
-                    Modifier
-                        .background(if (active) colors.textPrimary else Color.Transparent, CircleShape)
-                        .padding(horizontal = 6.dp, vertical = 7.dp),
                     color = if (active) colors.surfaceElevated else colors.textPrimary,
                     style = WeiboTypography.tabularLabel.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
                 )
             }
         }

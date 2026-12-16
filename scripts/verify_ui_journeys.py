@@ -1452,7 +1452,10 @@ def video_audio_fallback(j):
     j.check("video-audio-fallback", "清晰度", "480P")
     j.tap("清晰度")
     j.check("video-audio-sources", "720P", "480P")
+    j.tap("1.25×")
+    j.check("speed-panel-quarter", "1.25×", "清晰度")
     j.tap("1.5×")
+    j.check("speed-panel-half", "1.5×", "清晰度")
     j.back()
     j.wait("倍速 1.5×", "播放")
     for orientation in ("portrait", "landscape"):
@@ -1473,6 +1476,23 @@ def video_audio_fallback(j):
         finally:
             j.adb.shell("input", "motionevent", "UP", *point)
         j.check("restore-" + orientation, "倍速 1.5×", absent=("倍速 2×",))
+    j.back()
+    j.check("fullscreen-system-back", "切换全屏", "倍速 1.5×", "播放", absent=("退出全屏",))
+    j.tap("切换全屏")
+    j.wait("退出全屏")
+    j.tap("返回")
+    portrait = j.check("fullscreen-arrow-back", "切换全屏", "播放进度", absent=("退出全屏",))
+    x, y = tap_point(portrait, "播放进度")
+    j.adb.shell("input", "tap", str(x), str(y))
+    j.check("resume-midpoint", "播放进度", "播放")
+    j.tap("返回")
+    j.wait("播放视频")
+    j.tap("播放视频")
+    tap_video_control(j, "暂停")
+    resumed = j.check("resume-reopened", "播放进度", "播放", absent=("暂停",))
+    # The 45-second fixture was paused at its midpoint before reopening.
+    if not any(re.fullmatch(r"-0:(?:0[1-9]|1[0-9]|2[0-5])", node.get("text", "")) for _, node in app_nodes(resumed)):
+        raise HarnessError("reopened video did not resume near midpoint")
 
 
 def video_player(j):
@@ -1491,8 +1511,8 @@ def video_player(j):
     j.adb.shell("input", "tap", str(px), str(py))
     second = j.check("video-second", "视频 2", "上一条", "播放进度", "播放", absent=("暂停", "-0:00"))
     assert_selected_clip(second, "视频 2", "视频 1")
-    j.tap("倍速 1.0×")
-    j.tap("1.5×")
+    for label in ("1×", "1.25×", "1.5×", "2×", "1×", "1.25×"):
+        j.tap("倍速 " + label)
     j.check("video-speed", "倍速 1.5×")
     j.tap("静音播放")
     j.check("video-muted", "已静音，点按取消静音")

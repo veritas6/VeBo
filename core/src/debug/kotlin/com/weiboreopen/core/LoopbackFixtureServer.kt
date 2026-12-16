@@ -642,6 +642,7 @@ class LoopbackFixtureServer internal constructor(
                 "/media/avatar.jpg",
                 "/media/cover.jpg",
                 "/media/portrait.jpg",
+                "/media/reading-tall.jpg",
                 "/media/quality-original.jpg",
                 "/media/quality-preview.jpg",
                 "/media/animated.gif",

@@ -26,6 +26,17 @@ class ImageZoomTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun readingStripsCoverEveryViewportIncludingTheLastLine() {
+        for (center in 1200..13200 step 37) {
+            val rows = readingStripBounds(14400, 2400, center)
+            assertTrue(center - 1200 in rows)
+            assertTrue(center + 1199 in rows)
+            assertTrue(rows.first >= 0 && rows.last < 14400 && rows.count() <= 4800)
+        }
+        assertEquals(14399, readingStripBounds(14400, 2400, 13200).last)
+    }
+
+    @Test
     fun tallPictureStartsAtTopAndKeepsTheReadingPositionAfterZoom() {
         lateinit var zoom: ImageZoom
         compose.setContent {

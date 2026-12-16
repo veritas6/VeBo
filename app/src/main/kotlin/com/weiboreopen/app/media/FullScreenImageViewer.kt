@@ -71,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import coil3.BitmapImage
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Scale
@@ -614,6 +615,7 @@ private fun ViewerPicture(
     if (viewport.width <= 0f || viewport.height <= 0f) return
     val source = picture.preferredUrl(small = !LocalReaderStyle.current.mediaReading.pictures.viewOriginal)
     var failed by remember(source) { mutableStateOf(false) }
+    var regionKey by remember(source, viewport) { mutableStateOf<String?>(null) }
     val request =
         remember(context, source, viewport) {
             ImageRequest
@@ -635,8 +637,16 @@ private fun ViewerPicture(
                 failed = false
                 val image = state.result.image
                 zoom.aspect = mediaAspect(image.width, image.height) ?: 1f
+                val needsDetail = zoom.widthScale > 1f && image.width < viewport.width * DOUBLE_TAP_ZOOM
+                regionKey =
+                    if (image is BitmapImage && needsDetail) {
+                        state.result.diskCacheKey ?: source
+                    } else {
+                        null
+                    }
             },
         )
+        regionKey?.let { TallPicture(it, zoom) }
         if (failed) Text("图片暂时无法加载", color = Color.White)
     }
 }

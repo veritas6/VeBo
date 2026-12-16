@@ -22,4 +22,5 @@ data class VideoPlayerActions(
     val onRefreshExpiredUrl: suspend (Int) -> PostMedia.Video?,
     val onPlayClip: ((Int, Playback) -> Unit)? = null,
     val onOfficialLogin: (() -> Unit)? = null,
+    val resumeScope: String? = null,
 )

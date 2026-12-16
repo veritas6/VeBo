@@ -44,7 +44,6 @@ import com.weiboreopen.app.LocalHomeDockPadding
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.WeiboAdaptiveContainer
 import com.weiboreopen.app.design.WeiboButton
-import com.weiboreopen.app.design.WeiboButtonVariant
 import com.weiboreopen.app.design.WeiboColors
 import com.weiboreopen.app.design.WeiboDestructiveDialog
 import com.weiboreopen.app.design.WeiboEmptyState
@@ -59,7 +58,6 @@ import com.weiboreopen.app.design.trailingFooterItem
 import com.weiboreopen.app.ui.components.CompactSearchField
 import com.weiboreopen.app.ui.components.SearchFieldStyle
 import com.weiboreopen.app.ui.components.SocialGlyph
-import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.app.ui.components.SocialIconButton
 import com.weiboreopen.app.ui.profile.UserRelationRow
 
@@ -137,7 +135,7 @@ private fun DiscoveryList(
         ) {
             if ((standalone || state.hideSearchHotTopics) && state.recentSearches.isNotEmpty()) {
                 item(key = "recent", contentType = "section") {
-                    RecentSearches(state, onAction, onSelect, compact = standalone)
+                    RecentSearches(state, onAction, onSelect)
                 }
             }
             if (state.hideSearchHotTopics) return@LazyColumn
@@ -217,18 +215,14 @@ private fun LazyListScope.hotTopics(
     }
 }
 
-private const val RECENT_PREVIEW_COUNT = 3
-
 @Composable
 private fun RecentSearches(
     state: DiscoverUiState,
     onAction: (DiscoverAction) -> Unit,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false,
 ) {
     var clear by rememberSaveable { mutableStateOf(false) }
-    var expanded by rememberSaveable { mutableStateOf(false) }
     val terms = state.recentSearches
     val colors = LocalWeiboColors.current
     Column(
@@ -246,21 +240,7 @@ private fun RecentSearches(
             )
             SocialIconButton(SocialGlyph.Trash, { clear = true }, label = "清空搜索记录")
         }
-        if (compact) {
-            RecentChips(terms, onSelect) { onAction(DiscoverAction.DeleteRecent(it)) }
-        } else {
-            (if (expanded) terms else terms.take(RECENT_PREVIEW_COUNT)).forEach { term ->
-                RecentSearchRow(term, { onSelect(term) }, { onAction(DiscoverAction.DeleteRecent(term)) })
-            }
-        }
-        if (!compact && terms.size > RECENT_PREVIEW_COUNT) {
-            WeiboButton(
-                if (expanded) "收起记录" else "查看全部 ${terms.size} 条",
-                { expanded = !expanded },
-                modifier = Modifier.fillMaxWidth(),
-                variant = WeiboButtonVariant.Ghost,
-            )
-        }
+        RecentChips(terms, onSelect) { onAction(DiscoverAction.DeleteRecent(it)) }
     }
     WeiboHairlineDivider()
     if (clear) {
@@ -301,33 +281,6 @@ private fun RecentChips(
                 SocialIconButton(SocialGlyph.Close, { onDelete(term) }, label = "删除搜索记录：$term")
             }
         }
-    }
-}
-
-@Composable
-private fun RecentSearchRow(
-    term: String,
-    onSelect: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val colors = LocalWeiboColors.current
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.weight(1f).heightIn(min = 48.dp).pressScaleClickable(onClick = onSelect, role = Role.Button),
-            horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.small),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SocialIcon(SocialGlyph.History, colors.textTertiary)
-            Text(
-                term,
-                Modifier.weight(1f),
-                style = WeiboTypography.bodyPrimary,
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        SocialIconButton(SocialGlyph.Close, onDelete, label = "删除搜索记录：$term")
     }
 }
 

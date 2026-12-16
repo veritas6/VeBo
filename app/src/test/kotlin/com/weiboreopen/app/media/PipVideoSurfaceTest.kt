@@ -165,7 +165,7 @@ class PipVideoSurfaceTest {
                 val transport = compose.onNodeWithTag("videoTransport")
                 val pill = transport.getBoundsInRoot()
                 val play = compose.onNode(hasContentDescription("播放") or hasContentDescription("暂停"))
-                val speed = compose.onNodeWithText("1.0×")
+                val speed = compose.onNodeWithText("1×")
                 val mute = compose.onNodeWithContentDescription("静音播放")
                 val fullscreen = compose.onNodeWithContentDescription("切换全屏")
                 val controls = listOf(play, speed, mute, fullscreen, compose.onNodeWithContentDescription("画中画"))
@@ -174,6 +174,12 @@ class PipVideoSurfaceTest {
                     assertTrue(bounds.right - bounds.left >= 48.dp)
                     assertTrue(bounds.bottom - bounds.top >= 48.dp)
                     assertTrue(bounds.left >= pill.left && bounds.right <= pill.right)
+                }
+                assertTrue(play.getBoundsInRoot().let { it.right - it.left >= 56.dp })
+                assertTrue(speed.getBoundsInRoot().let { it.right - it.left >= 60.dp })
+                for (label in listOf("1.25×", "1.5×", "2×", "1×")) {
+                    compose.onNodeWithTag("videoSpeed").performClick()
+                    compose.onNodeWithContentDescription("倍速 $label").assertIsDisplayed()
                 }
                 assertTrue(play.getBoundsInRoot().right <= speed.getBoundsInRoot().left)
                 assertTrue(speed.getBoundsInRoot().right <= mute.getBoundsInRoot().left)

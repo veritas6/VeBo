@@ -94,6 +94,36 @@ class PullToRefreshConsistencyTest {
     }
 
     @Test
+    fun hotSearchKeepsOneRowWithAndWithoutRankings() {
+        val hidden = mutableStateOf(false)
+        val lists = DiscoverLists(LazyListState(), LazyListState(), LazyListState(), emptyList(), emptyList())
+        val actions = mutableListOf<DiscoverAction>()
+        compose.setContent {
+            WeiboDesignTheme(darkTheme = false) {
+                DiscoverScreen(
+                    DiscoverUiState(
+                        recentSearches = listOf("星空", "海边", "晚风", "月光"),
+                        hideSearchHotTopics = hidden.value,
+                    ),
+                    { actions.add(it) },
+                    lists,
+                )
+            }
+        }
+        for (hide in listOf(false, true)) {
+            compose.runOnIdle { hidden.value = hide }
+            compose.onNodeWithText("查看全部 4 条").assertDoesNotExist()
+            val first = compose.onNodeWithText("星空").fetchSemanticsNode().boundsInRoot
+            val second = compose.onNodeWithText("海边").fetchSemanticsNode().boundsInRoot
+            assertEquals(first.top, second.top)
+            assertTrue(second.left > first.left)
+        }
+        compose.onNodeWithContentDescription("清空搜索记录").performClick()
+        compose.onNodeWithText("确认").performClick()
+        assertTrue(DiscoverAction.ClearRecent in actions)
+    }
+
+    @Test
     fun shortHotFeedDoesNotClampTheTopicViewport() {
         val positions = DiscoverBrowsePositions()
         val tab = mutableStateOf(DiscoverBrowseTab.HotTopics)

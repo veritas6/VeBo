@@ -359,6 +359,7 @@ class VideoActivity : ComponentActivity() {
         var cast by remember { mutableStateOf<Playback?>(null) }
         val progress = remember(playbackLifecycle.inPipMode) { Animatable(0f) }
         Box(Modifier.fillMaxSize()) {
+            if (!playbackLifecycle.inPipMode) VideoPredictiveBack(progress) { VideoSessions.close(binding) }
             MultiVideoPlayerOverlay(
                 videos = route.post.videos,
                 initialIndex = route.index,
@@ -366,6 +367,7 @@ class VideoActivity : ComponentActivity() {
                 actions =
                     VideoPlayerActions(
                         onClose = { VideoSessions.close(binding) },
+                        resumeScope = "${source.accountScope}:${route.post.id}",
                         onSaveVideo = {
                             saveMedia(
                                 source,
@@ -399,7 +401,6 @@ class VideoActivity : ComponentActivity() {
                     },
             )
             if (!playbackLifecycle.inPipMode) {
-                VideoPredictiveBack(progress) { VideoSessions.close(binding) }
                 SnackbarHost(binding.snackbar, Modifier.align(Alignment.BottomCenter))
                 cast?.let {
                     CastPane(it, source, { if (VideoSessions.owns(binding)) binding.model.pause() }, binding::notice) {
