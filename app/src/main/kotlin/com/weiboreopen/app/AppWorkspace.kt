@@ -759,7 +759,7 @@ internal suspend fun Status.toCardItem(emojis: Map<String, Emoji>): StatusCardIt
         id = id,
         author = author,
         timeLabel = createdAt?.let(TimeFormat::format).orEmpty(),
-        spans = RichText.parse(text, emojis, textIsRaw),
+        spans = RichText.parse(displayText, emojis, textIsRaw),
         article = article,
         ipLocation = normalizeRegion(regionName),
         source = sourceLabel,

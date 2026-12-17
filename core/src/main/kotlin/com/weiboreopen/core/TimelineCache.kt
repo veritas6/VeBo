@@ -143,8 +143,10 @@ private suspend fun WeiboDatabase.feedProjection(full: Status): Status {
                 textIsRaw = excerpt.textIsRaw,
                 media = excerpt.media,
                 mediaMeta = excerpt.mediaMeta,
+                pictureLinks = excerpt.pictureLinks,
                 urlCards = excerpt.urlCards,
                 details = full.details.copy(isLongTextExpanded = false),
-            ).withOwnedMedia()
+            ).withLinkedPictures(full)
+            .withOwnedMedia()
     }
 }

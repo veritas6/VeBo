@@ -174,7 +174,8 @@ class WeiboPayloads(
             text = fields.text("text_raw") ?: fields.text("text").orEmpty(),
             createdAt = parseCreatedAt(fields.text("created_at")),
             details = details(fields),
-            media = media.map(ParsedMedium::media),
+            media = media.items.map(ParsedMedium::media),
+            pictureLinks = media.links,
             repost = repost,
             repostsCount = fields.count("reposts_count"),
             commentsCount = fields.count("comments_count"),
@@ -187,8 +188,8 @@ class WeiboPayloads(
                     ?.trim()
                     ?.takeIf(String::isNotEmpty),
             editCount = fields.count("edit_count"),
-            urlCards = cards(fields["url_struct"]),
-            mediaMeta = media.map(ParsedMedium::meta),
+            urlCards = cards(fields["url_struct"] ?: fields["urlStruct"]),
+            mediaMeta = media.items.map(ParsedMedium::meta),
             isDeleted = deleted,
             textIsRaw = fields.text("text_raw") != null,
         ).withOwnedMedia()
@@ -236,7 +237,7 @@ class WeiboPayloads(
         payload: JsonElement,
     ): Status {
         val fields = payload.content.fields
-        val media = postMedia.media(fields)
+        val media = postMedia.media(fields, post)
         val cards = cards(fields["url_struct"] ?: fields["urlStruct"])
         val expanded = longText(payload)
         val expandedIsRaw = fields.text("longTextContent") == null && fields.text("text_raw") != null
@@ -245,12 +246,14 @@ class WeiboPayloads(
                 details = post.details.copy(isLongTextExpanded = expanded != null),
                 text = expanded ?: post.text,
                 textIsRaw = if (expanded == null) post.textIsRaw else expandedIsRaw,
-                media = if (media.isEmpty()) post.media else media.map(ParsedMedium::media),
-                mediaMeta = if (media.isEmpty()) post.mediaMeta else media.map(ParsedMedium::meta),
-                urlCards = if (cards.isEmpty()) post.urlCards else cards,
+                media = media.items.map(ParsedMedium::media),
+                mediaMeta = media.items.map(ParsedMedium::meta),
+                pictureLinks = media.links,
+                urlCards = (cards + post.urlCards).distinctBy { it.shortUrl ?: it.url },
                 article = fields.articlePreview(loopbackOrigin).mergeArticle(post.article),
                 repost = original(fields["retweeted_status"])?.withPreviousArticle(post.repost) ?: post.repost,
-            ).withOwnedMedia()
+            ).withLinkedPictures(post)
+            .withOwnedMedia()
     }
 
     private fun cards(value: JsonElement?): List<UrlCard> = value.rows.mapNotNull { urlCard(it.fields, loopbackOrigin) }

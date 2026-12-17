@@ -130,6 +130,7 @@ internal fun urlCard(
             short,
             mediaUrl(fields.text("url_type_pic") ?: fields.text("page_pic"), loopbackOrigin),
             fields.text("url_type") ?: fields.text("object_type"),
+            fields.text("object_id") ?: fields.text("page_id"),
         )
     }
 }

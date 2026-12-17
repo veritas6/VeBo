@@ -81,6 +81,7 @@ sealed interface PostMedia {
         val cover: String?,
         val variants: List<Playback>,
         val objectId: String? = null,
+        val shortUrl: String? = null,
     ) : PostMedia {
         val preferredUrl: String? get() = variants.firstOrNull()?.url
     }
@@ -136,7 +137,11 @@ data class Status(
     val isDeleted: Boolean = false,
     val textIsRaw: Boolean = false,
     val article: ArticlePreview? = null,
+    val pictureLinks: Map<String, List<String>> = emptyMap(),
 ) {
+    val displayText: String
+        get() = text.withoutMediaLinks(resolvedMediaLinks(), !textIsRaw)
+
     val videos: List<PostMedia.Video> get() = media.filterIsInstance<PostMedia.Video>()
 }
 
@@ -208,6 +213,7 @@ data class UrlCard(
     val shortUrl: String? = null,
     val iconUrl: String? = null,
     val type: String? = null,
+    val objectId: String? = null,
 )
 
 @Immutable

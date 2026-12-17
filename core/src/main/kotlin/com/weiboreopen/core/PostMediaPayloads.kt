@@ -10,6 +10,13 @@ internal data class ParsedMedium(
     val meta: MediaMeta,
 )
 
+internal data class ParsedAttachments(
+    val items: List<ParsedMedium>,
+    val links: Map<String, List<String>>,
+)
+
+private val ParsedMedium.imageUrl: String? get() = (media as? PostMedia.Picture)?.url
+
 private val pictureTypes = setOf("pic", "image", "livephoto", "live_photo", "dynamic", "gif")
 private val livePictureTypes = setOf("livephoto", "live_photo", "dynamic")
 private val imageSizes = listOf("largest", "mw2000", "large", "original", "bmiddle", "thumbnail")
@@ -32,50 +39,72 @@ private val qualityHeight = Regex("[0-9]+(?=p|$)", RegexOption.IGNORE_CASE)
 internal class PostMediaPayloads(
     private val loopbackOrigin: String?,
 ) {
-    fun media(fields: Map<String, JsonElement>): List<ParsedMedium> {
+    fun media(
+        fields: Map<String, JsonElement>,
+        previous: Status? = null,
+    ): ParsedAttachments {
         val mixed = fields["mix_media_info"].fields["items"].rows.mapNotNull(::mixedItem)
-        if (mixed.isNotEmpty()) return mixed
-        val pictures = fields["pic_infos"].fields.values.mapNotNull { picture(it.fields) }
-        return pictures + listOfNotNull(video(fields["page_info"].fields))
+        val base = mixed.ifEmpty { pictures(fields) + listOfNotNull(video(fields["page_info"].fields)) }
+        val items =
+            base.ifEmpty {
+                previous
+                    ?.media
+                    ?.mapIndexed { index, item ->
+                        ParsedMedium(item, previous.mediaMeta.getOrNull(index) ?: MediaMeta())
+                    }.orEmpty()
+            }
+        return attachments(fields, items)
     }
 
     fun commentBody(fields: Map<String, JsonElement>): CommentBody {
-        val urls = commentImages(fields).toMutableSet()
-        val links = mutableSetOf<String>()
-        for (entry in (fields["url_struct"] ?: fields["urlStruct"]).rows) {
-            val link = entry.fields
-            val images = commentImages(link)
-            if (images.isEmpty()) continue
-            urls.addAll(images)
-            link.text("short_url")?.let { links.add(it.substringAfter("//")) }
-        }
+        val result = attachments(fields, pictures(fields))
         val raw = fields.text("text_raw")
         val text = raw ?: fields.text("text").orEmpty()
-        return CommentBody(text.withoutPictureLinks(links, raw == null), urls.toList())
+        val urls = result.items.mapNotNull { it.imageUrl }
+        return CommentBody(text.withoutMediaLinks(result.links.keys, raw == null), urls)
     }
 
-    private fun commentImages(fields: Map<String, JsonElement>): List<String> {
-        val pictures = fields["pic_infos"].fields
-        val ordered = fields["pic_ids"].rows.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-        val urls =
-            ordered.mapNotNull { id ->
-                if (id in pictures) commentPicture(pictures[id]) else commentCdnUrl(id)
+    private fun attachments(
+        fields: Map<String, JsonElement>,
+        base: List<ParsedMedium>,
+    ): ParsedAttachments {
+        val items = base.toMutableList()
+        val links = mutableMapOf<String, List<String>>()
+        for (entry in (fields["url_struct"] ?: fields["urlStruct"]).rows) {
+            val link = entry.fields
+            val images = pictures(link, fields["pic_infos"].fields)
+            if (images.isEmpty()) continue
+            val urls =
+                images.mapNotNull { image ->
+                    val existing = items.firstOrNull { it.media.sameMedium(image.media) }
+                    (existing ?: image.also { items.add(it) }).imageUrl
+                }
+            link.text("short_url")?.let { links[it.substringAfter("//")] = urls }
+        }
+        return ParsedAttachments(items, links)
+    }
+
+    private fun pictures(
+        fields: Map<String, JsonElement>,
+        parent: Map<String, JsonElement> = emptyMap(),
+    ): List<ParsedMedium> {
+        val info = fields["pic_infos"].fields
+        val ids = fields["pic_ids"].rows.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        val ordered =
+            (ids + info.keys).distinct().mapNotNull { id ->
+                val value = info[id] ?: parent[id]
+                val source = value ?: pictureCdnUrl(id)?.let(::JsonPrimitive)
+                source?.let(::attachmentPicture)
             }
-        return urls
-            .ifEmpty { pictures.values.mapNotNull(::commentPicture) }
-            .ifEmpty { fields["pics"].rows.mapNotNull(::commentPicture) }
+        return ordered
+            .ifEmpty { fields["pics"].rows.mapNotNull(::attachmentPicture) }
             .ifEmpty {
-                listOfNotNull(
-                    mediaUrl(fields.text("pic_url"), loopbackOrigin),
-                    commentPicture(fields["pic"]),
-                    commentPicture(fields["pic_info"]),
-                )
-            }.distinct()
+                listOfNotNull(fields["pic_url"], fields["pic"], fields["pic_info"]).mapNotNull(::attachmentPicture)
+            }.distinctBy { it.imageUrl }
     }
 
-    private fun commentPicture(value: JsonElement?): String? =
-        (picture(value.fields)?.media as? PostMedia.Picture)?.url
-            ?: mediaUrl((value as? JsonPrimitive)?.contentOrNull, loopbackOrigin)
+    private fun attachmentPicture(value: JsonElement): ParsedMedium? =
+        picture(if (value is JsonPrimitive) mapOf("url" to value) else value.fields)
 
     private fun mixedItem(item: JsonElement): ParsedMedium? {
         val fields = item.fields
@@ -161,7 +190,13 @@ internal class PostMediaPayloads(
                 ?: info.text("poster") ?: fields.text("url")
         val sorted = variants.distinctBy(Playback::url).sortedByDescending(::resolution)
         return ParsedMedium(
-            PostMedia.Video(mediaUrl(cover, loopbackOrigin), sorted, videoObjectId(fields, info)),
+            PostMedia.Video(
+                mediaUrl(cover, loopbackOrigin),
+                sorted,
+                videoObjectId(fields, info),
+                listOf(fields.text("short_url"), info.text("short_url"), fields.text("page_url"))
+                    .firstNotNullOfOrNull { it?.mediaShortUrl() },
+            ),
             MediaMeta(
                 isGif = info.text("type") == "gif" || info.flag("is_gif") == true,
                 durationSeconds =
@@ -178,10 +213,14 @@ internal class PostMediaPayloads(
         fields: Map<String, JsonElement>,
         info: Map<String, JsonElement>,
     ): String? =
-        listOf(info.text("object_id"), info.text("fid"), fields.text("page_id"), fields.text("id"))
-            .firstOrNull { !it.isNullOrBlank() }
-            ?.removePrefix("1034:")
-            ?.removePrefix("230444")
+        listOf(
+            info.text("object_id"),
+            info.text("fid"),
+            fields.text("object_id"),
+            fields.text("page_id"),
+            fields.text("id"),
+        ).firstOrNull { !it.isNullOrBlank() }
+            ?.normalizedVideoId()
             ?.takeIf(String::isNotBlank)
 
     private fun isScrubber(item: Map<String, JsonElement>): Boolean {

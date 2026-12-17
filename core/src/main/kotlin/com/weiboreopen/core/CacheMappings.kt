@@ -38,7 +38,8 @@ internal fun Status.withPreviousArticle(previous: Status?): Status {
     if (priorRevision == null || isDeleted) return this
     val original = repost?.withPreviousArticle(priorRevision.repost)
     val prior = priorRevision.article.takeIf { priorRevision.repost?.id == original?.id }
-    return copy(article = article.mergeArticle(prior), repost = original).withOwnedMedia()
+    val merged = copy(article = article.mergeArticle(prior), repost = original)
+    return merged.withLinkedPictures(priorRevision).withOwnedMedia()
 }
 
 internal fun Status.withCachedLongText(cached: Status?): Status {
@@ -55,7 +56,8 @@ internal fun Status.withCachedLongText(cached: Status?): Status {
             media = if (useCachedMedia) cached.media else media,
             mediaMeta = if (useCachedMedia) cached.mediaMeta else mediaMeta,
             urlCards = (urlCards + cached.urlCards).distinctBy(UrlCard::url),
-        ).withOwnedMedia()
+            pictureLinks = if (useCachedMedia) cached.pictureLinks else pictureLinks,
+        ).withLinkedPictures(if (useCachedMedia) this else cached).withOwnedMedia()
     } else {
         withPreviousArticle(cached)
     }

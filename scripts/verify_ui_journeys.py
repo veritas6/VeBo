@@ -1459,7 +1459,7 @@ def video_audio_fallback(j):
         xml = j.wait("270P", "480P", "720P", absent=("1.25×",))
         if not selected_action(xml, quality)[1]:
             raise HarnessError("quality was not selected")
-    j.tap("清晰度")
+    j.tap("返回播放设置")
     j.wait("1.25×", "720P")
     j.tap("1.25×")
     j.check("speed-panel-quarter", "1.25×", "720P")
@@ -1472,6 +1472,17 @@ def video_audio_fallback(j):
             j.tap("切换全屏")
             dismiss_immersive_prompt(j)
             j.wait("退出全屏")
+            j.tap("更多视频选项")
+            settings = j.check("landscape-settings", "播放设置", "清晰度", "关闭菜单")
+            screen_width, _ = png_dimensions(screenshot(j.adb))
+            if tap_point(settings, "关闭菜单")[0] < screen_width * .85:
+                raise HarnessError("landscape settings did not dock on the right")
+            j.tap("清晰度")
+            j.check("landscape-quality", "1080P", "720P", "480P", "270P", "返回播放设置")
+            j.back()
+            j.wait("播放设置", "清晰度")
+            j.tap("关闭菜单")
+            j.wait("退出全屏", "倍速 1.5×", absent=("关闭菜单",))
         width, height = png_dimensions(screenshot(j.adb))
         if (width > height) != (orientation == "landscape"):
             raise HarnessError("player orientation did not change")
@@ -1480,7 +1491,7 @@ def video_audio_fallback(j):
         try:
             xml = j.check("boost-" + orientation, "倍速 2×", absent=("2.0× 倍速快进中",))
             _, y = tap_point(xml, "倍速 2×")
-            if (orientation == "portrait" and y < height * .75) or (orientation == "landscape" and y > height * .25):
+            if y < height * .75:
                 raise HarnessError("speed boost obscures the video")
         finally:
             j.adb.shell("input", "motionevent", "UP", *point)
@@ -1500,26 +1511,41 @@ def video_audio_fallback(j):
     tap_video_control(j, "暂停")
     resumed = j.check("resume-reopened", "播放进度", "播放", absent=("暂停",))
     # The 45-second fixture was paused at its midpoint before reopening.
-    if not any(re.fullmatch(r"-0:(?:0[1-9]|1[0-9]|2[0-5])", node.get("text", "")) for _, node in app_nodes(resumed)):
+    if not any(re.fullmatch(r"−0:(?:0[1-9]|1[0-9]|2[0-5])", node.get("text", "")) for _, node in app_nodes(resumed)):
         raise HarnessError("reopened video did not resume near midpoint")
 
 
 def video_player(j):
     search_fixture(j, "AVC", AVC_BODY)
     j.tap("播放视频 1/2")
-    tap_video_control(j, "暂停")
+    # The first UI dump can outlast this five-second clip on a busy emulator.
+    # Replay from the transport button and still require a real pause.
+    xml = j.wait("1 / 2", "播放进度")
+    if matching_nodes(xml, "播放下一段") and matching_nodes(xml, "播放"):
+        x, y = clickable_point(xml, "播放")
+        j.adb.shell("input", "tap", str(x), str(y))
+        xml = j.wait("暂停", absent=("播放下一段",))
+    if matching_nodes(xml, "暂停"):
+        x, y = clickable_point(xml, "暂停")
+        j.adb.shell("input", "tap", str(x), str(y))
+    else:
+        tap_video_control(j, "暂停")
     social = (AVC_BODY, "离线影像笔记", "关注", "评论", "转发", "点赞", "收藏", "分享")
-    paused = j.check("video-paused", "视频 1", "视频 2", "播放进度", "播放", absent=social)
+    paused = j.check("video-paused", "1 / 2", "选段", "下一段", "播放进度", "播放",
+                     absent=(*social, "播放下一段", "暂停"))
     # The second clip can finish before a full UI dump. Its transport button
     # stays in the same slot, so pause there and verify the selected clip and time.
     px, py = clickable_point(paused, "播放")
-    sx, sy = clickable_point(paused, "视频 2")
+    sx, sy = clickable_point(paused, "下一段")
     j.adb.shell("input", "tap", str(px), str(py))
     j.adb.shell("input", "tap", str(sx), str(sy))
     time.sleep(.35)
     j.adb.shell("input", "tap", str(px), str(py))
-    second = j.check("video-second", "视频 2", "上一条", "播放进度", "播放", absent=("暂停", "-0:00"))
-    assert_selected_clip(second, "视频 2", "视频 1")
+    j.check("video-second", "2 / 2", "上一段", "播放进度", "播放", absent=("暂停", "−0:00"))
+    j.tap("选段")
+    assert_selected_clip(j.check("clip-list", "视频 1", "视频 2"), "视频 2", "视频 1")
+    j.back()
+    j.wait("播放进度", absent=("关闭菜单",))
     for label in ("1×", "1.25×", "1.5×", "2×", "1×", "1.25×"):
         j.tap("倍速 " + label)
     j.check("video-speed", "倍速 1.5×")
@@ -1531,9 +1557,12 @@ def video_player(j):
     j.check("video-fullscreen", "退出全屏", "播放进度", absent=social)
     x, y = clickable_point(j.wait("退出全屏"), "退出全屏")
     j.adb.shell("input", "tap", str(x), str(y))
-    exited = j.check("video-fullscreen-exited", "切换全屏", "视频 2", "播放进度", "倍速 1.5×", "静音播放", "播放",
+    j.check("video-fullscreen-exited", "切换全屏", "2 / 2", "播放进度", "倍速 1.5×", "静音播放", "播放",
                      absent=("退出全屏",))
-    assert_selected_clip(exited, "视频 2", "视频 1")
+    j.tap("选段")
+    assert_selected_clip(j.wait("视频 1", "视频 2"), "视频 2", "视频 1")
+    j.back()
+    j.wait("播放进度", absent=("关闭菜单",))
     j.tap("返回")
     j.check("video-return", AVC_BODY, absent=("播放进度",))
 

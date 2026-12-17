@@ -58,6 +58,24 @@ class StatusBodyFidelityTest {
     val compose = createComposeRule()
 
     @Test
+    fun repostCardRendersEachPictureUnderItsOwnText() {
+        val payload =
+            Json.parseToJsonElement(
+                """{"id":1,"text_raw":"截图 http://t.cn/P",
+                "url_struct":[{"short_url":"https://t.cn/P","pic_infos":{"a":{"url":"//wx1.sinaimg.cn/a"}}}],
+                "retweeted_status":{"id":2,"text":"原文 <a href='https://t.cn/B'>查看图片</a>",
+                "url_struct":[{"short_url":"http://t.cn/B","pic_url":"//wx1.sinaimg.cn/b"}]}}""",
+            )
+        val post = requireNotNull(WeiboPayloads().status(payload))
+        val item = runBlocking { post.toCardItem(emptyMap()) }
+        val quote = (item.quote as com.weiboreopen.app.ui.components.StatusQuote.Visible).status
+        assertEquals("截图", item.spans.joinToString("") { it.text })
+        assertEquals("原文", quote.spans.joinToString("") { it.text })
+        assertEquals(post.media.single(), item.media.single())
+        assertEquals(requireNotNull(post.repost).media.single(), quote.media.single())
+    }
+
+    @Test
     fun rawComparisonCharactersAreNotHtml() = verifyDiskBody("text_raw", "1 < 2, 3 > 2", "1 < 2, 3 > 2")
 
     @Test

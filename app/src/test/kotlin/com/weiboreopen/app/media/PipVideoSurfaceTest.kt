@@ -110,7 +110,7 @@ class PipVideoSurfaceTest {
         compose.setContent {
             MaterialTheme {
                 VideoQualityCard(catalog.choices(current.value), current.value) {
-                    if (it != null) current.value = it
+                    current.value = it
                 }
             }
         }
@@ -152,7 +152,9 @@ class PipVideoSurfaceTest {
                 val speed = compose.onNodeWithText("1×")
                 val mute = compose.onNodeWithContentDescription("静音播放")
                 val fullscreen = compose.onNodeWithContentDescription("切换全屏")
-                val controls = listOf(play, speed, mute, fullscreen, compose.onNodeWithContentDescription("画中画"))
+                val pip = compose.onNodeWithContentDescription("画中画")
+                assertTrue(pip.assertIsDisplayed().getBoundsInRoot().bottom < pill.top)
+                val controls = listOf(play, speed, mute, fullscreen, pip)
                 controls.forEach { control ->
                     val bounds = control.assertIsDisplayed().getBoundsInRoot()
                     assertTrue(bounds.right - bounds.left >= 48.dp)
@@ -172,7 +174,7 @@ class PipVideoSurfaceTest {
                 compose.onNodeWithText("720P").assertIsDisplayed()
                 compose.onNodeWithText("1.5×").assertIsDisplayed().performClick()
                 compose.onNodeWithText("静音").assertIsDisplayed()
-                compose.onNodeWithText("画中画").assertIsDisplayed()
+                compose.onNodeWithText("画中画").assertDoesNotExist()
                 compose.onNodeWithText("保存视频").assertIsDisplayed()
                 compose.onNodeWithText("投屏播放").assertIsDisplayed()
                 compose.onNodeWithText("静音").performClick()
@@ -184,10 +186,56 @@ class PipVideoSurfaceTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h640dp")
+    fun mixedClipsOnlyOfferRotationForLandscapeMedia() {
+        MockWebServer().use { server ->
+            val origin = server.url("/").toString().trimEnd('/')
+            val manager = SingleExoPlayerManager(RuntimeEnvironment.getApplication(), origin) { "test" }
+            val videos =
+                listOf(1280, 480, 720).map { width ->
+                    server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+                    PostMedia.Video(null, listOf(Playback("$origin/$width.mp4", "720p", width, 720)))
+                }
+            try {
+                compose.setContent {
+                    MaterialTheme {
+                        MultiVideoPlayerOverlay(
+                            videos,
+                            0,
+                            manager,
+                            VideoPlayerActions({}, {}, {}, { null }),
+                            defaultFullscreen = false,
+                        )
+                    }
+                }
+                val rotate = compose.onNodeWithContentDescription("切换全屏")
+                val right = compose.onNodeWithTag("videoTransport").getBoundsInRoot().right
+                val bounds = rotate.assertIsDisplayed().getBoundsInRoot()
+                assertTrue(bounds.right <= right && bounds.right - bounds.left >= 48.dp)
+                compose.onNodeWithContentDescription("下一段").performClick()
+                compose.onNodeWithText("2 / 3").assertIsDisplayed()
+                rotate.assertDoesNotExist()
+                selectClip(3)
+                compose.onNodeWithText("3 / 3").assertIsDisplayed()
+                rotate.assertDoesNotExist()
+                selectClip(1)
+                rotate.assertIsDisplayed()
+            } finally {
+                compose.runOnIdle { manager.release() }
+            }
+        }
+    }
+
+    @Test
     fun forbiddenManagedVideoDoesNotRefreshOrReloadWhenSelectingTheClipAgain() = verifyDeniedVideo(403)
 
     @Test
     fun requestTooLongManagedVideoDoesNotRefreshOrReloadWhenSelectingTheClipAgain() = verifyDeniedVideo(414)
+
+    private fun selectClip(number: Int) {
+        compose.onNodeWithContentDescription("选段").performClick()
+        compose.onNodeWithText("视频 $number").performClick()
+    }
 
     private fun verifyDeniedVideo(status: Int) {
         MockWebServer().use { server ->
@@ -231,9 +279,9 @@ class PipVideoSurfaceTest {
                 assertEquals(0, detailRequests.get())
                 compose.onNodeWithText(message).assertIsDisplayed()
                 compose.onNodeWithText("刷新并重试").assertDoesNotExist()
-                compose.onNodeWithText("视频 2").performClick()
+                selectClip(2)
                 compose.waitUntil(5_000) { server.requestCount > requests.get() }
-                compose.onNodeWithText("视频 1").performClick()
+                selectClip(1)
                 compose.onNodeWithText(message).assertIsDisplayed()
                 compose.runOnIdle { assertEquals(false, manager.hasActiveMedia) }
                 assertEquals(1, requests.get())

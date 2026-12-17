@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -49,6 +51,7 @@ import com.weiboreopen.app.media.rememberPreviewAdmission
 import com.weiboreopen.core.PostMedia
 
 private const val COVER_ASPECT = 16f / 9f
+private const val HEADLINE_EXTRA_SP = 4f
 private const val LARGE_FONT = 1.3f
 private val titleShade =
     Brush.verticalGradient(
@@ -66,7 +69,6 @@ internal fun ArticleCard(
     quoted: Boolean = false,
 ) {
     val article = item.article ?: return
-    val colors = LocalWeiboColors.current
     val preferences = LocalReaderStyle.current.mediaReading.pictures
     val url =
         if (preferences.preferSmallImages) {
@@ -79,35 +81,83 @@ internal fun ArticleCard(
     val admission = rememberPreviewAdmission(source, preferences.loadImagesWhenIdle)
     val request = previewRequest(source, animate = false, load = admission.allowed)
     val inset = if (quoted) 8.dp else 12.dp
-    val shape = RoundedCornerShape(inset)
     val touches = remember { RichLinkTouchGate() }
     val size = articleTitleSize(quoted, detail)
-    BoxWithConstraints(
-        Modifier
-            .fillMaxWidth()
-            .then(admission.modifier)
-            .clip(shape)
-            .background(colors.surfaceElevated)
-            .then(if (quoted) Modifier else Modifier.border(0.5.dp, colors.borderSubtle, shape))
-            .observeLinkTouches(touches, selectable = false)
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                onClickLabel = "打开文章",
-                onClick = { if (touches.allowsClick) actions.onUrlClick(article.url) },
-            ),
-    ) {
-        val compact =
-            source == null ||
-                maxWidth < 240.dp ||
-                LocalDensity.current.fontScale >= LARGE_FONT ||
-                item.media.any { it is PostMedia.Picture }
-        val showThumbnail = source != null && maxWidth >= 180.dp
-        if (compact) {
-            CompactArticle(article.title, size, inset, showThumbnail, request) { failed = true }
-        } else {
-            WideArticle(article.title, size, inset, maxWidth / COVER_ASPECT / 2, request) { failed = true }
+    BoxWithConstraints(Modifier.fillMaxWidth().then(admission.modifier)) {
+        val width = maxWidth
+        val headline = source == null || width < 180.dp
+        val surface = if (headline) Modifier else coverSurface(inset, quoted)
+        Box(
+            surface
+                .observeLinkTouches(touches, selectable = false)
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClickLabel = "打开文章",
+                    onClick = { if (touches.allowsClick) actions.onUrlClick(article.url) },
+                ),
+        ) {
+            val compact =
+                width < 240.dp ||
+                    LocalDensity.current.fontScale >= LARGE_FONT ||
+                    item.media.any { it is PostMedia.Picture }
+            when {
+                headline -> NewspaperArticle(article.title, size, inset)
+                compact -> CompactArticle(article.title, size, inset, request) { failed = true }
+                else -> WideArticle(article.title, size, inset, width / COVER_ASPECT / 2, request) { failed = true }
+            }
         }
+    }
+}
+
+@Composable
+private fun coverSurface(
+    inset: Dp,
+    quoted: Boolean,
+): Modifier {
+    val colors = LocalWeiboColors.current
+    val shape = RoundedCornerShape(inset)
+    return Modifier
+        .clip(shape)
+        .background(colors.surfaceElevated)
+        .then(if (quoted) Modifier else Modifier.border(0.5.dp, colors.borderSubtle, shape))
+}
+
+@Composable
+private fun NewspaperArticle(
+    title: String,
+    size: TextUnit,
+    inset: Dp,
+) {
+    val colors = LocalWeiboColors.current
+    val headlineSize = (size.value + HEADLINE_EXTRA_SP).sp
+    val label = WeiboTypography.caption.copy(fontSize = 12.sp, letterSpacing = 2.sp)
+    Column(Modifier.fillMaxWidth()) {
+        HorizontalDivider(thickness = 0.5.dp, color = colors.textSecondary)
+        Row(
+            Modifier.fillMaxWidth().padding(top = inset, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("微博文章", color = colors.textSecondary, style = label, maxLines = 1)
+            HorizontalDivider(Modifier.weight(1f), thickness = 0.5.dp, color = colors.borderSubtle)
+            Text("↗", color = colors.textSecondary, style = WeiboTypography.bodySecondary)
+        }
+        Text(
+            title,
+            modifier = Modifier.padding(bottom = inset),
+            color = colors.textPrimary,
+            style =
+                WeiboTypography.bodyPrimary.copy(
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = headlineSize,
+                    lineHeight = headlineSize * 1.38f,
+                ),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        HorizontalDivider(thickness = 0.5.dp, color = colors.textSecondary)
     }
 }
 
@@ -116,7 +166,6 @@ private fun CompactArticle(
     title: String,
     size: TextUnit,
     inset: Dp,
-    showThumbnail: Boolean,
     request: ImageRequest?,
     onFailure: () -> Unit,
 ) {
@@ -126,19 +175,10 @@ private fun CompactArticle(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (showThumbnail) {
-            ArticleCover(request, onFailure, Modifier.size(72.dp, 54.dp).clip(RoundedCornerShape(6.dp)))
-        } else {
-            Icon(
-                painterResource(R.drawable.ic_article),
-                null,
-                Modifier.background(colors.accentSurface, RoundedCornerShape(8.dp)).padding(9.dp).size(22.dp),
-                tint = colors.accent,
-            )
-        }
+        ArticleCover(request, onFailure, Modifier.size(72.dp, 54.dp).clip(RoundedCornerShape(6.dp)))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             ArticleTitle(title, colors.textPrimary, size)
-            ArticleLabel(colors.textSecondary, showIcon = showThumbnail)
+            ArticleLabel(colors.textSecondary)
         }
     }
 }
@@ -227,10 +267,9 @@ private fun ArticleTitle(
 private fun ArticleLabel(
     color: Color,
     modifier: Modifier = Modifier,
-    showIcon: Boolean = true,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (showIcon) Icon(painterResource(R.drawable.ic_article), null, Modifier.size(13.dp), tint = color)
+        Icon(painterResource(R.drawable.ic_article), null, Modifier.size(13.dp), tint = color)
         Text("文章", color = color, style = WeiboTypography.caption.copy(fontSize = 12.sp))
     }
 }

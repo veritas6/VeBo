@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -28,6 +29,7 @@ import com.weiboreopen.app.design.rememberReducedMotion
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
 
+private const val DISABLED_ALPHA = 0.36f
 private val quickSpeeds = listOf(1f, 1.25f, 1.5f, 2f)
 
 internal fun nextVideoSpeed(current: Float): Float = quickSpeeds.firstOrNull { it > current } ?: quickSpeeds.first()
@@ -43,6 +45,7 @@ internal fun PlayerButton(
     Box(
         Modifier
             .size(if (primary) 56.dp else 48.dp)
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .clip(CircleShape)
             .semantics { contentDescription = label }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),

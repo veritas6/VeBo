@@ -99,6 +99,10 @@ class LongImageSaveTest {
         compose.setContent {
             ArticleCard(item, RichTextActions({}, {}, { opened.add(it) }), enabled = true)
         }
+        val masthead = compose.onNodeWithText("微博文章", useUnmergedTree = true).fetchSemanticsNode()
+        val headline = compose.onNodeWithText(article.title, useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue(masthead.boundsInRoot.bottom < headline.boundsInRoot.top)
+        assertEquals(masthead.boundsInRoot.left, headline.boundsInRoot.left)
         compose.onNodeWithText(article.title).performClick()
         assertEquals(listOf(article.url), opened)
     }

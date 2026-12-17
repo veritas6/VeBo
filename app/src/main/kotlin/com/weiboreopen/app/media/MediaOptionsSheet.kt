@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -24,6 +26,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -88,19 +91,13 @@ internal fun MediaOption(
     onClick: () -> Unit,
 ) {
     val colors = LocalWeiboColors.current
-    val tint = colors.textPrimary.copy(alpha = if (enabled) 1f else 0.4f)
+    val tint = if (isSelected == true) colors.accent else colors.textPrimary.copy(alpha = if (enabled) 1f else 0.4f)
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .then(
-                if (isSelected ==
-                    null
-                ) {
-                    Modifier
-                } else {
-                    Modifier.testTag("videoQuality").semantics { selected = isSelected }
-                },
+                if (isSelected == null) Modifier else qualitySelection(isSelected),
             ).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -113,6 +110,15 @@ internal fun MediaOption(
             SocialIcon(SocialGlyph.ChevronRight, colors.textSecondary)
         }
     }
+}
+
+@Composable
+private fun qualitySelection(active: Boolean): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(active) {
+        if (active) requester.bringIntoView()
+    }
+    return Modifier.testTag("videoQuality").semantics { selected = active }.bringIntoViewRequester(requester)
 }
 
 private const val INACTIVE_SCALE = 0.88f
