@@ -99,17 +99,47 @@ internal fun List<Map<String, JsonElement>>.writeFailureReason(): String? =
 internal fun String?.validCreatedId(): String? =
     this?.takeIf { value -> value.isNotEmpty() && value.all { it in '0'..'9' } && value.any { it != '0' } }
 
+internal fun WeiboPayloads.profileFirstPage(payload: JsonElement): FeedPage {
+    val page = parseFeed(payload, ::profileStatus)
+    val (pins, ordinary) = page.posts.partition { it.details.isPinned }
+    return page.copy(posts = (pins + ordinary).distinctBy { it.id })
+}
+
+private fun WeiboPayloads.profileStatus(value: JsonElement): Status? {
+    val post = feedStatus(value) ?: return null
+    val fields = value.fields
+    val wrapped = fields["mblog"] as? JsonObject ?: fields["status"] as? JsonObject
+    return if (fields.hasPin() || wrapped?.hasPin() == true) post.pinned() else post
+}
+
+private fun Status.pinned(): Status {
+    // Only the ambiguous type is superseded. Keep all independent promotion signals.
+    val ads = details.ads
+    val signals = if (ads.type == 2) ads.copy(type = null) else ads
+    return copy(details = details.copy(isPinned = true, ads = signals))
+}
+
+private fun Map<String, JsonElement>.hasPin(): Boolean =
+    flag("isTop") == true ||
+        flag("is_top") == true ||
+        (get("title").fields.text("text") ?: text("title"))?.trim() == "置顶"
+
+private fun parseFeed(
+    payload: JsonElement,
+    decode: (JsonElement) -> Status?,
+): FeedPage {
+    val data = payload.content
+    val wire = (data as? JsonObject)?.let { WeiboJson.decodeFromJsonElement<TimelinePayload>(it) }
+    val posts = (wire?.statuses ?: wire?.list ?: data).rows.mapNotNull(decode)
+    return FeedPage(posts, wire?.cursor ?: cursor(payload.fields), nextPage(data.fields))
+}
+
 class WeiboPayloads(
     internal val loopbackOrigin: String? = null,
 ) {
     private val postMedia = PostMediaPayloads(loopbackOrigin)
 
-    fun feed(payload: JsonElement): FeedPage {
-        val data = payload.content
-        val wire = (data as? JsonObject)?.let { WeiboJson.decodeFromJsonElement<TimelinePayload>(it) }
-        val posts = (wire?.statuses ?: wire?.list ?: data).rows.mapNotNull(::feedStatus)
-        return FeedPage(posts, wire?.cursor ?: cursor(payload.fields), nextPage(data.fields))
-    }
+    fun feed(payload: JsonElement): FeedPage = parseFeed(payload, ::feedStatus)
 
     internal fun feedStatus(value: JsonElement): Status? {
         val fields = value.fields
@@ -279,24 +309,24 @@ class WeiboPayloads(
         val id = fields.text("idstr") ?: fields.text("id") ?: return null
         val replies = fields["comments"].rows.mapNotNull(::comment)
         val replyUser = fields["reply_comment"].fields["user"].fields
-        val pictures = postMedia.commentImages(fields)
+        val body = postMedia.commentBody(fields)
         return Comment(
             id = id,
             author = author(fields["user"]),
-            text = fields.text("text_raw") ?: fields.text("text").orEmpty(),
+            text = body.text,
             replies = replies,
             createdAt = parseCreatedAt(fields.text("created_at")),
             likesCount = fields.count("like_counts", "like_count"),
             liked = fields.flag("liked") == true || fields.flag("like_status") == true,
             floorNumber = fields.text("floor_number")?.toIntOrNull()?.takeIf { it > 0 },
             regionName = fields.text("region_name"),
-            picUrl = pictures.firstOrNull(),
+            picUrl = body.pictures.firstOrNull(),
             totalReplies = maxOf(replies.size, fields.count("total_number", "total_replies")),
             isLikedByAuthor =
                 fields.flag("isLikedByMblogAuthor") == true || fields.flag("is_liked_by_mblog_author") == true,
             replyToAuthor = replyUser.text("screen_name") ?: replyUser.text("name"),
             textIsRaw = fields.text("text_raw") != null,
-            pictureUrls = pictures,
+            pictureUrls = body.pictures,
         )
     }
 

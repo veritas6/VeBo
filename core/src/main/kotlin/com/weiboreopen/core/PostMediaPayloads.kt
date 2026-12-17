@@ -26,6 +26,7 @@ internal val namedPlaybackHeights =
         "stream_url" to 480,
         "hls_url" to null,
     )
+private val scrubberLabel = Regex("scrubber(?:[_-].+)?", RegexOption.IGNORE_CASE)
 private val qualityHeight = Regex("[0-9]+(?=p|$)", RegexOption.IGNORE_CASE)
 
 internal class PostMediaPayloads(
@@ -38,14 +39,31 @@ internal class PostMediaPayloads(
         return pictures + listOfNotNull(video(fields["page_info"].fields))
     }
 
-    fun commentImage(fields: Map<String, JsonElement>): String? = commentImages(fields).firstOrNull()
+    fun commentBody(fields: Map<String, JsonElement>): CommentBody {
+        val urls = commentImages(fields).toMutableSet()
+        val links = mutableSetOf<String>()
+        for (entry in (fields["url_struct"] ?: fields["urlStruct"]).rows) {
+            val link = entry.fields
+            val images = commentImages(link)
+            if (images.isEmpty()) continue
+            urls.addAll(images)
+            link.text("short_url")?.let { links.add(it.substringAfter("//")) }
+        }
+        val raw = fields.text("text_raw")
+        val text = raw ?: fields.text("text").orEmpty()
+        return CommentBody(text.withoutPictureLinks(links, raw == null), urls.toList())
+    }
 
-    fun commentImages(fields: Map<String, JsonElement>): List<String> {
+    private fun commentImages(fields: Map<String, JsonElement>): List<String> {
         val pictures = fields["pic_infos"].fields
         val ordered = fields["pic_ids"].rows.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-        val urls = ordered.mapNotNull { commentPicture(pictures[it]) }
+        val urls =
+            ordered.mapNotNull { id ->
+                if (id in pictures) commentPicture(pictures[id]) else commentCdnUrl(id)
+            }
         return urls
             .ifEmpty { pictures.values.mapNotNull(::commentPicture) }
+            .ifEmpty { fields["pics"].rows.mapNotNull(::commentPicture) }
             .ifEmpty {
                 listOfNotNull(
                     mediaUrl(fields.text("pic_url"), loopbackOrigin),
@@ -132,10 +150,11 @@ internal class PostMediaPayloads(
     private fun parseVideo(fields: Map<String, JsonElement>): ParsedMedium? {
         val info = fields["media_info"].fields.ifEmpty { fields }
         val explicitVideo = fields.text("object_type") == "video" || fields.text("type") == "video"
-        val variants =
-            (info["playback_list"] ?: fields["playback_list"]).rows.flatMap { item ->
-                platformPlayback(item.fields)
-            } + playback(if (explicitVideo || info !== fields) info else info - "url")
+        val (previews, streams) =
+            (info["playback_list"] ?: fields["playback_list"]).rows.map { it.fields }.partition(::isScrubber)
+        val previewUrls = previews.flatMap { playback(it["play_info"].fields.ifEmpty { it }) }.map { it.url }.toSet()
+        val fallback = playback(if (explicitVideo || info !== fields) info else info - "url")
+        val variants = (streams.flatMap(::platformPlayback) + fallback).filterNot { it.url in previewUrls }
         if (variants.isEmpty()) return null
         val cover =
             fields.text("page_pic") ?: fields["page_pic"].fields.text("url")
@@ -164,6 +183,15 @@ internal class PostMediaPayloads(
             ?.removePrefix("1034:")
             ?.removePrefix("230444")
             ?.takeIf(String::isNotBlank)
+
+    private fun isScrubber(item: Map<String, JsonElement>): Boolean {
+        val info = item["play_info"].fields
+        return sequenceOf(item, info, item["meta"].fields, info["meta"].fields).any { fields ->
+            sequenceOf("quality", "quality_label", "label", "quality_desc", "type").any { key ->
+                fields.text(key)?.trim()?.matches(scrubberLabel) == true
+            }
+        }
+    }
 
     private fun platformPlayback(item: Map<String, JsonElement>): List<Playback> {
         val info = item["play_info"].fields.ifEmpty { item }

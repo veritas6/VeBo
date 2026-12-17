@@ -89,20 +89,7 @@ fun CommentFloorItem(
                         color = LocalWeiboColors.current.textPrimary,
                     ),
             )
-            if (item.pictures.isNotEmpty()) {
-                if (preferences.showCommentPictures) {
-                    CommentPictureGrid(item, interactions)
-                } else {
-                    InlineAction(
-                        "查看 ${item.pictures.size} 张图片",
-                        Modifier
-                            .padding(top = WeiboSpacing.xSmall)
-                            .clip(RoundedCornerShape(WeiboRadius.capsule))
-                            .background(LocalWeiboColors.current.surfaceElevated)
-                            .padding(horizontal = WeiboSpacing.small, vertical = 2.dp),
-                    ) { interactions.actions.onOpenImage(item, 0) }
-                }
-            }
+            CommentPictures(item, interactions, preferences.showCommentPictures)
             CommentActionsRow(item, interactions)
             if (showPreviews && item.totalReplies > 0) {
                 if (preferences.showReplyPreviews) {
@@ -116,11 +103,31 @@ fun CommentFloorItem(
 }
 
 @Composable
-private fun CommentPictureGrid(
+private fun CommentPictures(
     item: CommentItem,
     interactions: CommentInteractions,
+    showPictures: Boolean,
 ) {
+    if (item.pictures.isEmpty()) return
     val colors = LocalWeiboColors.current
+    if (!showPictures) {
+        InlineAction(
+            "查看 ${item.pictures.size} 张图片",
+            Modifier
+                .padding(top = WeiboSpacing.xSmall)
+                .clip(RoundedCornerShape(WeiboRadius.capsule))
+                .background(colors.surfaceElevated)
+                .padding(horizontal = WeiboSpacing.small, vertical = 2.dp),
+        ) { interactions.actions.onOpenImage(item, 0) }
+        return
+    }
+    val single = item.pictures.size == 1
+    val bounds =
+        if (single) {
+            Modifier.sizeIn(minWidth = 120.dp, minHeight = 72.dp, maxWidth = 290.dp, maxHeight = 300.dp)
+        } else {
+            Modifier.size(72.dp)
+        }
     val filter = oledThumbnailDimColorFilter(colors.isDark)
     FlowRow(
         Modifier.padding(top = WeiboSpacing.small),
@@ -132,13 +139,12 @@ private fun CommentPictureGrid(
                 model = picture.url,
                 contentDescription = "查看评论图片 ${index + 1}",
                 modifier =
-                    Modifier
-                        .size(72.dp)
+                    bounds
                         .clip(RoundedCornerShape(WeiboRadius.media))
                         .background(colors.surfaceElevated)
                         .clickable(role = Role.Button) { interactions.actions.onOpenImage(item, index) },
                 colorFilter = filter,
-                contentScale = ContentScale.Crop,
+                contentScale = if (single) ContentScale.Fit else ContentScale.Crop,
             )
         }
     }
@@ -241,6 +247,7 @@ private fun ReplyPreview(
                 style = LocalReaderStyle.current.scaledBodySecondary().copy(color = colors.textSecondary),
                 maxLines = 2,
             )
+            CommentPictures(reply, interactions, LocalReaderStyle.current.mediaReading.showCommentPictures)
         }
         ReplyFloorAction(item, interactions)
     }

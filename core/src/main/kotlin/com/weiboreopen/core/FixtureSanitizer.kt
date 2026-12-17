@@ -100,8 +100,8 @@ class FixtureSanitizer(
             "verified" -> cleanVerified(source)
             "verified_type" -> source.toIntOrNull()?.let(::JsonPrimitive) ?: JsonNull
             "created_at" -> JsonPrimitive("Mon Nov 23 09:20:00 +0800 2026")
-            "title" -> JsonPrimitive(if (source in adTitles) source else "离线分组")
-            in contentFields -> JsonPrimitive(if (source in adTitles) source else redactContent(source))
+            "title" -> JsonPrimitive(if (source in safeTitles) source else "离线分组")
+            in contentFields -> JsonPrimitive(if (source in safeTitles) source else redactContent(source))
             "type", "object_type" -> cleanType(source)
             "quality", "quality_label", "label" -> JsonPrimitive("样本画质")
             "promotion" -> JsonPrimitive(source !in setOf("0", "false", ""))
@@ -189,7 +189,7 @@ class FixtureSanitizer(
         val videoUrls =
             namedPlaybackHeights.keys + setOf("video_url", "video")
         val contentFields = setOf("text", "text_raw", "longTextContent")
-        val adTitles = setOf("广告", "商业推广", "赞助", "推广")
+        val safeTitles = setOf("广告", "商业推广", "赞助", "推广", "置顶")
         val short = Regex("""https?://t\.cn/[A-Za-z0-9_-]+""")
         val shortFields = setOf("short_url", "page_url", "url")
         val articleLinks = setOf("page_url", "url", "ori_url", "long_url")
@@ -216,6 +216,8 @@ class FixtureSanitizer(
                     "groups",
                     "group",
                     "list",
+                    "mblog",
+                    "status",
                     "name",
                     "screen_name",
                     "created_at",
@@ -226,6 +228,8 @@ class FixtureSanitizer(
                     "url",
                     "promotion",
                     "mblogtype",
+                    "isTop",
+                    "is_top",
                     "ad_state",
                     "is_paid",
                     "ad_marked",

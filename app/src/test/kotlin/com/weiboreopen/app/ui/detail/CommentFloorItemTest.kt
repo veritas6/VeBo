@@ -4,10 +4,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.ReaderStyle
 import com.weiboreopen.app.toDetailCommentItem
@@ -73,6 +75,32 @@ class CommentFloorItemTest {
         compose.runOnIdle {
             assertEquals(pictures.indices.map { pictures to it } + listOf(pictures to 0), opened)
         }
+    }
+
+    @Test
+    fun pictureOnlyReplyHasAnAccessiblePreviewAndOpensItsOwnImage() {
+        val reply = Comment("child", author, "", emptyList(), pictureUrls = pictures.take(1))
+        val root = Comment("root", author, "主楼", listOf(reply))
+        val item = runBlocking { root.toDetailCommentItem(emptyMap()) }
+        var opened: String? = null
+        val actions =
+            DetailCommentActions(
+                onSort = {},
+                onLoadMore = {},
+                onLike = {},
+                onOpenImage = { comment, index -> opened = comment.pictures[index].url },
+                onOpenFloor = {},
+                onCloseFloor = {},
+                onLoadMoreReplies = {},
+            )
+        val interactions = CommentInteractions(RichTextActions({}, {}, {}), actions) {}
+        compose.setContent { MaterialTheme { CommentFloorItem(item, interactions, showPreviews = true) } }
+        compose
+            .onNodeWithContentDescription("查看评论图片 1")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(120.dp)
+            .performClick()
+        compose.runOnIdle { assertEquals(pictures.first(), opened) }
     }
 
     @Test

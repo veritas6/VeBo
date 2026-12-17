@@ -554,8 +554,8 @@ private fun VideoProgress(
                 scrubbing = it
                 onInteraction(true)
             },
-            onValueChangeFinished = {
-                scrubbing?.let { state.seek((it.toDouble() * duration).roundToLong()) }
+            onValueChangeFinished = { released ->
+                if (released) scrubbing?.let { state.seek((it.toDouble() * duration).roundToLong()) }
                 scrubbing = null
                 onInteraction(false)
             },

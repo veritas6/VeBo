@@ -111,6 +111,7 @@ data class PostDetails(
     val favorited: Boolean?,
     val liked: Boolean?,
     val isLongTextExpanded: Boolean = false,
+    val isPinned: Boolean = false,
 )
 
 @Immutable
@@ -237,7 +238,7 @@ data class UserProfile(
     val coverUrl: String? = null,
     val description: String = "",
     val verifiedReason: String? = null,
-    val followersCount: Long = 0,
+    val followersCount: Long? = null,
     val friendsCount: Int = 0,
     val statusesCount: Int = 0,
     val following: Boolean? = null,

@@ -11,7 +11,7 @@ data class UserProfileUi(
     val avatarUrl: String? = null,
     val bio: String = "",
     val verifiedReason: String? = null,
-    val followersCount: Long = 0,
+    val followersCount: Long? = null,
     val followingCount: Long = 0,
     val postsCount: Long = 0,
     val isSelf: Boolean = false,

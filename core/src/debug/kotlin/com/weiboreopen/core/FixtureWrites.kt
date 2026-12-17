@@ -81,11 +81,13 @@ internal class FixtureWrites(
         fields: Map<String, String>,
     ): JsonElement? =
         when (path) {
-            "/ajax/statuses/likeComment", "/ajax/statuses/unlikeComment" ->
-                fields["id"]?.takeIf { findComment(it) != null }?.let { id ->
-                    commentLikes[id] = path.endsWith("/likeComment")
-                    fixtureSuccess()
-                }
+            "/ajax/statuses/updateLike", "/ajax/statuses/destroyLike" ->
+                fields["object_id"]
+                    ?.takeIf { fields["object_type"] == "comment" && findComment(it) != null }
+                    ?.let { id ->
+                        commentLikes[id] = path.endsWith("/updateLike")
+                        fixtureSuccess()
+                    }
             else -> social.mutate(path, fields)
         }
 

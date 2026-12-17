@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -49,6 +51,7 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.weiboreopen.app.AppStatusCard
 import com.weiboreopen.app.PreparedStatusCard
+import com.weiboreopen.app.R
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.TabCenters
@@ -136,7 +139,20 @@ private fun ProfileTimeline(
                 onAction,
             )
         } else {
-            items(cards, key = { "status:${it.item.id}" }, contentType = { "status" }) { card -> AppStatusCard(card) }
+            items(cards, key = { "status:${it.item.id}" }, contentType = { "status" }) { card ->
+                if (tab == ProfileTab.Posts && !searching && card.post.details.isPinned) {
+                    Row(
+                        modifier = Modifier.padding(start = WeiboSpacing.large, top = WeiboSpacing.small),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val color = LocalWeiboColors.current.textSecondary
+                        Icon(painterResource(R.drawable.ic_profile_pin), null, Modifier.size(14.dp), tint = color)
+                        Text("置顶", style = WeiboTypography.labelMedium, color = color)
+                    }
+                }
+                AppStatusCard(card)
+            }
             val preparing = cards.isEmpty() && source.isNotEmpty()
             if (searching) {
                 val search = state.inProfileSearch
@@ -547,7 +563,7 @@ private fun ProfileHeaderAction(
 @Composable
 private fun ProfileCount(
     label: String,
-    count: Long,
+    count: Long?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -561,11 +577,12 @@ private fun ProfileCount(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TactileCounter(
-            count,
-            style = WeiboTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-            color = colors.textPrimary,
-        )
+        val style = WeiboTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+        if (count == null) {
+            Text("—", style = style, color = colors.textPrimary)
+        } else {
+            TactileCounter(count, style = style, color = colors.textPrimary)
+        }
         Text(label, style = WeiboTypography.bodySecondary, color = colors.textSecondary)
     }
 }

@@ -9,6 +9,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UserSearchHtmlTest {
+    @Test
+    fun searchDistinguishesFollowerCountsFromOtherStatsAndMissingData() {
+        val stats =
+            listOf(
+                "<p>关注 80 <span>粉丝：<a>12.3万</a></span> 微博 88</p>",
+                "<p><a href='/u/102/fans'>1,234</a> 粉丝</p>",
+                "<p>粉丝&nbsp;<strong>0</strong></p>",
+                "<p>粉丝 暂无 微博 32</p>",
+                "<div class='info'><span>粉丝</span><b>1.02亿</b></div>",
+                "<p>简介：粉丝 42</p>",
+                "<div class='desc'><span>粉丝 666</span></div>",
+                "<div>粉丝数：<em>3，456</em></div>",
+            )
+        val html =
+            stats
+                .mapIndexed { index, stat ->
+                    """<div class="card-user-b" data-uid="${101 + index}"><a class="name">粉丝 99</a>$stat</div>"""
+                }.joinToString("")
+        val users = SocialPayloads(null).users(requireNotNull(UserSearchHtml.parse(html))).users
+        assertEquals(listOf(123000L, 1234L, 0L, null, 102000000L, null, null, 3456L), users.map { it.followersCount })
+    }
+
     private fun MockWebServer.repository(): SocialRepository {
         val session = Session("fixture=local", "local", DESKTOP_USER_AGENT, 1, true)
         return SocialRepository(WeiboAjaxClient.forOnlineLoopbackTest(localOrigin, session))

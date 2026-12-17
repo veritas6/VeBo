@@ -573,7 +573,7 @@ private fun DrawerAccountHeaderBody(
                 DrawerStatLink(profile.friendsCount.toString(), "正在关注", primaryText, secondaryText) {
                     onOpenRelations(profile.id, false)
                 }
-                DrawerStatLink(profile.followersCount.toString(), "关注者", primaryText, secondaryText) {
+                DrawerStatLink(profile.followersCount?.toString() ?: "—", "关注者", primaryText, secondaryText) {
                     onOpenRelations(profile.id, true)
                 }
             }

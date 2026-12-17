@@ -259,6 +259,25 @@ class WeiboPayloadsTest {
     }
 
     @Test
+    fun scrubberSourcesNeverBecomePlayableQualities() {
+        val parsed =
+            payloads.status(
+                WeiboJson.parseToJsonElement(
+                    """{"id":"1001","page_info":{"media_info":{"stream_url":"/media/a.mp4","playback_list":[
+                       {"meta":{"quality":"scrubber_hd"},"play_info":{"url":"/media/a.mp4"}},
+                       {"play_info":{"url":"/media/b.mp4","meta":{"label":" Scrubber "}}},
+                       {"quality_label":"SCRUBBER_SD","play_info":{"url":"/media/c.mp4"}},
+                       {"play_info":{"url":"/media/d.mp4","quality_desc":"scrubber_hd"}},
+                       {"play_info":{"url":"/media/e.mp4","quality_label":"180P"}},
+                       {"play_info":{"url":"/media/f.mp4","quality_label":"高清"}}
+                    ]}}}""",
+                ),
+            )
+        val variants = requireNotNull(parsed).videos.single().variants
+        assertEquals(listOf("180P", "高清"), variants.map { it.platformLabel })
+    }
+
+    @Test
     fun platformQualityKeepsLowAndHighFrameRateLabels() {
         val parsed =
             payloads.status(

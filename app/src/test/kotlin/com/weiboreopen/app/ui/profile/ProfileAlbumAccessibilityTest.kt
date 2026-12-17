@@ -63,6 +63,25 @@ class ProfileAlbumAccessibilityTest {
     }
 
     @Test
+    fun profileShowsPinAndRemovesItAfterRefresh() {
+        val ordinary = post("1", emptyList()).copy(text = "合成正文")
+        val current = mutableStateOf(ordinary.copy(details = ordinary.details.copy(isPinned = true)))
+        withProfileContent { loader ->
+            val state =
+                ProfileUiState(
+                    profile = UserProfileUi("author", "合成作者"),
+                    posts = ProfileTimelineUiState(items = listOf(current.value)),
+                )
+            ProfileScreen(state, {}, loader)
+        }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("置顶")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("置顶").assertIsDisplayed()
+        compose.runOnIdle { current.value = ordinary }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("置顶")).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("合成正文").assertIsDisplayed()
+    }
+
+    @Test
     fun returningFromAlbumDoesNotClampPreparedTimelineToTheHeader() {
         val posts = (1..24).map { post(it.toString(), emptyList()).copy(text = "合成正文$it") }
         val tab = mutableStateOf(ProfileTab.Posts)

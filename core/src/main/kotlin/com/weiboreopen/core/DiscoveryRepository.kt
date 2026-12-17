@@ -80,7 +80,14 @@ internal class DiscoveryRepository(
         page: Int,
         sinceId: String?,
         feature: UserTimelineFilter,
-    ): WeiboResult<FeedPage> = api.userTimeline(uid, page, sinceId, feature).parse(payloads::feed)
+    ): WeiboResult<FeedPage> =
+        api.userTimeline(uid, page, sinceId, feature).parse {
+            if (feature == UserTimelineFilter.All && page == 1 && sinceId == null) {
+                payloads.profileFirstPage(it)
+            } else {
+                payloads.feed(it)
+            }
+        }
 
     override suspend fun favorites(page: Int): WeiboResult<FeedPage> = api.favorites(page).parse(payloads::favorites)
 

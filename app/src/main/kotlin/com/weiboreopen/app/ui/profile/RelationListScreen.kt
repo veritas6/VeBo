@@ -157,7 +157,7 @@ private fun RelationIdentity(
             }
             val relationship = if (author.isMutualFollow) " · 互相关注" else ""
             Text(
-                "粉丝 ${formatTactileCount(user.followersCount)}$relationship",
+                "粉丝 ${user.followersCount?.let(::formatTactileCount) ?: "—"}$relationship",
                 style = WeiboTypography.tabularCaption,
                 color = colors.textSecondary,
             )

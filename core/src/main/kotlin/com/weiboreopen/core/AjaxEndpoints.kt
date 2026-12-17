@@ -214,7 +214,11 @@ internal class AjaxWrites(
         enabled: Boolean,
     ): WeiboWriteResult =
         WeiboPayloads().writeResult(
-            transport.jsonPost(if (enabled) "statuses/likeComment" else "statuses/unlikeComment", "id" to id),
+            transport.jsonPost(
+                if (enabled) "statuses/updateLike" else "statuses/destroyLike",
+                "object_id" to id,
+                "object_type" to "comment",
+            ),
         )
 
     override suspend fun setFollow(

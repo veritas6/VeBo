@@ -54,6 +54,7 @@ internal object UserSearchHtml {
         return buildJsonObject {
             put("id", id)
             put("screen_name", nickname)
+            card.followerCount()?.let { put("followers_count", it) }
             card.selectFirst("img[src]")?.let { put("profile_image_url", it.attr("src")) }
             when {
                 card.selectFirst("[action-type=unfollow], :matchesOwn(^(已关注|互相关注)$)") != null -> put("following", true)

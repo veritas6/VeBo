@@ -63,11 +63,8 @@ internal object DiscoveryPayloads {
             description = fields.text("description").orEmpty(),
             verifiedReason = fields.text("verified_reason"),
             followersCount =
-                (
-                    fields.text(
-                        "followers_count",
-                    ) ?: fields.text("followers_count_str")
-                )?.toLongOrNull() ?: 0,
+                parseFollowerCount(fields.text("followers_count"))
+                    ?: parseFollowerCount(fields.text("followers_count_str")),
             friendsCount = fields.count("friends_count"),
             statusesCount = fields.count("statuses_count"),
             following = fields.flag("following"),
