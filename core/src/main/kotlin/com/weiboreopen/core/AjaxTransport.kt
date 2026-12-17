@@ -13,6 +13,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.jsoup.nodes.Document
 import java.net.URLDecoder
 
 internal class AjaxTransport private constructor(
@@ -78,16 +79,20 @@ internal class AjaxTransport private constructor(
                 .apply { if (page > 1) addQueryParameter("page", page.toString()) }
                 .build()
         return sendHtml(target, referer = "https://s.weibo.com/") { body, status, elapsed ->
-            val payload = if (users) UserSearchHtml.parse(body) else SearchHtmlParser.toSearchPayload(body, page)
-            if (payload == null) return@sendHtml ApiResult.Failure(status, elapsed, "无法解析用户搜索结果", FailureStage.Schema)
-            ApiResult.Success(status, elapsed, payload)
+            val payload = if (users) UserSearchHtml.parse(body, page) else SearchHtmlParser.parse(body, page)
+            when {
+                payload != null -> ApiResult.Success(status, elapsed, payload)
+                users && body.selectFirst(UserSearchHtml.CARDS) != null ->
+                    ApiResult.Failure(status, elapsed, "无法解析用户卡片", FailureStage.Schema)
+                else -> ApiResult.Failure(status, elapsed, "无法识别搜索页面", FailureStage.Response)
+            }
         }
     }
 
     private suspend fun sendHtml(
         url: HttpUrl,
         referer: String,
-        parse: (body: String, status: Int, elapsed: Long) -> ApiResult,
+        parse: (body: Document, status: Int, elapsed: Long) -> ApiResult,
     ): ApiResult =
         scheduler.execute(
             Request
@@ -204,18 +209,20 @@ private fun HttpUrl.Builder.queryParams(params: Array<out Pair<String, String?>>
 private fun decodeHtml(
     response: Response,
     elapsed: Long,
-    parse: (body: String, status: Int, elapsed: Long) -> ApiResult,
+    parse: (body: Document, status: Int, elapsed: Long) -> ApiResult,
 ): ApiResult {
     val status = response.code
-    if (status in challengeStatuses || redirectsToChallenge(response)) {
-        return ApiResult.SessionChallenge(status, elapsed)
-    }
-    val body = response.body?.string().orEmpty()
     return when {
+        status in challengeStatuses || redirectsToChallenge(response) -> ApiResult.SessionChallenge(status, elapsed)
         !response.isSuccessful -> ApiResult.Failure(status, elapsed, "请求未成功", FailureStage.Http)
-        !body.contains("feed_list_item") && challengePage.containsMatchIn(body) ->
-            ApiResult.SessionChallenge(status, elapsed)
-        else -> parse(body, status, elapsed)
+        else -> {
+            val document = searchDocument(response.body?.string().orEmpty())
+            if (document.isSearchChallenge(response.request.url)) {
+                ApiResult.SessionChallenge(status, elapsed)
+            } else {
+                parse(document, status, elapsed)
+            }
+        }
     }
 }
 
@@ -253,11 +260,6 @@ private fun decodeXsrf(value: String): String =
 
 private val challengeStatuses = setOf(401, 403, 414)
 private val redirects = 300..399
-private val challengeTarget =
-    Regex(
-        """passport|login|visitor|captcha|signin|^security\.weibo\.com/|/(?:verify|verification|challenge)(?:/|$)""",
-        RegexOption.IGNORE_CASE,
-    )
 private val challengeMessage = Regex("登录|验证|风控|visitor|captcha|expired", RegexOption.IGNORE_CASE)
 private val challengePage =
     Regex(
@@ -284,8 +286,15 @@ private fun decode(
 private fun redirectsToChallenge(response: Response): Boolean {
     if (response.code !in redirects) return false
     val target = response.header("Location")?.let(response.request.url::resolve)
-    return target != null && challengeTarget.containsMatchIn(target.host + target.encodedPath)
+    return target?.isAuthTarget() == true
 }
+
+private fun HttpUrl.isChallengeBody(body: String): Boolean =
+    if (encodedPath == "/ajax/statuses/search") {
+        searchDocument(body).isSearchChallenge(this)
+    } else {
+        challengePage.containsMatchIn(body)
+    }
 
 private fun decodeBody(
     response: Response,
@@ -301,7 +310,7 @@ private fun decodeBody(
             null
         }
     if (payload !is JsonObject && payload !is JsonArray) {
-        return if (challengePage.containsMatchIn(body)) {
+        return if (response.request.url.isChallengeBody(body)) {
             ApiResult.SessionChallenge(status, elapsed)
         } else {
             ApiResult.Failure(status, elapsed, "响应不是 JSON", response.failureStage(FailureStage.Response))

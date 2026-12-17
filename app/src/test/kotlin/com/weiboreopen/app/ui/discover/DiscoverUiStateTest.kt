@@ -29,6 +29,15 @@ class DiscoverUiStateTest {
     }
 
     @Test
+    fun retryOnUsersTabStartsOnlyUserSearch() {
+        val previous = DiscoverUiState(searchTab = SearchResultTab.Users, searchNeedsVerification = true)
+        val state = previous.beginSearch("测试")
+        assertTrue(state.usersSearching)
+        assertEquals(false, state.searching)
+        assertEquals(false, state.searchNeedsVerification)
+    }
+
+    @Test
     fun blankSearchDoesNotChangeState() {
         val state = DiscoverUiState().beginSearch("相机")
 

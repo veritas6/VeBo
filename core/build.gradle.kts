@@ -25,6 +25,7 @@ dependencies {
     implementation(libs.coroutines.android)
     api(libs.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.jsoup)
     api(libs.coil.okhttp)
     implementation(libs.coil.gif)
     api(libs.media3.player)

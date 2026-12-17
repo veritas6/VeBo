@@ -40,7 +40,7 @@ class UserSearchHtmlTest {
     fun unknownMarkupCanResolveAnExactPublicNickname() =
         runBlocking {
             MockWebServer().use { server ->
-                server.enqueue(MockResponse().setBody("<div>未知结构</div>"))
+                server.enqueue(MockResponse().setBody("""<div class="card-user-b">未知结构</div>"""))
                 val body = """{"ok":1,"data":{"user":{"id":"101","screen_name":"星空","following":false}}}"""
                 server.enqueue(MockResponse().setBody(body))
                 val result = server.repository().searchUsers("@星空") as WeiboResult.Success

@@ -208,7 +208,9 @@ internal class AjaxScheduler(
                         val url = exchange.request.url
                         val cookies =
                             Cookie.parseAll(url, it.headers).filter { cookie ->
-                                cookie.name in rotatingCookieNames && (url.host == base.host || cookie.matches(base))
+                                exchange.request.header("X-Requested-With") != null &&
+                                    cookie.name in rotatingCookieNames &&
+                                    (url.host == base.host || cookie.matches(base))
                             }
                         val updated = session?.withRefreshedCookies(cookies)
                         val result =

@@ -239,8 +239,9 @@ private class AjaxSocialDiscovery(
         if (transport.online) {
             val response = transport.searchWebPage(query, page, users = true)
             if (page == 1 && response is ApiResult.Failure && response.stage == FailureStage.Schema) {
-                transport.get("profile/info", "screen_name" to query.removePrefix("@")).parseRequired { body ->
-                    payloads.userProfile(body)?.let { UserPage(listOf(it), null) }
+                val nickname = query.removePrefix("@")
+                transport.get("profile/info", "screen_name" to nickname).parseRequired { body ->
+                    payloads.userProfile(body)?.takeIf { it.name == nickname }?.let { UserPage(listOf(it), null) }
                 }
             } else {
                 response.parse(social::users)

@@ -417,7 +417,7 @@ private fun UserSearchResults(
             state.usersSearching -> loadingRows("users", "正在搜索用户")
             state.usersError != null ->
                 item(key = "users-error", contentType = "feedback") {
-                    WeiboErrorState(state.usersError, onRetry)
+                    SearchFailure(state.usersError, state.searchNeedsVerification, onRetry)
                 }
             state.visibleUsers.isEmpty() ->
                 item(key = "users-empty", contentType = "feedback") {
@@ -425,6 +425,19 @@ private fun UserSearchResults(
                 }
         }
     }
+}
+
+@Composable
+private fun SearchFailure(
+    message: String,
+    needsVerification: Boolean,
+    onRetry: () -> Unit,
+) {
+    WeiboErrorState(
+        message = if (needsVerification) "请返回首页，点击顶部提示重新验证登录" else message,
+        onRetry = onRetry,
+        retryAllowed = !needsVerification,
+    )
 }
 
 @Composable
@@ -457,7 +470,7 @@ private fun PostSearchResults(
                 )
             state.searchError != null ->
                 item(key = "search-error", contentType = "feedback") {
-                    WeiboErrorState(state.searchError, onRetry = onSubmit)
+                    SearchFailure(state.searchError, state.searchNeedsVerification, onSubmit)
                 }
             results.isEmpty() ->
                 item(

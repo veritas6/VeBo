@@ -50,6 +50,7 @@ data class DiscoverUiState(
     val searchResults: List<StatusSummary> = emptyList(),
     val searching: Boolean = false,
     val searchError: String? = null,
+    val searchNeedsVerification: Boolean = false,
     val submittedQuery: String? = null,
     val browseTab: DiscoverBrowseTab = DiscoverBrowseTab.HotTopics,
     val hotFeed: List<StatusSummary> = emptyList(),
@@ -77,11 +78,12 @@ data class DiscoverUiState(
             query = term,
             recentSearches = recentSearchHistory(term, recentSearches),
             searchResults = emptyList(),
-            searching = true,
+            searching = searchTab == SearchResultTab.Posts,
             searchError = null,
+            searchNeedsVerification = false,
             submittedQuery = term,
             userResults = emptyList(),
-            usersSearching = false,
+            usersSearching = searchTab == SearchResultTab.Users,
             usersError = null,
         )
     }

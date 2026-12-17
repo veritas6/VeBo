@@ -4,6 +4,7 @@ VeBo 自有代码以 [GPL-3.0-only](LICENSE) 提供。以下第三方软件保�
 
 | 用途 | 主要组件 | 许可 |
 | --- | --- | --- |
+| 搜索网页解析 | [jsoup 1.21.2](https://jsoup.org/license) | MIT |
 | 应用与数据 | Kotlin、Kotlinx、AndroidX（Compose、Room、Media3 等）、OkHttp、Coil | Apache-2.0 |
 | 构建与检查 | Gradle Wrapper、Android Gradle Plugin、KSP、Slack Compose Lints | Apache-2.0 |
 | 本地测试 | JUnit 4、Robolectric | EPL-1.0、MIT，分别适用 |

@@ -131,7 +131,8 @@ class OnlineEndpointCompatibilityTest {
             </div>
             <a class="next" href="/weibo?q=test&page=2">下一页</a>
             """.trimIndent()
-        val payload = SearchHtmlParser.toSearchPayload(html, page = 1, now = Instant.parse("2026-12-10T10:00:00Z"))
+        val now = Instant.parse("2026-12-10T10:00:00Z")
+        val payload = requireNotNull(SearchHtmlParser.parse(searchDocument(html), page = 1, now = now))
         val feed = WeiboPayloads().search(payload)
         val status = feed.posts.single()
         assertEquals("5001234567890", status.id)

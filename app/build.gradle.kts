@@ -9,7 +9,7 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
-val appVersion = "0.1.8"
+val appVersion = "0.1.9"
 val numericVersion = appVersion.split('.').map(String::toInt)
 require(numericVersion.size == 3 && numericVersion.all { it in 0..999 })
 

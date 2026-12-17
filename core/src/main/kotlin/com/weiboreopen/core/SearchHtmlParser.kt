@@ -4,13 +4,13 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.jsoup.nodes.Document
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
 internal object SearchHtmlParser {
-    private val cardSplit = Regex("""<div\s+class="card-wrap"[^>]*>""")
     private val midPattern = Regex("""\bmid="(\d+)"""")
     private val nickAttr = Regex("""\bnick-name="([^"]+)"""")
     private val nameLink = Regex("""<a[^>]*class="name"[^>]*href="([^"]*)"[^>]*>([^<]+)</a>""")
@@ -35,24 +35,21 @@ internal object SearchHtmlParser {
     private val secondsAgo = Regex("""(\d+)\s*秒前""")
     private val picSizeSegment = Regex("""/(?:thumb\d+|orj\d+|square)/""")
 
-    fun toSearchPayload(
-        html: String,
+    fun parse(
+        document: Document,
         page: Int,
         now: Instant = Instant.now(),
-    ): JsonObject {
-        val headers = cardSplit.findAll(html).map { it.value }.toList()
+    ): JsonObject? {
         val statuses =
-            cardSplit
-                .split(html)
-                .drop(1)
-                .mapIndexedNotNull { index, segment ->
-                    parseCard(headers.getOrNull(index).orEmpty() + segment, now)
-                }
+            document.select("div.card-wrap[action-type=feed_list_item][mid]").mapNotNull {
+                parseCard(it.outerHtml(), now)
+            }
+        if (statuses.isEmpty() && document.selectFirst(".card-no-result") == null) return null
         val fields =
             buildMap<String, JsonElement> {
                 put("ok", JsonPrimitive(1))
                 put("statuses", JsonArray(statuses))
-                if (html.contains("""class="next"""") && statuses.isNotEmpty()) {
+                if (document.selectFirst("a.next[href]") != null && statuses.isNotEmpty()) {
                     put("next_page", JsonPrimitive(page + 1))
                 }
             }

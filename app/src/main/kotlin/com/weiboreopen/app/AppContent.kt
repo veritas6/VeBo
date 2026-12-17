@@ -49,6 +49,7 @@ import com.weiboreopen.app.ui.profile.ProfileTab
 import com.weiboreopen.app.ui.profile.ProfileTimelineUiState
 import com.weiboreopen.app.ui.profile.ProfileUiState
 import com.weiboreopen.app.ui.profile.UserProfileUi
+import com.weiboreopen.core.ApiResult
 import com.weiboreopen.core.Status
 import com.weiboreopen.core.UserProfile
 import com.weiboreopen.core.UserTimelineFilter
@@ -284,7 +285,6 @@ internal class DiscoveryState(
     private var userSearchJob: Job? = null
     private var searchRevision = 0L
     private val pendingFollows = mutableSetOf<String>()
-    private var usersAttempted = false
     private var initialized = false
     private val browsePositions = DiscoverBrowsePositions()
     private val browsePosition get() = browsePositions[state.browseTab]
@@ -364,10 +364,7 @@ internal class DiscoveryState(
             DiscoverAction.RefreshHotFeed -> scope.launch { hotFeed() }
             is DiscoverAction.SelectSearchTab -> {
                 state = state.copy(searchTab = action.tab)
-                val activeQuery = state.visibleSearchQuery
-                if (action.tab == SearchResultTab.Users && activeQuery != null && !usersAttempted) {
-                    searchUsers(activeQuery)
-                }
+                state.visibleSearchQuery?.let(::loadSelectedSearch)
             }
             is DiscoverAction.OpenUser -> if (action.uid.isNotBlank()) app.navigate(AppPage.Profile(action.uid))
             is DiscoverAction.ToggleFollowUser -> toggleFollow(action.uid, action.follow)
@@ -409,34 +406,54 @@ internal class DiscoveryState(
         searchJob?.cancel()
         userSearchJob?.cancel()
         searchRevision++
-        usersAttempted = false
+        searchJob = null
+        userSearchJob = null
         postPosition = LazyListState()
         userPosition = LazyListState()
         state = state.beginSearch(trimmed)
         if (app.model.readerPreferences.value.recordSearchHistory) {
             scope.launch { app.repository.recordSearchHistory(trimmed) }
         }
+        loadSelectedSearch(trimmed)
+    }
+
+    private fun loadSelectedSearch(query: String) {
+        when (state.searchTab) {
+            SearchResultTab.Users -> if (userSearchJob == null) searchUsers(query)
+            SearchResultTab.Posts -> if (searchJob == null) searchPosts(query)
+        }
+    }
+
+    private fun searchPosts(query: String) {
+        state = state.copy(searching = true, searchError = null)
         searchJob =
             scope.launch {
                 state =
-                    when (val result = app.repository.search(trimmed)) {
+                    when (val result = app.repository.search(query)) {
                         is WeiboResult.Success -> state.copy(searchResults = result.value.visiblePosts)
-                        is WeiboResult.Failure -> state.copy(searchError = "搜索失败，请重试")
+                        is WeiboResult.Failure ->
+                            state.copy(
+                                searchError = "搜索失败，请重试",
+                                searchNeedsVerification =
+                                    state.searchNeedsVerification || result.result is ApiResult.SessionChallenge,
+                            )
                     }.copy(searching = false)
             }
-        if (state.searchTab == SearchResultTab.Users) searchUsers(trimmed)
     }
 
     private fun searchUsers(query: String) {
-        usersAttempted = true
-        userSearchJob?.cancel()
         state = state.copy(usersSearching = true, usersError = null)
         userSearchJob =
             scope.launch {
                 state =
                     when (val result = app.repository.searchUsers(query)) {
                         is WeiboResult.Success -> state.copy(userResults = result.value.users)
-                        is WeiboResult.Failure -> state.copy(usersError = "用户搜索失败，请重试")
+                        is WeiboResult.Failure ->
+                            state.copy(
+                                usersError = "用户搜索失败，请重试",
+                                searchNeedsVerification =
+                                    state.searchNeedsVerification || result.result is ApiResult.SessionChallenge,
+                            )
                     }.copy(usersSearching = false)
             }
     }
