@@ -9,11 +9,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.TextureView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
@@ -37,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.core.view.allViews
 import androidx.lifecycle.viewModelScope
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.Motion
@@ -271,7 +274,13 @@ class VideoActivity : ComponentActivity() {
                 PictureInPictureParams
                     .Builder()
                     .setAspectRatio(ratio)
-                    .setCloseAction(action)
+                    .setSeamlessResizeEnabled(true)
+                    .apply {
+                        val views = window.decorView.allViews.filterIsInstance<TextureView>()
+                        val surface = views.firstOrNull { it.isAvailable }
+                        val bounds = Rect()
+                        if (surface?.getGlobalVisibleRect(bounds) == true) setSourceRectHint(bounds)
+                    }.setCloseAction(action)
                     .build(),
             )
         }.getOrDefault(false).also { binding.diagnostics?.event("enter_result", "entered=$it") }

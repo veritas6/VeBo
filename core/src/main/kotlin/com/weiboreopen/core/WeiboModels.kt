@@ -49,6 +49,7 @@ data class Playback(
     val quality: String?,
     val width: Int?,
     val height: Int?,
+    val platformLabel: String? = null,
 )
 
 @Immutable

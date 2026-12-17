@@ -42,7 +42,7 @@
           "playback_list": [
             {"play_info": {"url": "/media/quality-1080.mp4", "quality_label": "1080p", "width": 1920, "height": 1080}},
             {"play_info": {"url": "/media/quality-720.mp4", "quality_label": "720p", "width": 1280, "height": 720}},
-            {"play_info": {"url": "/media/pip-motion-audible.mp4", "quality_label": "480p", "width": 854, "height": 480}}
+            {"meta": {"label": "270P"}, "play_info": {"url": "/media/pip-motion-audible.mp4", "quality_label": "480p", "width": 854, "height": 480}}
           ],
           "stream_url": "/media/quality-480.mp4"
         }}

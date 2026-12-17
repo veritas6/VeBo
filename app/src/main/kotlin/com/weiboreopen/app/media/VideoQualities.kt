@@ -10,19 +10,39 @@ import java.util.concurrent.ExecutionException
 
 private fun Playback.shortEdge(): Int? = listOfNotNull(width, height).minOrNull()?.takeIf { it > 0 }
 
-internal fun Playback.videoQualityLabel(): String = shortEdge()?.let { "${it}P" }.orEmpty()
+private const val UHD_HEIGHT = 2160
+private const val QHD_HEIGHT = 1440
+private val pixelLabel = Regex("""(\d+)p(\d*)""", RegexOption.IGNORE_CASE)
+
+internal fun Playback.videoQualityLabel(): String {
+    val label = platformLabel ?: shortEdge()?.let { "${it}P" }.orEmpty()
+    return pixelLabel.matchEntire(label)?.value?.uppercase() ?: label
+}
+
+private fun Playback.rank(): Int {
+    val label = videoQualityLabel()
+    val match = pixelLabel.matchEntire(label)
+    return when (label.uppercase()) {
+        "4K" -> UHD_HEIGHT
+        "2K" -> QHD_HEIGHT
+        else -> match?.groupValues?.get(1)?.toIntOrNull() ?: shortEdge() ?: 0
+    }
+}
 
 internal fun videoQualityChoices(
     variants: List<Playback>,
     current: Playback,
 ): List<Playback> =
     (listOf(current) + variants)
-        .filter { it.shortEdge() != null }
-        .distinctBy { it.shortEdge() }
-        .sortedByDescending { it.shortEdge() }
+        .filter { it.videoQualityLabel().isNotBlank() }
+        .distinctBy { it.videoQualityLabel().lowercase() }
+        .sortedByDescending { it.rank() }
 
 /** Per clip. Only use audio from another measured rendition of this same clip. */
-internal class VideoQualities {
+internal class VideoQualities(
+    private val offered: List<Playback> = emptyList(),
+) {
+    private var rejected by mutableStateOf(emptySet<String>())
     private val inspected = mutableSetOf<String>()
     private var verified by mutableStateOf(emptyList<Playback>())
     private val silent = mutableSetOf<String>()
@@ -42,6 +62,7 @@ internal class VideoQualities {
 
     fun reject(source: Playback) {
         inspected += source.url
+        rejected = rejected + source.url
         verified = verified.filterNot { it.url == source.url }
     }
 
@@ -55,8 +76,9 @@ internal class VideoQualities {
     fun measured(current: Playback): Playback? = verified.find { it.url == current.url }
 
     fun choices(current: Playback): List<Playback> {
-        val active = verified.firstOrNull { it.url == current.url } ?: verified.firstOrNull() ?: return emptyList()
-        return videoQualityChoices(verified, active)
+        val available = (verified + offered).distinctBy { it.url }.filterNot { it.url in rejected }
+        val active = available.find { it.url == current.url } ?: available.firstOrNull() ?: return emptyList()
+        return videoQualityChoices(available, active)
     }
 
     suspend fun probe(

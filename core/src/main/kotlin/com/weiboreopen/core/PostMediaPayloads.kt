@@ -134,13 +134,13 @@ internal class PostMediaPayloads(
         val explicitVideo = fields.text("object_type") == "video" || fields.text("type") == "video"
         val variants =
             (info["playback_list"] ?: fields["playback_list"]).rows.flatMap { item ->
-                playback(item.fields["play_info"].fields.ifEmpty { item.fields })
+                platformPlayback(item.fields)
             } + playback(if (explicitVideo || info !== fields) info else info - "url")
         if (variants.isEmpty()) return null
         val cover =
             fields.text("page_pic") ?: fields["page_pic"].fields.text("url")
                 ?: info.text("poster") ?: fields.text("url")
-        val sorted = variants.sortedByDescending(::resolution).distinctBy(Playback::url)
+        val sorted = variants.distinctBy(Playback::url).sortedByDescending(::resolution)
         return ParsedMedium(
             PostMedia.Video(mediaUrl(cover, loopbackOrigin), sorted, videoObjectId(fields, info)),
             MediaMeta(
@@ -164,6 +164,25 @@ internal class PostMediaPayloads(
             ?.removePrefix("1034:")
             ?.removePrefix("230444")
             ?.takeIf(String::isNotBlank)
+
+    private fun platformPlayback(item: Map<String, JsonElement>): List<Playback> {
+        val info = item["play_info"].fields.ifEmpty { item }
+        val meta = item["meta"].fields + info["meta"].fields
+        val fields = item + info + meta
+        val hidden =
+            fields.flag("is_hidden") == true || fields.flag("hidden") == true || fields.flag("is_show") == false
+        val audio = fields.flag("is_audio") == true || fields.text("type") == "audio"
+        if (hidden || audio || info.text("mime")?.startsWith("audio/") == true) {
+            return emptyList()
+        }
+        val label =
+            sequenceOf(meta, info, item)
+                .flatMap { data -> sequenceOf("quality_label", "label", "quality_desc").map { data.text(it) } }
+                .firstOrNull { !it.isNullOrBlank() }
+                ?.trim()
+        val name = label ?: meta.text("quality")?.takeIf { value -> value.any(Char::isLetter) }
+        return playback(info).map { it.copy(platformLabel = name, quality = name ?: it.quality) }
+    }
 
     private fun playback(fields: Map<String, JsonElement>): List<Playback> {
         val label = fields.text("quality_label") ?: fields.text("label") ?: fields.text("quality")

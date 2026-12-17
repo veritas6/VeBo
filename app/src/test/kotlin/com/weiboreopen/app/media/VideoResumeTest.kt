@@ -44,6 +44,17 @@ class VideoResumeTest {
     }
 
     @Test
+    fun platformOptionsSurviveTimeoutAndKeepDistinctNames() =
+        kotlinx.coroutines.runBlocking {
+            val labels = listOf("360P", "高清", "1080P", "1080P60", "4K")
+            val variants = labels.map { Playback(it, it, null, null, it) }
+            val catalog = VideoQualities(variants)
+            catalog.probe(variants) { null }
+            catalog.playing(variants.first().copy(width = 480, height = 270), true)
+            assertEquals(labels.toSet(), catalog.choices(variants.first()).map { it.videoQualityLabel() }.toSet())
+        }
+
+    @Test
     fun probeRequiresAudibleTracksAndMeasuredDimensions() =
         kotlinx.coroutines.runBlocking {
             val variants = listOf(720, 1080, 1440, 360).map { Playback("url$it", "${it}P", null, it) }

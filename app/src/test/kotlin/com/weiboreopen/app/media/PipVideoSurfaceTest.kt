@@ -169,7 +169,7 @@ class PipVideoSurfaceTest {
                 assertTrue(speed.getBoundsInRoot().right <= mute.getBoundsInRoot().left)
                 assertTrue(mute.getBoundsInRoot().right <= fullscreen.getBoundsInRoot().left)
                 compose.onNodeWithContentDescription("更多视频选项").assertIsDisplayed().performClick()
-                compose.onNodeWithText("720P").assertDoesNotExist()
+                compose.onNodeWithText("720P").assertIsDisplayed()
                 compose.onNodeWithText("1.5×").assertIsDisplayed().performClick()
                 compose.onNodeWithText("静音").assertIsDisplayed()
                 compose.onNodeWithText("画中画").assertIsDisplayed()

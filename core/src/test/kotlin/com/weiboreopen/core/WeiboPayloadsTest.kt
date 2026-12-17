@@ -259,6 +259,23 @@ class WeiboPayloadsTest {
     }
 
     @Test
+    fun platformQualityKeepsLowAndHighFrameRateLabels() {
+        val parsed =
+            payloads.status(
+                WeiboJson.parseToJsonElement(
+                    """{"id":"1001","page_info":{"media_info":{"playback_list":[
+                       {"meta":{"label":"标清"},"play_info":{"url":"/media/a.mp4","height":360}},
+                       {"play_info":{"url":"/media/b.mp4","meta":{"quality_label":"1080P60"}}},
+                       {"meta":{"is_show":0},"play_info":{"url":"/media/c.mp4"}},
+                       {"type":"audio","play_info":{"url":"/media/d.mp4"}}
+                    ]}}}""",
+                ),
+            )
+        val variants = requireNotNull(parsed).videos.single().variants
+        assertEquals(listOf("1080P60", "标清"), variants.map { it.platformLabel })
+    }
+
+    @Test
     fun `nested allGroups prefers gid and traverses titled containers`() {
         val response =
             WeiboJson.parseToJsonElement(

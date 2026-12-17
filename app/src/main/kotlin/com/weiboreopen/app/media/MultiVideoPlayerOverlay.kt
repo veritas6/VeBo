@@ -632,6 +632,14 @@ private fun VideoSecondaryTools(
 ) {
     val diagnostics = LocalPipDiagnostics.current
     var menuOpen by remember { mutableStateOf(false) }
+    var pendingPip by remember { mutableStateOf(false) }
+    LaunchedEffect(pendingPip) {
+        if (pendingPip) {
+            androidx.compose.runtime.withFrameNanos { }
+            pendingPip = false
+            controls.requestPip?.invoke()
+        }
+    }
     val toggleMute: () -> Unit = {
         diagnostics?.sample("mute_before")
         state.toggleMute()
@@ -664,7 +672,7 @@ private fun VideoSecondaryTools(
                 actions =
                     VideoOverflowActions(
                         onToggleMute = toggleMute,
-                        onRequestPip = controls.requestPip,
+                        onRequestPip = controls.requestPip?.let { { pendingPip = true } },
                         onSave = { state.variant?.let(actions.onSaveVideo) },
                         onCast = { state.variant?.let(actions.onCastVideo) },
                     ),
@@ -695,7 +703,7 @@ private fun VideoOverflowMenu(
         if (!state.isDenied) catalog.probe(state.clip.variants, state.manager.probe::inspect)
     }
     MediaOptionsSheet(onDismiss) {
-        androidx.compose.animation.Crossfade(selecting, label = "切换清晰度面板") { choosing ->
+        QualityTransition(selecting, onBack = { selecting = false }) { choosing ->
             Column {
                 if (choosing && current != null) {
                     VideoQualityCard(catalog.choices(current), current) {
@@ -726,7 +734,7 @@ private fun VideoMenuItems(
     val current = state.variant
     if (current != null && state.qualities.choices(current).isNotEmpty()) {
         val measured = state.qualities.measured(current)
-        val detail = measured?.videoQualityLabel().orEmpty()
+        val detail = (measured ?: current).videoQualityLabel()
         MediaOption(SocialGlyph.Settings, "清晰度", detail = detail, onClick = onQuality)
     }
     MediaOption(SocialGlyph.VolumeOff, if (state.muted) "取消静音" else "静音") {
@@ -856,7 +864,7 @@ private class VideoOverlayState(
         refreshing = false
         this.index = index
         clip = next
-        qualities = VideoQualities()
+        qualities = VideoQualities(clip.variants)
         allowAudioFallback = true
         load(selectVariant(next.variants), resume?.position(index) ?: 0L)
     }
@@ -886,6 +894,7 @@ private class VideoOverlayState(
         }
         val clipIndex = index
         val audio = qualities.audioFor(source)
+        pairedAudio = audio != null
         val start =
             if (audio != null) {
                 { manager.playWithAudio(source.url, audio) }
@@ -965,7 +974,7 @@ private class VideoOverlayState(
         }
         clips[index] = updated
         clip = updated
-        qualities = VideoQualities()
+        qualities = VideoQualities(clip.variants)
         allowAudioFallback = true
         load(replacementVariant(updated, variant), positionMs, resumeAfterRefresh)
     }
@@ -1033,6 +1042,7 @@ private class VideoOverlayState(
         private set
     private var allowAudioFallback = false
 
+    private var pairedAudio = false
     private var checkedSession = -1L
 
     private fun recoverAudio() {
@@ -1050,6 +1060,11 @@ private class VideoOverlayState(
 
     private fun restoreAudio(source: Playback) {
         allowAudioFallback = false
+        if (qualities.lastAudible != null && !pairedAudio) {
+            load(source, player.currentPosition, player.playWhenReady)
+            allowAudioFallback = true
+            return
+        }
         val alternatives = clip.variants.filterNot { it.url == source.url }
         val streams = alternatives.filter { it.width == null && it.height == null }
         val fallback = qualities.lastAudible ?: selectVariant(streams.ifEmpty { alternatives })
