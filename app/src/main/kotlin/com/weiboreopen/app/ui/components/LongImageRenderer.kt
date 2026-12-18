@@ -13,6 +13,8 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.runtime.Immutable
+import com.weiboreopen.core.LinkPreview
+import com.weiboreopen.core.LinkPreviewKind
 import com.weiboreopen.core.LongImageMediaMode
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
@@ -27,6 +29,8 @@ data class LongImageDocument(
     val footer: String = "",
     val articleTitle: String? = null,
     val quoteArticleTitle: String? = null,
+    val articleSource: String? = null,
+    val quoteArticleSource: String? = null,
 )
 
 fun buildLongImageDocument(
@@ -44,11 +48,18 @@ fun buildLongImageDocument(
                 item.editLabel,
             ).filter(String::isNotBlank).joinToString(" · "),
         bodyText = checkedLongImageText(item.visibleSpans.joinToString("") { it.text }, maxChars),
-        articleTitle = item.article?.title,
-        quoteArticleTitle = quote?.article?.title,
+        articleTitle = item.article?.title ?: item.linkPreview?.title,
+        quoteArticleTitle = quote?.article?.title ?: quote?.linkPreview?.title,
+        articleSource = item.linkPreview?.exportPrefix(),
+        quoteArticleSource = quote?.linkPreview?.exportPrefix(),
         quoteAuthor = quote?.author?.name,
         quoteText = quote?.let { checkedLongImageText(it.visibleSpans.joinToString("") { s -> s.text }, maxChars) },
     )
+}
+
+private fun LinkPreview.exportPrefix(): String {
+    val base = if (kind == LinkPreviewKind.Webpage) "网页" else "文章"
+    return displayHost?.let { "$base · $it" } ?: base
 }
 
 private fun checkedLongImageText(
@@ -234,6 +245,7 @@ data class ArticleCovers(
 
 private class ExportArticle(
     title: String,
+    sourcePrefix: String?,
     val cover: Bitmap?,
     width: Int,
     top: Int,
@@ -241,7 +253,8 @@ private class ExportArticle(
 ) {
     private val start = top + SECTION_GAP
     private val tile = TileRect(0, start, width, start + width * COVER_HEIGHT / SINGLE_TILE_WIDTH_RATIO, true)
-    private val caption = textLayout("文章 · $title", width, BODY_SIZE, color, QUOTE_LINES, true)
+    private val prefix = sourcePrefix?.takeIf(String::isNotBlank) ?: "文章"
+    private val caption = textLayout("$prefix · $title", width, BODY_SIZE, color, QUOTE_LINES, true)
     private val captionTop = if (cover == null) start else tile.bottom + HEADER_GAP
     val bottom = captionTop + caption.height
 
@@ -287,7 +300,7 @@ private class ExportLayout(
     private val mediaEnd = tiles.lastOrNull()?.bottom ?: bodyBottom
     val article =
         document.articleTitle?.let {
-            ExportArticle(it, covers.post, CONTENT_WIDTH, mediaEnd, palette.primary)
+            ExportArticle(it, document.articleSource, covers.post, CONTENT_WIDTH, mediaEnd, palette.primary)
         }
     private val postMediaBottom = article?.bottom ?: mediaEnd
     val quote =
@@ -317,7 +330,14 @@ private class ExportLayout(
     private val quoteEnd = quoteTiles.lastOrNull()?.bottom ?: (quoteTop + QUOTE_PADDING + (quote?.height ?: 0))
     val quoteArticle =
         document.quoteArticleTitle?.let {
-            ExportArticle(it, covers.quote, LONG_IMAGE_QUOTE_CONTENT_WIDTH, quoteEnd, palette.primary)
+            ExportArticle(
+                it,
+                document.quoteArticleSource,
+                covers.quote,
+                LONG_IMAGE_QUOTE_CONTENT_WIDTH,
+                quoteEnd,
+                palette.primary,
+            )
         }
     val quoteBottom = quote?.let { (quoteArticle?.bottom ?: quoteEnd) + QUOTE_PADDING }
     private val contentBottom = quoteBottom ?: postMediaBottom

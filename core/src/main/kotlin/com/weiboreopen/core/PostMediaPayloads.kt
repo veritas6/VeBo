@@ -42,6 +42,8 @@ internal class PostMediaPayloads(
     fun media(
         fields: Map<String, JsonElement>,
         previous: Status? = null,
+        urlStructEntries: List<JsonElement> = (fields["url_struct"] ?: fields["urlStruct"]).rows,
+        excludedShortUrls: Set<String> = emptySet(),
     ): ParsedAttachments {
         val mixed = fields["mix_media_info"].fields["items"].rows.mapNotNull(::mixedItem)
         val base = mixed.ifEmpty { pictures(fields) + listOfNotNull(video(fields["page_info"].fields)) }
@@ -53,7 +55,7 @@ internal class PostMediaPayloads(
                         ParsedMedium(item, previous.mediaMeta.getOrNull(index) ?: MediaMeta())
                     }.orEmpty()
             }
-        return attachments(fields, items)
+        return attachments(fields, items, urlStructEntries, excludedShortUrls)
     }
 
     fun commentBody(fields: Map<String, JsonElement>): CommentBody {
@@ -67,29 +69,80 @@ internal class PostMediaPayloads(
     private fun attachments(
         fields: Map<String, JsonElement>,
         base: List<ParsedMedium>,
+        urlStructEntries: List<JsonElement> = (fields["url_struct"] ?: fields["urlStruct"]).rows,
+        excludedShortUrls: Set<String> = emptySet(),
     ): ParsedAttachments {
         val items = base.toMutableList()
         val links = mutableMapOf<String, List<String>>()
-        for (entry in (fields["url_struct"] ?: fields["urlStruct"]).rows) {
-            val link = entry.fields
-            val images = pictures(link, fields["pic_infos"].fields)
-            if (images.isEmpty()) continue
-            val urls =
-                images.mapNotNull { image ->
-                    val existing = items.firstOrNull { it.media.sameMedium(image.media) }
-                    (existing ?: image.also { items.add(it) }).imageUrl
-                }
-            link.text("short_url")?.let { links[it.substringAfter("//")] = urls }
-        }
+        addUrlStructAttachments(fields, urlStructEntries, excludedShortUrls, items, links)
+        addHtmlAttachments(fields, excludedShortUrls, items, links)
         return ParsedAttachments(items, links)
     }
+
+    private fun addUrlStructAttachments(
+        fields: Map<String, JsonElement>,
+        urlStructEntries: List<JsonElement>,
+        excludedShortUrls: Set<String>,
+        items: MutableList<ParsedMedium>,
+        links: MutableMap<String, List<String>>,
+    ) {
+        val parentInfos = fields["pic_infos"].fields
+        urlStructEntries
+            .map { it.fields }
+            .filterNot { it.text("short_url")?.substringAfter("//") in excludedShortUrls }
+            .forEach { link ->
+                val images = linkPictures(link, parentInfos)
+                if (images.isNotEmpty()) {
+                    val urls = images.mapNotNull { appendMedium(items, it) }
+                    link.text("short_url")?.let { links[it.substringAfter("//")] = urls }
+                }
+            }
+    }
+
+    private fun addHtmlAttachments(
+        fields: Map<String, JsonElement>,
+        excludedShortUrls: Set<String>,
+        items: MutableList<ParsedMedium>,
+        links: MutableMap<String, List<String>>,
+    ) {
+        htmlMediaHints(fields, loopbackOrigin)
+            .pictureLinks
+            .filter { (shortKey, _) -> shortKey !in links && shortKey !in excludedShortUrls }
+            .forEach { (shortKey, imageUrl) ->
+                val image = attachmentPicture(JsonPrimitive(imageUrl))
+                val resolved = image?.let { appendMedium(items, it) }
+                if (resolved != null) links[shortKey] = listOf(resolved)
+            }
+    }
+
+    private fun appendMedium(
+        items: MutableList<ParsedMedium>,
+        candidate: ParsedMedium,
+    ): String? {
+        val existing = items.firstOrNull { it.media.sameMedium(candidate.media) }
+        return (existing ?: candidate.also { items.add(it) }).imageUrl
+    }
+
+    private fun linkPictures(
+        link: Map<String, JsonElement>,
+        parent: Map<String, JsonElement>,
+    ): List<ParsedMedium> =
+        pictures(link, parent).ifEmpty {
+            listOf("long_url", "h5_target_url", "ori_url", "url")
+                .firstNotNullOfOrNull { pictureUrlFromLink(link.text(it), loopbackOrigin) }
+                ?.let { listOfNotNull(attachmentPicture(JsonPrimitive(it))) }
+                .orEmpty()
+        }
 
     private fun pictures(
         fields: Map<String, JsonElement>,
         parent: Map<String, JsonElement> = emptyMap(),
     ): List<ParsedMedium> {
         val info = fields["pic_infos"].fields
-        val ids = fields["pic_ids"].rows.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        val ids =
+            fields["pic_ids"].rows.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } +
+                fields["pic_id"].rows.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } +
+                listOfNotNull(fields.text("pic_id"), fields.text("pid"))
         val ordered =
             (ids + info.keys).distinct().mapNotNull { id ->
                 val value = info[id] ?: parent[id]
@@ -154,8 +207,8 @@ internal class PostMediaPayloads(
     private fun livePhotoUrl(raw: String?): String? {
         val normalized = mediaUrl(raw, loopbackOrigin) ?: return null
         val wrapper = normalized.toHttpUrlOrNull()
-        return if (wrapper?.host == "video.weibo.com" && wrapper.encodedPath == "/media/play") {
-            mediaUrl(wrapper.queryParameter("livephoto"), loopbackOrigin)
+        return if (wrapper?.isLivePhotoWrapper() == true) {
+            parseLivePhotoWrapper(normalized)?.requestUrl
         } else {
             normalized
         }

@@ -136,12 +136,32 @@ class ProfileAlbumAccessibilityTest {
                 loader,
             )
         }
-        assertFollowTouches(
-            following,
-            writes,
-            ProfileAction.SetFollowing("author", true),
-            ProfileAction.SetFollowing("author", false),
-        )
+        compose.onNode(followLabel("关注") or followLabel("已关注") or followLabel("关注状态未知")).assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(
+                "Unknown state must not dispatch a follow write",
+                emptyList<ProfileAction.SetFollowing>(),
+                writes,
+            )
+            following.value = false
+        }
+        compose.onNode(followLabel("关注")).performTouchInput { click() }
+        compose.runOnIdle { following.value = true }
+        compose.onNode(followLabel("已关注")).performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(listOf(ProfileAction.SetFollowing("author", true)), writes)
+        }
+        compose.onNodeWithText("设为特别关注").assertIsDisplayed()
+        compose.onNodeWithText("取消关注").performClick()
+        compose.runOnIdle {
+            assertEquals(
+                listOf(
+                    ProfileAction.SetFollowing("author", true),
+                    ProfileAction.SetFollowing("author", false),
+                ),
+                writes,
+            )
+        }
     }
 
     @Test

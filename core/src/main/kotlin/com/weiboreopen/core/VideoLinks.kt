@@ -22,13 +22,20 @@ internal fun Status.resolvedMediaLinks(): Set<String> {
     return links
 }
 
-private fun String.videoTargetId(): String? {
+internal fun String.videoTargetId(): String? {
     val url = toHttpUrlOrNull() ?: return null
+    val path = url.encodedPath
     return when {
         url.host != "weibo.com" && !url.host.endsWith(".weibo.com") -> null
-        url.encodedPath.startsWith("/tv/show/") -> url.pathSegments.getOrNull(2)
-        url.encodedPath.startsWith("/show/") -> url.pathSegments.getOrNull(1)
-        url.encodedPath == "/media/play" -> url.queryParameter("fid")
+        path.startsWith("/tv/show/") ->
+            url.pathSegments.getOrNull(2)?.takeIf(String::isNotBlank)
+                ?: url.queryParameter("fid")
+                ?: url.queryParameter("object_id")
+        path == "/show" || path.startsWith("/show/") ->
+            url.queryParameter("fid")
+                ?: url.queryParameter("object_id")
+                ?: url.pathSegments.getOrNull(1)?.takeIf(String::isNotBlank)
+        path == "/media/play" -> url.queryParameter("fid") ?: url.queryParameter("object_id")
         else -> null
     }?.normalizedVideoId()
 }

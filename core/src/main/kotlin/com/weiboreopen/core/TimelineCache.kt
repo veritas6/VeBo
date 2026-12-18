@@ -136,9 +136,13 @@ private suspend fun WeiboDatabase.feedProjection(full: Status): Status {
     return if (excerpt == null || !excerpt.samePost(full) || excerpt.editCount != full.editCount) {
         full
     } else {
+        val mergedArticle = full.article.mergeArticle(excerpt.article)
+        val mergedPreview =
+            if (mergedArticle == null) full.linkPreview.mergeLinkPreview(excerpt.linkPreview) else null
         full
             .copy(
-                article = full.article.mergeArticle(excerpt.article),
+                article = mergedArticle,
+                linkPreview = mergedPreview,
                 text = excerpt.text,
                 textIsRaw = excerpt.textIsRaw,
                 media = excerpt.media,

@@ -33,6 +33,7 @@ Thumbs.db
 captures/raw/
 artifacts/
 # Local development records and assistant state
+/.artideck/
 /AGENTS.md
 /CLAUDE.md
 /DESIGN.md

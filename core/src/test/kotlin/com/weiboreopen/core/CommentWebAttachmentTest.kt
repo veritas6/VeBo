@@ -67,4 +67,22 @@ class CommentWebAttachmentTest {
         assertEquals("看图  <a href='//t.cn/N'>新闻</a>", comment.text)
         assertEquals("https://wx1.sinaimg.cn/a", comment.picUrl)
     }
+
+    @Test
+    fun commentCompicLinkAndHtmlAnchorFallbackShareStatusExtractor() {
+        val compic = "https://photo.weibo.com/h5/comment/compic_id/1022:2305970123456789abcdef0123456789"
+        val pid = "abcdef123y0000000000000000000000"
+        val body =
+            """{"data":[
+              {"id":4,"text_raw":"配图 http://t.cn/Compic",
+               "url_struct":[{"short_url":"http://t.cn/Compic","ori_url":"$compic"}]},
+              {"id":5,"text_raw":"看图 http://t.cn/HtmlPic",
+               "text":"看图 <a data-pid='$pid' href='https://wx2.sinaimg.cn/large/$pid.jpg'>查看图片</a>"}
+            ]}"""
+        val comments = WeiboPayloads().comments(WeiboJson.parseToJsonElement(body)).comments
+        assertEquals("配图", comments[0].text)
+        assertEquals(listOf(compic), comments[0].pictureUrls)
+        assertEquals("看图", comments[1].text)
+        assertEquals(listOf("https://wx2.sinaimg.cn/large/$pid.jpg"), comments[1].pictureUrls)
+    }
 }

@@ -138,9 +138,13 @@ data class Status(
     val textIsRaw: Boolean = false,
     val article: ArticlePreview? = null,
     val pictureLinks: Map<String, List<String>> = emptyMap(),
+    val linkPreview: LinkPreview? = null,
 ) {
     val displayText: String
         get() = text.withoutMediaLinks(resolvedMediaLinks(), !textIsRaw)
+
+    val rawLinkCount: Int
+        get() = RichText.linksIn(RichText.plainText(text, textIsRaw)).size
 
     val videos: List<PostMedia.Video> get() = media.filterIsInstance<PostMedia.Video>()
 }
@@ -237,6 +241,13 @@ data class HotSearchItem(
 )
 
 @Immutable
+enum class UserGender {
+    Male,
+    Female,
+    Unknown,
+}
+
+@Immutable
 data class UserProfile(
     val id: String,
     val name: String,
@@ -252,7 +263,33 @@ data class UserProfile(
     val location: String? = null,
     val verified: Boolean = false,
     val verificationType: Int? = null,
+    val gender: UserGender = UserGender.Unknown,
+    val remark: String? = null,
 )
+
+@Immutable
+data class UserProfileDetail(
+    val uid: String,
+    val gender: UserGender = UserGender.Unknown,
+    val birthday: String? = null,
+    val createdAt: String? = null,
+    val ipLocation: String? = null,
+    val location: String? = null,
+    val description: String? = null,
+    val verifiedReason: String? = null,
+    val education: String? = null,
+    val career: String? = null,
+    val website: String? = null,
+) {
+    val hasExtendedInfo: Boolean
+        get() =
+            !createdAt.isNullOrBlank() ||
+                !birthday.isNullOrBlank() ||
+                !ipLocation.isNullOrBlank() ||
+                !education.isNullOrBlank() ||
+                !career.isNullOrBlank() ||
+                !website.isNullOrBlank()
+}
 
 @Immutable
 enum class DraftMode { Publish, Comment, Reply, Repost }

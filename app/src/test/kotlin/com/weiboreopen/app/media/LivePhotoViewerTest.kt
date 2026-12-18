@@ -210,6 +210,10 @@ class LivePhotoViewerTest {
     @Test
     fun forbiddenLiveKeepsStillImageAndDoesNotReplayWhenReturningToPage() = verifyDeniedLive(403)
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun unauthorizedLiveKeepsStillImageAndDoesNotReplayWhenReturningToPage() = verifyDeniedLive(401)
+
     @OptIn(DelicateCoilApi::class)
     @Test
     fun signedRedirectFailureDefersDenialWhileRefreshingAndRetriesOnlyOnce() {
@@ -223,7 +227,7 @@ class LivePhotoViewerTest {
             val loader = weiboImageLoader(app, origin) { "test" }
             val replacement = CompletableDeferred<String>()
             val refreshes = mutableListOf<Int>()
-            val denial = "无法播放动态照片"
+            val denial = "动态图暂不可播"
             SingletonImageLoader.setUnsafe(loader)
             try {
                 val pictures = fixturePictures(origin).take(1)
@@ -318,41 +322,69 @@ class LivePhotoViewerTest {
             val origin = "http://127.0.0.1:${server.port}"
             val manager = SingleExoPlayerManager(app, origin) { "test" }
             val loader = weiboImageLoader(app, origin) { "test" }
-            val message = "无法播放动态照片"
+            val verification = status == 401
+            val message = if (verification) "动态图需验证 · 前往验证" else "动态图暂不可播"
             SingletonImageLoader.setUnsafe(loader)
             try {
                 showViewer(origin, manager) { loginRequests.incrementAndGet() }
-                compose.waitUntil(20_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.onAllNodesWithText(message).fetchSemanticsNodes().size == 1 ||
-                        compose.onAllNodesWithText("LIVE 重试").fetchSemanticsNodes().size == 1
-                }
-                assertRenderedCover()
-                assertEquals("HTTP $status must terminate the first Media3 load", 1, mediaRequests.get())
-                assertEquals(0, detailRequests.get())
-                compose.onNodeWithText(message).assertExists()
-                compose.onNodeWithText("LIVE 重试").assertDoesNotExist()
-                compose.onRoot().performTouchInput { swipeLeft() }
-                compose.onNodeWithText("2 / 3").assertExists()
-                compose.onRoot().performTouchInput { swipeRight() }
-                compose.onNodeWithText("1 / 3").assertExists()
-                assertRenderedCover()
-                compose.onNodeWithText(message).assertExists()
-                holdDown(compose.onRoot())
-                liftPointer()
-                compose.runOnIdle { assertFalse(manager.hasActiveMedia) }
-                assertEquals(1, mediaRequests.get())
-                assertEquals(0, loginRequests.get())
-                compose.onNodeWithText("前往官方登录").performClick()
-                assertEquals(1, loginRequests.get())
-                assertEquals(1, mediaRequests.get())
-                assertEquals(0, detailRequests.get())
+                assertDeniedLiveBehavior(status, message, manager, mediaRequests, detailRequests, loginRequests)
             } finally {
                 compose.runOnIdle { manager.release() }
                 loader.shutdown()
                 SingletonImageLoader.reset()
             }
         }
+    }
+
+    private fun assertDeniedLiveBehavior(
+        status: Int,
+        message: String,
+        manager: SingleExoPlayerManager,
+        mediaRequests: AtomicInteger,
+        detailRequests: AtomicInteger,
+        loginRequests: AtomicInteger,
+    ) {
+        val verification = status == 401
+        compose.waitUntil(20_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.onAllNodesWithText(message).fetchSemanticsNodes().size == 1 ||
+                compose.onAllNodesWithText("LIVE 重试").fetchSemanticsNodes().size == 1
+        }
+        assertRenderedCover()
+        assertEquals("HTTP $status must terminate the first Media3 load", 1, mediaRequests.get())
+        assertEquals(0, detailRequests.get())
+        compose.onNodeWithText(message).assertExists()
+        compose.onNodeWithText("LIVE 重试").assertDoesNotExist()
+        compose.onNodeWithText("前往官方登录").assertDoesNotExist()
+        if (!verification) {
+            compose.onNodeWithText("动态图需验证 · 前往验证").assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(3_500L)
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText(message).fetchSemanticsNodes().isEmpty()
+            }
+        }
+        compose.onRoot().performTouchInput { swipeLeft() }
+        compose.onNodeWithText("2 / 3").assertExists()
+        compose.onRoot().performTouchInput { swipeRight() }
+        compose.onNodeWithText("1 / 3").assertExists()
+        assertRenderedCover()
+        if (verification) {
+            compose.onNodeWithText(message).assertExists()
+        } else {
+            compose.onNodeWithText(message).assertDoesNotExist()
+        }
+        holdDown(compose.onRoot())
+        liftPointer()
+        compose.runOnIdle { assertFalse(manager.hasActiveMedia) }
+        assertEquals(1, mediaRequests.get())
+        assertEquals(0, loginRequests.get())
+        if (verification) {
+            compose.onNodeWithText(message).performClick()
+            assertEquals(1, loginRequests.get())
+        }
+        assertEquals(1, mediaRequests.get())
+        assertEquals(0, detailRequests.get())
     }
 
     private fun assertRenderedCover() {

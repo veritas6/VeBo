@@ -16,7 +16,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,8 +86,10 @@ import com.weiboreopen.app.ui.components.SocialIconButton
 import com.weiboreopen.core.PostMedia
 import com.weiboreopen.core.SingleExoPlayerManager
 import com.weiboreopen.core.isMediaPlaybackDenied
+import com.weiboreopen.core.isMediaVerificationRequired
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -103,6 +104,8 @@ private const val DISMISS_CONTROLS_FADE_RATE = 4.5f
 private const val DISMISS_MAX_CORNER_DP = 20f
 private const val DISMISS_CORNER_EPSILON = 0.5f
 private const val MAX_EXIT_VELOCITY = 5f
+private const val LIVE_UNAVAILABLE_DISMISS_MS = 2_500L
+private const val LIVE_UNAVAILABLE_TEXT_ALPHA = 0.85f
 private val DismissThreshold = 96.dp
 private val DismissFlingMinDistance = 36.dp
 private val DismissFlingVelocity = 720.dp
@@ -269,13 +272,20 @@ private fun ViewerControls(
         ViewerTopBar(page, picture, actions, onSaveAll, Modifier.align(Alignment.TopCenter))
         if (!page.isScrollInProgress) {
             picture.livePhoto?.let { url ->
-                if (live.isForbidden(url)) {
-                    LivePhotoDenial(actions.onOfficialLogin, Modifier.align(Alignment.TopEnd))
+                val denial = live.denialFor(url)
+                if (denial != null) {
+                    LivePhotoDenial(
+                        url = url,
+                        denial = denial,
+                        dismissed = url in live.dismissedDenials,
+                        onDismiss = { live.dismissDenial(url) },
+                        onOfficialLogin = actions.onOfficialLogin,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                } else {
+                    LivePhotoAction(live, url, Modifier.align(Alignment.BottomCenter))
                 }
             }
-        }
-        picture.livePhoto?.takeIf { !page.isScrollInProgress && !live.isForbidden(it) }?.let {
-            LivePhotoAction(live, it, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
@@ -421,22 +431,52 @@ private fun LivePhotoAction(
 
 @Composable
 private fun LivePhotoDenial(
+    url: String,
+    denial: LiveDenial,
+    dismissed: Boolean,
+    onDismiss: () -> Unit,
     onOfficialLogin: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier.padding(top = 48.dp),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            "无法播放动态照片",
-            Modifier.background(MediaControlsBackground, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
-            color = Color.White,
-            style = MaterialTheme.typography.labelMedium,
-        )
-        onOfficialLogin?.let { MediaAction("前往官方登录", it) }
+    val fade = if (rememberReducedMotion()) snap<Float>() else Motion.FadeFast
+    LaunchedEffect(url, denial, dismissed) {
+        if (denial == LiveDenial.Unavailable && !dismissed) {
+            delay(LIVE_UNAVAILABLE_DISMISS_MS)
+            onDismiss()
+        }
     }
+    AnimatedVisibility(
+        visible = denial == LiveDenial.VerificationRequired || !dismissed,
+        modifier = modifier,
+        enter = fadeIn(fade),
+        exit = fadeOut(fade),
+    ) {
+        when (denial) {
+            LiveDenial.Unavailable -> LiveStatusPill("动态图暂不可播")
+            LiveDenial.VerificationRequired ->
+                if (onOfficialLogin != null) {
+                    MediaAction("动态图需验证 · 前往验证", onOfficialLogin)
+                } else {
+                    LiveStatusPill("动态图需验证")
+                }
+        }
+    }
+}
+
+@Composable
+private fun LiveStatusPill(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text,
+        modifier =
+            modifier
+                .background(MediaControlsBackground, CircleShape)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        color = Color.White.copy(alpha = LIVE_UNAVAILABLE_TEXT_ALPHA),
+        style = MaterialTheme.typography.labelMedium,
+    )
 }
 
 private data class ViewerOptions(
@@ -961,6 +1001,11 @@ private class LiveHoldPress {
     var token: Long? = null
 }
 
+private enum class LiveDenial {
+    Unavailable,
+    VerificationRequired,
+}
+
 @Stable
 private class ViewerLivePhoto(
     private val playback: OverlayPlayback,
@@ -976,15 +1021,21 @@ private class ViewerLivePhoto(
         private set
     private var generation = 0L
     private var activeUrl: String? = null
-    private var forbiddenUrls by mutableStateOf(emptySet<String>())
+    private var deniedUrls by mutableStateOf<Map<String, LiveDenial>>(emptyMap())
+    var dismissedDenials by mutableStateOf(emptySet<String>())
+        private set
 
-    fun isForbidden(url: String): Boolean = url in forbiddenUrls
+    fun denialFor(url: String): LiveDenial? = deniedUrls[url]
+
+    fun dismissDenial(url: String) {
+        dismissedDenials = dismissedDenials + url
+    }
 
     fun start(
         url: String,
         loop: Boolean = false,
     ): Long? {
-        if (isForbidden(url)) return null
+        if (url in deniedUrls) return null
         val token = ++generation
         failed = false
         aspect = null
@@ -1025,7 +1076,15 @@ private class ViewerLivePhoto(
             val error = player.playerError ?: return
             if (BuildConfig.DEBUG) android.util.Log.d("WeiboLive", livePlaybackDiagnostic(error))
             val forbidden = error.isMediaPlaybackDenied()
-            if (forbidden) activeUrl?.let { forbiddenUrls = forbiddenUrls + it }
+            if (forbidden) {
+                val denial =
+                    if (error.isMediaVerificationRequired()) {
+                        LiveDenial.VerificationRequired
+                    } else {
+                        LiveDenial.Unavailable
+                    }
+                activeUrl?.let { deniedUrls = deniedUrls + (it to denial) }
+            }
             stop()
             failed = !forbidden
         }

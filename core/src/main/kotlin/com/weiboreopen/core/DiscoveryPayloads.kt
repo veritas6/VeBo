@@ -72,6 +72,8 @@ internal object DiscoveryPayloads {
             location = fields.text("location"),
             verified = fields.flag("verified") == true,
             verificationType = fields.text("verified_type")?.toIntOrNull(),
+            gender = parseGender(fields.text("gender")),
+            remark = fields.text("remark"),
         )
     }
 }
@@ -122,7 +124,8 @@ internal fun urlCard(
 ): UrlCard? {
     val short = linkUrl(fields.text("short_url"))
     val url =
-        listOf("long_url", "ori_url", "page_url", "url").firstNotNullOfOrNull { linkUrl(fields.text(it)) } ?: short
+        listOf("long_url", "h5_target_url", "ori_url", "page_url", "url")
+            .firstNotNullOfOrNull { linkUrl(fields.text(it)) } ?: short
     return url?.let {
         UrlCard(
             fields.text("url_title") ?: fields.text("page_title") ?: fields.text("title") ?: it,
@@ -130,9 +133,23 @@ internal fun urlCard(
             short,
             mediaUrl(fields.text("url_type_pic") ?: fields.text("page_pic"), loopbackOrigin),
             fields.text("url_type") ?: fields.text("object_type"),
-            fields.text("object_id") ?: fields.text("page_id"),
+            fields.text("object_id")
+                ?: fields.text("page_id")
+                ?: fields.text("ori_url")?.schemeQueryParam("object_id"),
         )
     }
+}
+
+private fun String.schemeQueryParam(name: String): String? {
+    val query = substringAfter('?', "").substringBefore('#')
+    if (query.isEmpty()) return null
+    return query
+        .split('&')
+        .firstNotNullOfOrNull { pair ->
+            val key = pair.substringBefore('=')
+            val value = pair.substringAfter('=', "")
+            if (key == name && value.isNotBlank()) value else null
+        }
 }
 
 private fun linkUrl(raw: String?): String? =

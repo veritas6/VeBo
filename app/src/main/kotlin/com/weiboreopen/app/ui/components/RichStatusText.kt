@@ -142,21 +142,30 @@ internal fun annotateStatus(
                 is TextSpan.Plain -> append(span.text)
                 is TextSpan.InlineEmoji -> appendInlineContent(index.toString(), span.text)
                 is TextSpan.Accent -> {
-                    val styles = if (span.text.isWebLink()) urlStyles else linkStyles
-                    appendAccent(span.text, index.toString(), styles, actions, allowsLinkClick)
+                    val styles = if (span.target == null && span.text.isWebLink()) urlStyles else linkStyles
+                    appendAccent(span, index.toString(), styles, actions, allowsLinkClick)
                 }
             }
         }
     }
 
 private fun AnnotatedString.Builder.appendAccent(
-    text: String,
+    span: TextSpan.Accent,
     id: String,
     styles: TextLinkStyles,
     actions: State<RichTextActions>,
     allowsLinkClick: () -> Boolean,
 ) {
+    val text = span.text
+    val target = span.target
     when {
+        target != null -> {
+            val link =
+                LinkAnnotation.Clickable("url-$id", styles) {
+                    if (allowsLinkClick()) actions.value.onUrlClick(target)
+                }
+            withLink(link) { append(text) }
+        }
         text.startsWith('#') && text.endsWith('#') -> {
             val link =
                 LinkAnnotation.Clickable("topic-$id", styles) {

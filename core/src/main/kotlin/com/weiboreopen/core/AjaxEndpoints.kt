@@ -28,6 +28,8 @@ interface WeiboReadEndpoints {
 
     suspend fun userProfile(uid: String): ApiResult
 
+    suspend fun userProfileDetail(uid: String): ApiResult
+
     suspend fun userTimeline(
         uid: String,
         page: Int = 1,
@@ -116,6 +118,8 @@ internal class AjaxReads(
         }
 
     override suspend fun userProfile(uid: String) = transport.get("profile/info", "uid" to uid)
+
+    override suspend fun userProfileDetail(uid: String) = transport.get("profile/detail", "uid" to uid)
 
     override suspend fun userTimeline(
         uid: String,

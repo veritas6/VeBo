@@ -172,7 +172,10 @@ class WeiboPayloadsTest {
         assertEquals("https://wx1.sinaimg.cn/middle.jpg", pictures.first().preferredUrl(true))
         assertEquals("https://wx1.sinaimg.cn/large.jpg", pictures.first().preferredUrl(false))
         assertEquals(pictures.last().url, pictures.last().preferredUrl(true))
-        assertEquals("https://us.sinaimg.cn/clip.mov", pictures.first().livePhoto)
+        assertEquals(
+            "https://video.weibo.com/media/play?livephoto=https%3A%2F%2Fus.sinaimg.cn%2Fclip.mov",
+            pictures.first().livePhoto,
+        )
         assertEquals(PictureFocus(0.1f, 0.2f, 0.8f, 0.7f), pictures.first().focus)
         assertEquals("$origin/media/cover.jpg", pictures.last().url)
         assertEquals("$origin/media/b.mp4", pictures.last().livePhoto)
@@ -194,7 +197,10 @@ class WeiboPayloadsTest {
         val pictures = requireNotNull(status).media.filterIsInstance<PostMedia.Picture>()
         assertEquals(listOf("https://wx1.sinaimg.cn/cover.jpg", "$origin/media/cover.jpg"), pictures.map { it.url })
         assertEquals(
-            listOf("https://us.sinaimg.cn/live.mov", "https://us.sinaimg.cn/wrapped.mov"),
+            listOf(
+                "https://us.sinaimg.cn/live.mov",
+                "https://video.weibo.com/media/play?livephoto=https%3A%2F%2Fus.sinaimg.cn%2Fwrapped.mov",
+            ),
             pictures.map { it.livePhoto },
         )
     }
@@ -240,6 +246,70 @@ class WeiboPayloadsTest {
         val pictures = requireNotNull(status).media.filterIsInstance<PostMedia.Picture>()
         assertEquals(4, pictures.size)
         assertTrue(pictures.all { it.livePhoto == null })
+    }
+
+    @Test
+    fun `livephoto wrapper keeps valid outer url upgrades inner http and rejects unsafe variants`() {
+        val exact =
+            "https://video.weibo.com/media/play?extra=1%2B2&" +
+                "livephoto=https%3A%2F%2Flivephoto.us.sinaimg.cn%2F0015.mov%3FExpires%3D1%26ssig%3Da%252Bb%253D&tail=ok"
+        val upgraded =
+            "https://video.weibo.com/media/play?a=1%2B2&" +
+                "livephoto=http%3A%2F%2Flivephoto.us.sinaimg.cn%2F0016.mov%3FExpires%3D2%26ssig%3Dc%252Bd&b=3"
+        val status =
+            payloads.status(
+                WeiboJson.parseToJsonElement(
+                    """{"id":"1002","pic_infos":{
+                        "1":{"type":"livephoto","largest":{"url":"/media/1.jpg"},"video":"$exact"},
+                        "2":{"type":"livephoto","largest":{"url":"/media/2.jpg"},"video":"$upgraded"},
+                        "3":{"type":"livephoto","largest":{"url":"/media/3.jpg"},
+                            "video":"https://video.weibo.com/media/play?livephoto=https%3A%2F%2Fus.sinaimg.cn%2Fa.mov&livephoto=https%3A%2F%2Fus.sinaimg.cn%2Fb.mov"},
+                        "4":{"type":"livephoto","largest":{"url":"/media/4.jpg"},
+                            "video":"https://video.weibo.com/media/play?livephoto=$origin%2Fmedia%2Flocal.mov"},
+                        "5":{"type":"livephoto","largest":{"url":"/media/5.jpg"},
+                            "video":"https://video.weibo.com/media/play?livephoto=https%3A%2F%2Fpassport.weibo.com%2Fclip.mov"},
+                        "6":{"type":"livephoto","largest":{"url":"/media/6.jpg"},
+                            "video":"https://video.weibo.com/media/play?livephoto=https%3A%2F%2Fuser%3Apass%40us.sinaimg.cn%2Fclip.mov"},
+                        "7":{"type":"livephoto","largest":{"url":"/media/7.jpg"},
+                            "video":"https://video.weibo.com/media/play?fid=1034:123"}
+                    }}""",
+                ),
+            )
+        val pictures = requireNotNull(status).media.filterIsInstance<PostMedia.Picture>()
+        assertEquals(7, pictures.size)
+        assertEquals(exact, pictures[0].livePhoto)
+        assertEquals(
+            "https://video.weibo.com/media/play?a=1%2B2&" +
+                "livephoto=https%3A%2F%2Flivephoto.us.sinaimg.cn%2F0016.mov%3FExpires%3D2%26ssig%3Dc%252Bd&b=3",
+            pictures[1].livePhoto,
+        )
+        assertTrue(pictures.drop(2).all { it.livePhoto == null })
+    }
+
+    @Test
+    fun `cached long text merge upgrades bare livephoto when fresh excerpt carries wrapper`() {
+        val wrapped = "https://video.weibo.com/media/play?livephoto=https%3A%2F%2Flivephoto.us.sinaimg.cn%2F0015.mov"
+        val bare = "https://livephoto.us.sinaimg.cn/0015.mov"
+        val untouchableBare = "https://livephoto.us.sinaimg.cn/0099.mov"
+        val cached =
+            StatusEntity("1003", "full text", null)
+                .toStatus()
+                .copy(
+                    details = PostDetails(true, AdSignals(false, null, null, null, false, false), null, null, true),
+                    media =
+                        listOf(
+                            PostMedia.Picture("https://wx1.sinaimg.cn/large/a.jpg", bare, null),
+                            PostMedia.Picture("https://wx1.sinaimg.cn/large/b.jpg", untouchableBare, null),
+                        ),
+                )
+        val excerpt =
+            cached.copy(
+                text = "short text",
+                details = cached.details.copy(isLongTextExpanded = false),
+                media = listOf(PostMedia.Picture("https://wx1.sinaimg.cn/large/a.jpg", wrapped, null)),
+            )
+        val merged = excerpt.withCachedLongText(cached).media.filterIsInstance<PostMedia.Picture>()
+        assertEquals(listOf(wrapped, untouchableBare), merged.map { it.livePhoto })
     }
 
     @Test

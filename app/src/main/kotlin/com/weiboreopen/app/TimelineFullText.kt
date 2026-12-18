@@ -91,6 +91,10 @@ internal fun rememberTimelineCard(
             val text = rememberTimelineBody(post.id, original, quote.status, keepPosition)
             body.copy(
                 article = body.article?.takeUnless { it.sameArticle(text.article) },
+                linkPreview =
+                    body.linkPreview?.takeUnless {
+                        it.samePreview(text.linkPreview) || it.url == text.article?.url
+                    },
                 quote = StatusQuote.Visible(text),
             )
         } else {
@@ -139,6 +143,9 @@ private fun rememberTimelineBody(
     return item.copy(
         spans = displayed.spans,
         article = displayed.article,
+        linkPreview = displayed.linkPreview,
+        urlCards = displayed.urlCards,
+        originalLinkCount = displayed.originalLinkCount,
         quote = displayed.quote,
         isLongText = post.needsFullText,
         inlineText = inline,

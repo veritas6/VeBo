@@ -22,7 +22,7 @@ internal data class CommentBody(
 )
 
 private val mediaAnchor =
-    Regex("""<a\b[^>]*?\bhref\s*=\s*["'](?:https?:)?//(t\.cn/\w+)["'][^>]*>.*?</a>""", RegexOption.DOT_MATCHES_ALL)
+    Regex("""<a\b[^>]*?\bhref\s*=\s*["'](?:https?:)?//([^"'\s>]+)["'][^>]*>.*?</a>""", RegexOption.DOT_MATCHES_ALL)
 private val shortLink = Regex("""(?<![\w/])https?://(t\.cn/\w+)(?![\w/?#-])""")
 
 internal fun String.withoutMediaLinks(

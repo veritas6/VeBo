@@ -264,7 +264,7 @@ private fun StatusPostBody(
 ) {
     val animateSize = Motion.springOrSnap<androidx.compose.ui.unit.IntSize>(Motion.Standard, rememberReducedMotion())
     Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing)) {
-        if (item.visibleSpans.isNotEmpty() || item.isLongText || item.article == null) {
+        if (item.visibleSpans.isNotEmpty() || item.isLongText || !item.hasPreviewCard) {
             Column(
                 Modifier.animateContentSize(animateSize).alpha(layout.textAlpha),
                 verticalArrangement = Arrangement.spacedBy(WeiboSpacing.xSmall),

@@ -267,11 +267,12 @@ class FollowDirectionLoopbackTest {
             workspace.removePage(page, emptyList())
             edition.intValue++
         }
+        val hasUnfollowMenu = page is AppPage.Profile
         awaitLabel("关注")
-        rejectWrite("关注", false)
-        acceptWrite("关注", "已关注", true)
-        rejectWrite("已关注", true)
-        acceptWrite("已关注", "关注", false)
+        rejectWrite("关注", false, hasUnfollowMenu)
+        acceptWrite("关注", "已关注", true, hasUnfollowMenu)
+        rejectWrite("已关注", true, hasUnfollowMenu)
+        acceptWrite("已关注", "关注", false, hasUnfollowMenu)
         assertEquals(
             listOf(
                 "POST create $FOLLOW_TARGET",
@@ -286,10 +287,11 @@ class FollowDirectionLoopbackTest {
     private fun rejectWrite(
         label: String,
         expected: Boolean,
+        hasUnfollowMenu: Boolean,
     ) {
         responses.reject = true
         val start = responses.writes.size
-        button(label).performClick()
+        triggerFollowAction(label, hasUnfollowMenu)
         compose.waitUntil("follow POST received by loopback", 5_000) { responses.writes.size > start }
         awaitMain { snackbar.currentSnackbarData?.visuals?.message == "关注状态更新失败，请重试" }
         awaitLabel(label)
@@ -301,12 +303,23 @@ class FollowDirectionLoopbackTest {
         label: String,
         updatedLabel: String,
         expected: Boolean,
+        hasUnfollowMenu: Boolean,
     ) {
         responses.reject = false
-        button(label).performClick()
+        triggerFollowAction(label, hasUnfollowMenu)
         compose.waitUntil(5_000) { responses.following == expected }
         awaitMain {
             compose.onAllNodes(followLabel(updatedLabel) and isEnabled()).fetchSemanticsNodes().size == 1
+        }
+    }
+
+    private fun triggerFollowAction(
+        label: String,
+        hasUnfollowMenu: Boolean,
+    ) {
+        button(label).performClick()
+        if (hasUnfollowMenu && label == "已关注") {
+            compose.onNodeWithText("取消关注").performClick()
         }
     }
 

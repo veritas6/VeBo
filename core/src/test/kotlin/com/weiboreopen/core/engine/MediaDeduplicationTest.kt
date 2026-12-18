@@ -127,6 +127,36 @@ class MediaDeduplicationTest {
             assertTrue(saved.second.matches(Regex("VeBo_[0-9]+[.]png")))
         }
 
+    @Test
+    fun `wrapped livephotos deduplicate by inner media identity without colliding`() =
+        runBlocking {
+            val bareA = "https://livephoto.us.sinaimg.cn/0015.mov"
+            val wrapperPrefix = "https://video.weibo.com/media/play?livephoto="
+            val wrappedA = "${wrapperPrefix}https%3A%2F%2Flivephoto.us.sinaimg.cn%2F0015.mov"
+            val wrappedASigned =
+                "${wrapperPrefix}https%3A%2F%2Flivephoto.us.sinaimg.cn%2F0015.mov%3FExpires%3D1"
+            val wrappedB = "${wrapperPrefix}https%3A%2F%2Flivephoto.us.sinaimg.cn%2F0016.mov"
+            val stemA = deterministicMediaStem(wrappedA)
+            val stemB = deterministicMediaStem(wrappedB)
+            assertEquals(deterministicMediaStem(bareA), stemA)
+            assertEquals(stemA, deterministicMediaStem(wrappedASigned))
+            assertNotEquals(stemA, stemB)
+
+            val hit =
+                MediaTransfer().saveWithDedup(
+                    wrappedA,
+                    MediaKind.Video,
+                    null,
+                    { error("must not insert") },
+                    { kind, names ->
+                        assertEquals(MediaKind.Video, kind)
+                        assertTrue("$stemA.mov" in names)
+                        "existing-live" to "$stemA.mov"
+                    },
+                ) { error("must not download") }
+            assertEquals(SavedMedia("existing-live", "$stemA.mov", true), hit)
+        }
+
     private class TestPending : PendingMedia<String> {
         val bytes = ByteArrayOutputStream()
         var published = false

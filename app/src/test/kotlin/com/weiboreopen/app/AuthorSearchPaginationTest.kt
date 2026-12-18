@@ -217,7 +217,7 @@ class AuthorSearchPaginationTest {
             }
         compose.waitUntil(5_000) {
             val config = compose.onNode(hasScrollAction()).fetchSemanticsNode().config
-            config.getOrNull(SemanticsProperties.IndexForKey)?.invoke("status:8812") == 14
+            config.getOrNull(SemanticsProperties.IndexForKey)?.invoke("status:8812") == 13
         }
         val appended = visibleAuthorBodies()
         println("author_retry_geometry original=$original error=$error loading=$loading")
@@ -274,6 +274,7 @@ class AuthorSearchPaginationTest {
 
     private fun search(name: String) {
         awaitText(name)
+        compose.onNodeWithContentDescription("搜索主页微博").performClick()
         compose.onNodeWithContentDescription("搜索微博").performTextInput("authorpagefixture")
         compose.onNodeWithText("搜索").performClick()
     }

@@ -16,6 +16,7 @@ sealed interface TextSpan {
     @Immutable
     data class Accent(
         override val text: String,
+        val target: String? = null,
     ) : TextSpan
 
     @Immutable

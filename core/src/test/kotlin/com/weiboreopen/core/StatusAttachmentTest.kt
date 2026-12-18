@@ -110,4 +110,92 @@ class StatusAttachmentTest {
         assertEquals(listOf("https://wx1.sinaimg.cn/b", "https://wx1.sinaimg.cn/full"), post.urls())
         assertEquals(listOf(20, 40), post.mediaMeta.map { it.width })
     }
+
+    @Test
+    fun repostCompicLinkAndHoistedQuotedVideoQueryFidResolveCleanly() {
+        val compic = "https://photo.weibo.com/h5/comment/compic_id/1022:2305970123456789abcdef0123456789"
+        val post =
+            parse(
+                """{"id":10,"text_raw":"这样看，的确更帅了 http://t.cn/AXPic //@原博:转发",
+                "url_struct":[
+                  {"short_url":"http://t.cn/AXPic","url_title":"查看图片","ori_url":"$compic","long_url":"$compic"},
+                  {"short_url":"http://t.cn/AXVid","url_title":"微博视频",
+                   "ori_url":"sinaweibo://video/vvs?mid=20&object_id=1034:987654321",
+                   "long_url":"https://video.weibo.com/show?fid=1034:987654321"}
+                ],
+                "retweeted_status":{"id":20,"text_raw":"帮我看一下这个锅是不是歪了 http://t.cn/AXVid",
+                  "page_info":{"type":"video","object_id":"1034:987654321",
+                    "media_info":{"stream_url":"//f.weibocdn.com/v.mp4"}}}}""",
+            )
+        assertEquals("这样看，的确更帅了  //@原博:转发", post.displayText)
+        assertEquals(listOf(compic), post.urls())
+        val original = requireNotNull(post.repost)
+        assertEquals("帮我看一下这个锅是不是歪了", original.displayText)
+        assertEquals(emptyList<String>(), original.urls())
+        assertEquals(1, original.videos.size)
+        val cached = post.toEntity().toStatus()
+        assertEquals(post.displayText, cached.displayText)
+        assertEquals(original.displayText, requireNotNull(cached.repost).displayText)
+    }
+
+    @Test
+    fun repostHtmlAnchorsResolvePicturesAndVideosWhenUrlStructIsAbsent() {
+        val post =
+            parse(
+                """{"id":11,"text_raw":"这样看 http://t.cn/AXPic //@原博:好",
+                "text":"这样看 <a target='_blank' data-pid='$pid' href='https://wx2.sinaimg.cn/large/$pid.jpg'><img src='https://h5.sinaimg.cn/upload/2015/01/21/20/timeline_card_small_photo_default.png'/>查看图片</a> //@<a href='/n/原博'>原博</a>:好",
+                "retweeted_status":{"id":21,"text_raw":"看锅 http://t.cn/AXVid",
+                  "text":"看锅 <a target='_blank' href='https://video.weibo.com/show?fid=1034:555'>微博视频</a>",
+                  "page_info":{"type":"video","object_id":"1034:555",
+                    "media_info":{"stream_url":"//f.weibocdn.com/v.mp4"}}}}""",
+            )
+        assertEquals("这样看  //@原博:好", post.displayText)
+        assertEquals(listOf("https://wx2.sinaimg.cn/large/$pid.jpg"), post.urls())
+        val original = requireNotNull(post.repost)
+        assertEquals("看锅", original.displayText)
+    }
+
+    @Test
+    fun oldCachedStatusWithCompicAndVideoCardsSelfHealsOnRead() {
+        val compic = "https://photo.weibo.com/h5/comment/compic_id/1022:2305970123456789abcdef0123456789"
+        val legacy =
+            Status(
+                id = "30",
+                mblogId = "30",
+                author = Author("1", "用户", null),
+                text = "转发带图 http://t.cn/AXPic",
+                createdAt = null,
+                details = PostDetails(false, AdSignals(false, null, null, null, false, false), null, null),
+                media = emptyList(),
+                repost =
+                    Status(
+                        id = "31",
+                        mblogId = "31",
+                        author = Author("2", "原博", null),
+                        text = "原视频 http://t.cn/AXVid",
+                        createdAt = null,
+                        details = PostDetails(false, AdSignals(false, null, null, null, false, false), null, null),
+                        media =
+                            listOf(
+                                PostMedia.Video(
+                                    cover = null,
+                                    variants = listOf(Playback("https://f.weibocdn.com/v.mp4", null, null, null)),
+                                    objectId = "999",
+                                ),
+                            ),
+                        repost = null,
+                        textIsRaw = true,
+                    ),
+                urlCards =
+                    listOf(
+                        UrlCard("查看图片", compic, "https://t.cn/AXPic"),
+                        UrlCard("微博视频", "https://video.weibo.com/show?fid=1034:999", "https://t.cn/AXVid"),
+                    ),
+                textIsRaw = true,
+            )
+        val healed = legacy.toEntity().toStatus()
+        assertEquals("转发带图", healed.displayText)
+        assertEquals(listOf(compic), healed.urls())
+        assertEquals("原视频", requireNotNull(healed.repost).displayText)
+    }
 }

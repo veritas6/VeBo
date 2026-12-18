@@ -15,7 +15,9 @@ import com.weiboreopen.core.LEGACY_MEDIA_ALBUM
 import com.weiboreopen.core.PictureReadingPreferences
 import com.weiboreopen.core.PostMedia
 import com.weiboreopen.core.SinaRefererInterceptor
+import com.weiboreopen.core.isLivePhotoWrapper
 import com.weiboreopen.core.mediaUrl
+import com.weiboreopen.core.parseLivePhotoWrapper
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -202,7 +204,8 @@ internal class MediaTransfer(
         OkHttpClient
             .Builder()
             .followRedirects(false)
-            .addInterceptor(SinaRefererInterceptor({ userAgent }, loopbackOrigin))
+            .followSslRedirects(false)
+            .addInterceptor(SinaRefererInterceptor({ userAgent }, loopbackOrigin, followMediaRedirects = true))
             .build()
 
     suspend fun <T> saveWithDedup(
@@ -213,15 +216,14 @@ internal class MediaTransfer(
         findExisting: ((MediaKind, List<String>) -> Pair<T, String>?)?,
         onProgress: suspend (Int?) -> Unit,
     ): SavedMedia<T> {
-        val url = mediaUrl(rawUrl, loopbackOrigin) ?: throw MediaSaveException("没有可保存的媒体地址")
-        if (url.isHlsPlaylist()) throw MediaSaveException("当前视频格式暂不支持保存")
-        val stem = if (findExisting != null) deterministicMediaStem(url) else null
+        val target = resolveSaveTarget(rawUrl)
+        val stem = if (findExisting != null) deterministicMediaStem(target.identityUrl) else null
         if (stem != null) {
             val existing = findExisting?.invoke(kind, mediaNames(stem, kind))
             if (existing != null) return SavedMedia(existing.first, existing.second, true)
         }
         // A trailing dot preserves stems containing dots when mediaFile removes the input suffix.
-        val (uri, name) = save(url, kind, stem?.let { "$it." } ?: displayName, createPending, onProgress)
+        val (uri, name) = save(target.requestUrl, kind, stem?.let { "$it." } ?: displayName, createPending, onProgress)
         return SavedMedia(uri, name)
     }
 
@@ -245,18 +247,51 @@ internal class MediaTransfer(
         createPending: (MediaFile) -> PendingMedia<T>,
         onProgress: suspend (Int?) -> Unit,
     ): Pair<T, String> {
-        val url = mediaUrl(rawUrl, loopbackOrigin) ?: throw MediaSaveException("没有可保存的媒体地址")
-        if (url.isHlsPlaylist()) throw MediaSaveException("当前视频格式暂不支持保存")
-        val request = Request.Builder().url(url).build()
+        val target = resolveSaveTarget(rawUrl)
+        val request = Request.Builder().url(target.requestUrl).build()
         return client.newCall(request).useResponse { response ->
             val body = response.fullMediaBody()
-            val pathName = url.toHttpUrl().pathSegments.last()
+            val responseUrl = response.request.url
+            val pathName =
+                if (responseUrl.isLivePhotoWrapper()) {
+                    target.identityUrl
+                        .toHttpUrl()
+                        .pathSegments
+                        .last()
+                } else {
+                    responseUrl.pathSegments.last().ifBlank {
+                        target.identityUrl
+                            .toHttpUrl()
+                            .pathSegments
+                            .last()
+                    }
+                }
             val file = mediaFile(kind, body, pathName, displayName)
             currentCoroutineContext().ensureActive()
             writePending(createPending(file), body, onProgress) to file.displayName
         }
     }
+
+    private fun resolveSaveTarget(rawUrl: String?): SaveTarget {
+        val target =
+            mediaUrl(rawUrl, loopbackOrigin)?.let { url ->
+                if (url.toHttpUrl().isLivePhotoWrapper()) {
+                    parseLivePhotoWrapper(url)?.let { SaveTarget(it.requestUrl, it.mediaUrl) }
+                } else {
+                    SaveTarget(url, url)
+                }
+            } ?: throw MediaSaveException("没有可保存的媒体地址")
+        if (target.requestUrl.isHlsPlaylist() || target.identityUrl.isHlsPlaylist()) {
+            throw MediaSaveException("当前视频格式暂不支持保存")
+        }
+        return target
+    }
 }
+
+private data class SaveTarget(
+    val requestUrl: String,
+    val identityUrl: String,
+)
 
 private class MediaSaveException(
     message: String,

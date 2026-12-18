@@ -70,6 +70,7 @@ import com.weiboreopen.core.Playback
 import com.weiboreopen.core.PostMedia
 import com.weiboreopen.core.SingleExoPlayerManager
 import com.weiboreopen.core.isMediaPlaybackDenied
+import com.weiboreopen.core.isMediaVerificationRequired
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -83,7 +84,8 @@ private const val DEFAULT_VIDEO_ASPECT = 16f / 9f
 private const val QUALITY_TIMEOUT_MS = 12_000L
 private const val PROGRESS_INTERVAL_MS = 200L
 private const val CONTROLS_HIDE_DELAY_MS = 3500L
-private const val VIDEO_FORBIDDEN_MESSAGE = "微博拒绝播放此视频"
+private const val VIDEO_UNAVAILABLE_MESSAGE = "当前视频暂不可播"
+private const val VIDEO_VERIFICATION_MESSAGE = "视频需要官方验证"
 private val VideoErrorBackground = Color(0xF018181B)
 private val playbackSpeeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
@@ -534,8 +536,8 @@ private fun VideoError(
                 state::requestRefresh,
                 enabled = !state.refreshing,
             )
-        } else if (state.isDenied && onOfficialLogin != null) {
-            MediaAction("前往官方登录", onOfficialLogin)
+        } else if (state.needsVerification && onOfficialLogin != null) {
+            MediaAction("前往验证", onOfficialLogin)
         }
     }
 }
@@ -787,7 +789,7 @@ private class VideoOverlayState(
     private val selectVariant: (List<Playback>) -> Playback?,
 ) {
     private val clips = videos.toMutableList()
-    private val forbiddenClips = mutableSetOf<Int>()
+    private val deniedClips = mutableMapOf<Int, Boolean>()
     val manager: SingleExoPlayerManager get() = playback.manager
     val player: Player get() = playback.player
     val clipCount: Int get() = clips.size
@@ -806,7 +808,8 @@ private class VideoOverlayState(
     val aspect: Float get() = orientationAspect ?: DEFAULT_VIDEO_ASPECT
     var error by mutableStateOf<String?>(null)
         private set
-    val isDenied: Boolean get() = index in forbiddenClips
+    val isDenied: Boolean get() = index in deniedClips
+    val needsVerification: Boolean get() = deniedClips[index] == true
     val canRefresh: Boolean get() = error != null && !isDenied
     var refreshing by mutableStateOf(false)
         private set
@@ -867,9 +870,10 @@ private class VideoOverlayState(
         durationMs = 0L
         isSeekable = false
         ended = false
-        if (index in forbiddenClips) {
+        val deniedVerification = deniedClips[index]
+        if (deniedVerification != null) {
             playback.close()
-            error = VIDEO_FORBIDDEN_MESSAGE
+            error = if (deniedVerification) VIDEO_VERIFICATION_MESSAGE else VIDEO_UNAVAILABLE_MESSAGE
             return
         }
         if (source == null) {
@@ -991,8 +995,9 @@ private class VideoOverlayState(
         resumeAfterRefresh = player.playWhenReady
         isPlaying = false
         if (failure.isMediaPlaybackDenied()) {
-            forbiddenClips += index
-            error = VIDEO_FORBIDDEN_MESSAGE
+            val verify = failure.isMediaVerificationRequired()
+            deniedClips[index] = verify
+            error = if (verify) VIDEO_VERIFICATION_MESSAGE else VIDEO_UNAVAILABLE_MESSAGE
             playback.close()
         } else if (!rollbackQuality()) {
             error =

@@ -123,6 +123,7 @@ internal class LoopbackFixtureSession(
                     ),
                 )
             "/ajax/profile/info" -> writes.profile(params["uid"] ?: fixtures.userIdByName(params["screen_name"]))
+            "/ajax/profile/detail" -> writes.profile(params["uid"])?.let(::fixtureProfileDetail)
             "/ajax/statuses/mymblog" -> userTimeline(params)
             "/ajax/favorites/all_fav" -> writes.favorites(params.page())
             else -> writes.social.read(path, params)
@@ -304,5 +305,27 @@ internal fun fixturePage(
 internal fun Map<String, String>.page(): Int = get("page")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
 
 internal fun fixtureText(post: JsonElement): String = post.fields.text("text_raw") ?: post.fields.text("text").orEmpty()
+
+internal fun fixtureProfileDetail(profilePayload: JsonElement): JsonElement? {
+    val user = profilePayload.content.fields["user"].fields
+    val uid = user.text("idstr") ?: user.text("id") ?: return null
+    val location = user.text("location").orEmpty()
+    return fixtureSuccess(
+        JsonObject(
+            buildMap {
+                put("uid", JsonPrimitive(uid))
+                user.text("gender")?.let { put("gender", JsonPrimitive(it)) }
+                user.text("description")?.let { put("description", JsonPrimitive(it)) }
+                user.text("verified_reason")?.let { put("verified_reason", JsonPrimitive(it)) }
+                if (location.isNotBlank()) {
+                    put("location", JsonPrimitive(location))
+                    put("ip_location", JsonPrimitive("IP属地：${location.substringBefore(' ')}"))
+                }
+                put("created_at", JsonPrimitive("2013-06-18 09:20:00"))
+                put("birthday", JsonPrimitive("11-27 射手座"))
+            },
+        ),
+    )
+}
 
 private const val FIXTURE_PAGE_SIZE = 10

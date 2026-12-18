@@ -1,5 +1,6 @@
 package com.weiboreopen.core.engine
 
+import com.weiboreopen.core.parseLivePhotoWrapper
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.security.MessageDigest
 
@@ -13,7 +14,8 @@ private const val HASH_STEM_LENGTH = 8
 private const val SHORT_PATH_HASH_CHARS = 8
 
 internal fun deterministicMediaStem(normalizedUrl: String): String {
-    val parsed = normalizedUrl.toHttpUrl()
+    val identityUrl = parseLivePhotoWrapper(normalizedUrl)?.mediaUrl ?: normalizedUrl
+    val parsed = identityUrl.toHttpUrl()
     val canonicalKey = "${parsed.host.lowercase()}${parsed.encodedPath}"
     val digest = MessageDigest.getInstance("SHA-256").digest(canonicalKey.toByteArray(Charsets.UTF_8))
     val pathHash = digest.take(HASH_STEM_LENGTH).joinToString("") { "%02x".format(it) }

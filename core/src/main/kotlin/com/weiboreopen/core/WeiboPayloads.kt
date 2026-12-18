@@ -149,50 +149,116 @@ class WeiboPayloads(
 
     fun status(payload: JsonElement): Status? = feedStatus(payload.content ?: payload)
 
-    private fun original(value: JsonElement?): Status? {
+    private fun original(
+        value: JsonElement?,
+        inheritedUrlStruct: List<JsonElement> = emptyList(),
+    ): Status? {
         if (value == null) return null
-        return status(value, repostAllowed = false)
+        return status(value, repostAllowed = false, inheritedUrlStruct = inheritedUrlStruct)
             ?: status(JsonObject(mapOf("deleted" to JsonPrimitive(true))), repostAllowed = false)
     }
 
     private fun status(
         value: JsonElement?,
         repostAllowed: Boolean,
+        inheritedUrlStruct: List<JsonElement> = emptyList(),
     ): Status? {
         val fields = value.fields
         val deleted = fields.text("deleted")?.toIntOrNull()?.let { it > 0 } == true || fields.flag("deleted") == true
         val id =
             fields.text("idstr") ?: fields.text("id") ?: fields.text("mid") ?: "deleted".takeIf { deleted }
                 ?: return null
-        val media = postMedia.media(fields)
-        val repost = if (repostAllowed) original(fields["retweeted_status"]) else null
+        val text = fields.text("text_raw") ?: fields.text("text").orEmpty()
+        val ownUrlStruct = (fields["url_struct"] ?: fields["urlStruct"]).rows
+        val repost = if (repostAllowed) original(fields["retweeted_status"], ownUrlStruct) else null
+        val effectiveUrlStruct = mergeUrlStruct(ownUrlStruct, inheritedUrlStruct, text, fields.text("text"))
+        val excluded = repostOnlyShortUrls(ownUrlStruct, text, repost)
+        val media = postMedia.media(fields, null, effectiveUrlStruct, excluded)
+        val allCards =
+            (cards(effectiveUrlStruct) + htmlMediaHints(fields, loopbackOrigin).videoCards)
+                .distinctBy { it.shortUrl ?: it.url }
+        val mediaItems = media.items.map(ParsedMedium::media)
+        val article = fields.articlePreview(loopbackOrigin, effectiveUrlStruct)
+        val linkPreview =
+            statusLinkPreview(fields, article, media, excluded, mediaItems, effectiveUrlStruct)
         return Status(
             id = id,
-            article = fields.articlePreview(loopbackOrigin),
+            article = article,
+            linkPreview = linkPreview,
             mblogId = fields.text("mblogid") ?: fields.text("bid") ?: id,
             author = author(fields["user"]),
-            text = fields.text("text_raw") ?: fields.text("text").orEmpty(),
+            text = text,
             createdAt = parseCreatedAt(fields.text("created_at")),
             details = details(fields),
-            media = media.items.map(ParsedMedium::media),
+            media = mediaItems,
             pictureLinks = media.links,
             repost = repost,
             repostsCount = fields.count("reposts_count"),
             commentsCount = fields.count("comments_count"),
             attitudesCount = fields.count("attitudes_count"),
             regionName = fields.text("region_name"),
-            sourceLabel =
-                fields
-                    .text("source")
-                    ?.let(RichText::plainText)
-                    ?.trim()
-                    ?.takeIf(String::isNotEmpty),
+            sourceLabel = sourceLabel(fields),
             editCount = fields.count("edit_count"),
-            urlCards = cards(fields["url_struct"] ?: fields["urlStruct"]),
+            urlCards = allCards,
             mediaMeta = media.items.map(ParsedMedium::meta),
             isDeleted = deleted,
             textIsRaw = fields.text("text_raw") != null,
         ).withOwnedMedia()
+    }
+
+    private fun statusLinkPreview(
+        fields: Map<String, JsonElement>,
+        article: ArticlePreview?,
+        media: ParsedAttachments,
+        excluded: Set<String>,
+        mediaItems: List<PostMedia>,
+        urlStructEntries: List<JsonElement>,
+    ): LinkPreview? =
+        if (article == null) {
+            fields.linkPreview(
+                origin = loopbackOrigin,
+                excludedShortCodes = (media.links.keys + excluded).shortCodes(),
+                hasVideo = mediaItems.any { it is PostMedia.Video },
+                urlStructEntries = urlStructEntries,
+            )
+        } else {
+            null
+        }
+
+    private fun sourceLabel(fields: Map<String, JsonElement>): String? =
+        fields
+            .text("source")
+            ?.let(RichText::plainText)
+            ?.trim()
+            ?.takeIf(String::isNotEmpty)
+
+    private fun repostOnlyShortUrls(
+        ownUrlStruct: List<JsonElement>,
+        text: String,
+        repost: Status?,
+    ): Set<String> {
+        val quoted = repost?.takeUnless { it.isDeleted } ?: return emptySet()
+        return ownUrlStruct
+            .mapNotNull { it.fields.text("short_url")?.mediaShortUrl() }
+            .filter { shortKey -> !text.contains(shortKey) && quoted.text.contains(shortKey) }
+            .toSet()
+    }
+
+    private fun mergeUrlStruct(
+        own: List<JsonElement>,
+        inherited: List<JsonElement>,
+        primaryText: String,
+        htmlText: String?,
+    ): List<JsonElement> {
+        if (inherited.isEmpty()) return own
+        val existingShorts = own.mapNotNull { it.fields.text("short_url")?.mediaShortUrl() }.toSet()
+        val extra =
+            inherited.filter { entry ->
+                val shortKey = entry.fields.text("short_url")?.mediaShortUrl() ?: return@filter false
+                shortKey !in existingShorts &&
+                    (primaryText.contains(shortKey) || htmlText?.contains(shortKey) == true)
+            }
+        return if (extra.isEmpty()) own else own + extra
     }
 
     private fun details(fields: Map<String, JsonElement>): PostDetails {
@@ -238,25 +304,44 @@ class WeiboPayloads(
     ): Status {
         val fields = payload.content.fields
         val media = postMedia.media(fields, post)
-        val cards = cards(fields["url_struct"] ?: fields["urlStruct"])
+        val cards =
+            cards(fields["url_struct"] ?: fields["urlStruct"]) +
+                htmlMediaHints(fields, loopbackOrigin).videoCards
         val expanded = longText(payload)
         val expandedIsRaw = fields.text("longTextContent") == null && fields.text("text_raw") != null
+        val mediaItems = media.items.map(ParsedMedium::media)
+        val mergedArticle = fields.articlePreview(loopbackOrigin).mergeArticle(post.article)
+        val mergedLinkPreview =
+            if (mergedArticle == null) {
+                fields
+                    .linkPreview(
+                        origin = loopbackOrigin,
+                        excludedShortCodes = media.links.keys.shortCodes(),
+                        hasVideo = mediaItems.any { it is PostMedia.Video },
+                    ).mergeLinkPreview(post.linkPreview)
+            } else {
+                null
+            }
         return post
             .copy(
                 details = post.details.copy(isLongTextExpanded = expanded != null),
                 text = expanded ?: post.text,
                 textIsRaw = if (expanded == null) post.textIsRaw else expandedIsRaw,
-                media = media.items.map(ParsedMedium::media),
+                media = mediaItems,
                 mediaMeta = media.items.map(ParsedMedium::meta),
                 pictureLinks = media.links,
                 urlCards = (cards + post.urlCards).distinctBy { it.shortUrl ?: it.url },
-                article = fields.articlePreview(loopbackOrigin).mergeArticle(post.article),
+                article = mergedArticle,
+                linkPreview = mergedLinkPreview,
                 repost = original(fields["retweeted_status"])?.withPreviousArticle(post.repost) ?: post.repost,
             ).withLinkedPictures(post)
             .withOwnedMedia()
     }
 
-    private fun cards(value: JsonElement?): List<UrlCard> = value.rows.mapNotNull { urlCard(it.fields, loopbackOrigin) }
+    private fun cards(value: JsonElement?): List<UrlCard> = cards(value.rows)
+
+    private fun cards(entries: List<JsonElement>): List<UrlCard> =
+        entries.mapNotNull { urlCard(it.fields, loopbackOrigin) }
 
     fun writeResult(
         result: ApiResult,

@@ -232,6 +232,9 @@ class PipVideoSurfaceTest {
     @Test
     fun requestTooLongManagedVideoDoesNotRefreshOrReloadWhenSelectingTheClipAgain() = verifyDeniedVideo(414)
 
+    @Test
+    fun unauthorizedManagedVideoShowsVerificationActionWithoutRefetching() = verifyDeniedVideo(401)
+
     private fun selectClip(number: Int) {
         compose.onNodeWithContentDescription("选段").performClick()
         compose.onNodeWithText("视频 $number").performClick()
@@ -268,33 +271,55 @@ class PipVideoSurfaceTest {
                     },
                     onOfficialLogin = { loginRequests.incrementAndGet() },
                 )
-            val message = "微博拒绝播放此视频"
             try {
                 compose.setContent {
                     MaterialTheme { MultiVideoPlayerOverlay(videos, 0, manager, actions, defaultFullscreen = false) }
                 }
-                awaitVideoDenial(message)
-                assertEquals(1, requests.get())
-                assertEquals(0, refreshes.get())
-                assertEquals(0, detailRequests.get())
-                compose.onNodeWithText(message).assertIsDisplayed()
-                compose.onNodeWithText("刷新并重试").assertDoesNotExist()
-                selectClip(2)
-                compose.waitUntil(5_000) { server.requestCount > requests.get() }
-                selectClip(1)
-                compose.onNodeWithText(message).assertIsDisplayed()
-                compose.runOnIdle { assertEquals(false, manager.hasActiveMedia) }
-                assertEquals(1, requests.get())
-                assertEquals(0, refreshes.get())
-                assertEquals(0, loginRequests.get())
-                compose.onNodeWithText("前往官方登录").performClick()
-                assertEquals(1, loginRequests.get())
-                assertEquals(1, requests.get())
-                assertEquals(0, detailRequests.get())
+                assertDeniedVideoBehavior(
+                    server,
+                    status == 401,
+                    manager,
+                    listOf(requests, refreshes, detailRequests, loginRequests),
+                )
             } finally {
                 compose.runOnIdle { manager.release() }
             }
         }
+    }
+
+    private fun assertDeniedVideoBehavior(
+        server: MockWebServer,
+        verification: Boolean,
+        manager: SingleExoPlayerManager,
+        counters: List<AtomicInteger>,
+    ) {
+        val requests = counters[0]
+        val refreshes = counters[1]
+        val detailRequests = counters[2]
+        val loginRequests = counters[3]
+        val message = if (verification) "视频需要官方验证" else "当前视频暂不可播"
+        awaitVideoDenial(message)
+        assertEquals(1, requests.get())
+        assertEquals(0, refreshes.get())
+        assertEquals(0, detailRequests.get())
+        compose.onNodeWithText(message).assertIsDisplayed()
+        compose.onNodeWithText("刷新并重试").assertDoesNotExist()
+        compose.onNodeWithText("前往官方登录").assertDoesNotExist()
+        if (!verification) compose.onNodeWithText("前往验证").assertDoesNotExist()
+        selectClip(2)
+        compose.waitUntil(5_000) { server.requestCount > requests.get() }
+        selectClip(1)
+        compose.onNodeWithText(message).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(false, manager.hasActiveMedia) }
+        assertEquals(1, requests.get())
+        assertEquals(0, refreshes.get())
+        assertEquals(0, loginRequests.get())
+        if (verification) {
+            compose.onNodeWithText("前往验证").performClick()
+            assertEquals(1, loginRequests.get())
+        }
+        assertEquals(1, requests.get())
+        assertEquals(0, detailRequests.get())
     }
 
     private fun awaitVideoDenial(message: String) {

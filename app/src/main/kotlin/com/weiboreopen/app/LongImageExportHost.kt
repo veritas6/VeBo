@@ -90,8 +90,8 @@ private suspend fun AppWorkspace.renderFullPostLongImage(
     val quoteBitmaps = loadLongImageBitmaps(quotePictures, mediaMode, LONG_IMAGE_QUOTE_CONTENT_WIDTH, imageLoader)
     val covers =
         ArticleCovers(
-            loadCover(full.article, imageLoader),
-            loadCover(full.repost?.takeUnless(Status::isDeleted)?.article, imageLoader),
+            loadCover(full, imageLoader),
+            full.repost?.takeUnless(Status::isDeleted)?.let { loadCover(it, imageLoader) },
         )
     return try {
         val fullItem =
@@ -144,12 +144,16 @@ private suspend fun AppWorkspace.loadLongImageBitmaps(
 }
 
 private suspend fun AppWorkspace.loadCover(
-    article: com.weiboreopen.core.ArticlePreview?,
+    status: Status,
     loader: coil3.ImageLoader?,
-): Bitmap? =
-    (article?.cover ?: article?.thumbnail)?.let {
+): Bitmap? {
+    val url =
+        status.article?.let { it.cover ?: it.thumbnail }
+            ?: status.linkPreview?.let { it.cover ?: it.thumbnail }
+    return url?.let {
         loadExportBitmap(it, LONG_IMAGE_CONTENT_WIDTH, LONG_IMAGE_CONTENT_WIDTH, loader ?: model.images)
     }
+}
 
 private suspend fun AppWorkspace.loadExportBitmap(
     url: String,

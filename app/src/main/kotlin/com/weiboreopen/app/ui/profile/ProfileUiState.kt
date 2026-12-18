@@ -2,6 +2,8 @@ package com.weiboreopen.app.ui.profile
 
 import androidx.compose.runtime.Immutable
 import com.weiboreopen.core.PostMedia
+import com.weiboreopen.core.UserGender
+import com.weiboreopen.core.UserProfileDetail
 import com.weiboreopen.core.Status as StatusSummary
 
 @Immutable
@@ -19,6 +21,10 @@ data class UserProfileUi(
     val followsMe: Boolean? = null,
     val verified: Boolean = false,
     val verificationType: Int? = null,
+    val coverUrl: String? = null,
+    val location: String? = null,
+    val gender: UserGender = UserGender.Unknown,
+    val remark: String? = null,
 ) {
     internal val relationshipLabel: String?
         get() =
@@ -54,6 +60,15 @@ data class ProfileTimelineUiState(
     val hasMore: Boolean = false,
 )
 
+@Immutable
+data class ProfileDetailsUiState(
+    val open: Boolean = false,
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val error: String? = null,
+    val detail: UserProfileDetail? = null,
+)
+
 @Suppress("LongParameterList") // Preserve the existing public state constructor and add independent tabs.
 @Immutable
 data class ProfileUiState(
@@ -71,6 +86,7 @@ data class ProfileUiState(
     val isSpecialFollow: Boolean = false,
     val inProfileSearchQuery: String = "",
     val inProfileSearch: ProfileTimelineUiState = ProfileTimelineUiState(),
+    val details: ProfileDetailsUiState = ProfileDetailsUiState(),
 ) {
     val visibleTabs: List<ProfileTab> get() = if (profile?.isSelf == true) SelfProfileTabs else PublicProfileTabs
     val visibleTab: ProfileTab get() = if (tab in visibleTabs) tab else ProfileTab.Posts
@@ -136,5 +152,15 @@ sealed interface ProfileAction {
     data class OpenAlbumPicture(
         val pictures: List<PostMedia.Picture>,
         val index: Int,
+    ) : ProfileAction
+
+    data object OpenDetails : ProfileAction
+
+    data object DismissDetails : ProfileAction
+
+    data object RetryDetails : ProfileAction
+
+    data class OpenDirectMessage(
+        val profile: UserProfileUi,
     ) : ProfileAction
 }

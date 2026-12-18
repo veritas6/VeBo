@@ -1,7 +1,7 @@
 package com.weiboreopen.app.ui.profile
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,16 +34,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,7 +50,6 @@ import com.weiboreopen.app.R
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.TabCenters
-import com.weiboreopen.app.design.TactileCounter
 import com.weiboreopen.app.design.WeiboAdaptiveContainer
 import com.weiboreopen.app.design.WeiboButton
 import com.weiboreopen.app.design.WeiboButtonVariant
@@ -70,15 +64,112 @@ import com.weiboreopen.app.design.tabCenter
 import com.weiboreopen.app.design.tabIndicator
 import com.weiboreopen.app.design.trailingFooterItem
 import com.weiboreopen.app.rememberPreparedCards
+import com.weiboreopen.app.ui.components.CompactSearchField
 import com.weiboreopen.app.ui.components.SearchFieldStyle
-import com.weiboreopen.app.ui.components.VerifiedBadge
-import com.weiboreopen.app.ui.components.currentAvatarShape
-import com.weiboreopen.app.ui.components.rememberAvatarRequest
+import com.weiboreopen.app.ui.components.SocialGlyph
+import com.weiboreopen.app.ui.components.SocialIconButton
 import com.weiboreopen.core.PostMedia
 
 /** Pass the app's Weibo image loader so avatar requests use the media allowlist and Referer. */
+@Suppress("LongParameterList") // Optional top-bar chrome keeps standalone test callers source-compatible.
 @Composable
 fun ProfileScreen(
+    state: ProfileUiState,
+    onAction: (ProfileAction) -> Unit,
+    imageLoader: ImageLoader,
+    modifier: Modifier = Modifier,
+    topBarTitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    topBarActions: (@Composable () -> Unit)? = null,
+) {
+    val colors = LocalWeiboColors.current
+    var searchOpen by rememberSaveable(state.profile?.id) {
+        mutableStateOf(state.inProfileSearchQuery.isNotBlank())
+    }
+    val searchActive = searchOpen || state.inProfileSearchQuery.isNotBlank()
+    val closeSearch = {
+        searchOpen = false
+        if (state.inProfileSearchQuery.isNotBlank()) onAction(ProfileAction.ClearUserSearch)
+    }
+    if (topBarTitle != null && onBack != null) {
+        BackHandler(enabled = searchActive, onBack = closeSearch)
+        Column(modifier.fillMaxSize().background(colors.background)) {
+            ProfileTopBar(
+                title = topBarTitle,
+                profileId = state.profile?.id,
+                state = state,
+                searchActive = searchActive,
+                onOpenSearch = { searchOpen = true },
+                onCloseSearch = closeSearch,
+                onBack = onBack,
+                onAction = onAction,
+                actions = topBarActions,
+            )
+            WeiboHairlineDivider()
+            Box(Modifier.weight(1f)) {
+                ProfileBody(state, onAction, imageLoader)
+            }
+        }
+    } else {
+        ProfileBody(state, onAction, imageLoader, modifier)
+    }
+    state.profile?.let { profile ->
+        ProfileDetailsSheet(profile, state.details, onAction)
+    }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun ProfileTopBar(
+    title: String,
+    profileId: String?,
+    state: ProfileUiState,
+    searchActive: Boolean,
+    onOpenSearch: () -> Unit,
+    onCloseSearch: () -> Unit,
+    onBack: () -> Unit,
+    onAction: (ProfileAction) -> Unit,
+    actions: (@Composable () -> Unit)?,
+) {
+    val colors = LocalWeiboColors.current
+    if (searchActive && profileId != null) {
+        ProfileSearch(
+            uid = profileId,
+            state = state,
+            onAction = onAction,
+            onClose = onCloseSearch,
+            actions = actions,
+        )
+    } else {
+        Row(
+            Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SocialIconButton(SocialGlyph.Back, onBack, tint = colors.textPrimary)
+            Text(
+                title,
+                style = WeiboTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.weight(1f))
+            if (profileId != null) {
+                SocialIconButton(
+                    glyph = SocialGlyph.Search,
+                    onClick = onOpenSearch,
+                    label = "搜索主页微博",
+                    tint = colors.textPrimary,
+                )
+            }
+            actions?.invoke()
+        }
+    }
+}
+
+@Composable
+private fun ProfileBody(
     state: ProfileUiState,
     onAction: (ProfileAction) -> Unit,
     imageLoader: ImageLoader,
@@ -112,7 +203,7 @@ private fun ProfileTimeline(
 ) {
     val tab = state.visibleTab
     val timeline = state.visibleTimeline
-    val scrolls = ProfileTab.entries.map { tab -> key(tab) { rememberLazyListState() } }
+    val scrolls = ProfileTab.entries.map { entry -> key(entry) { rememberLazyListState() } }
     val searching = state.inProfileSearchQuery.isNotBlank()
     val searchScroll = key(state.inProfileSearchQuery) { rememberLazyListState() }
     val source = if (searching) state.inProfileSearch.items else timeline.items
@@ -123,9 +214,6 @@ private fun ProfileTimeline(
     LazyColumn(modifier.fillMaxSize(), state = if (searching) searchScroll else scrolls[tab.ordinal]) {
         item(key = "profile", contentType = "profile") {
             ProfileHeader(profile, state, onAction, imageLoader)
-        }
-        item(key = "search", contentType = "search") {
-            ProfileSearch(profile.id, state, onAction)
         }
         item(key = "tabs", contentType = "tabs") {
             ProfileTabs(tab, state.visibleTabs, onAction)
@@ -196,12 +284,12 @@ private fun ProfileTabs(
     val colors = LocalWeiboColors.current
     val centers = remember(tabs) { TabCenters() }
     Column(modifier.fillMaxWidth().background(colors.surface)) {
+        WeiboHairlineDivider()
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(
-                    horizontal = WeiboSpacing.medium,
-                ).selectableGroup()
+                .padding(horizontal = WeiboSpacing.medium)
+                .selectableGroup()
                 .tabIndicator(centers, tabs.indexOf(tab)),
         ) {
             tabs.forEachIndexed { index, option ->
@@ -275,6 +363,8 @@ internal fun ProfileSearch(
     state: ProfileUiState,
     onAction: (ProfileAction) -> Unit,
     modifier: Modifier = Modifier,
+    onClose: (() -> Unit)? = null,
+    actions: (@Composable () -> Unit)? = null,
 ) {
     var query by rememberSaveable(uid) { mutableStateOf(state.inProfileSearchQuery) }
     val focus = LocalFocusManager.current
@@ -287,16 +377,26 @@ internal fun ProfileSearch(
             onAction(ProfileAction.SearchUserPosts(uid, term))
         }
     }
+    val dismiss: () -> Unit = {
+        focus.clearFocus()
+        keyboard?.hide()
+        query = ""
+        onClose?.invoke()
+    }
     val colors = LocalWeiboColors.current
+    val horizontalPadding = if (onClose != null) 4.dp else WeiboSpacing.large
     Row(
         modifier
             .fillMaxWidth()
             .background(colors.surface)
-            .padding(horizontal = WeiboSpacing.large, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = horizontalPadding, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        com.weiboreopen.app.ui.components.CompactSearchField(
+        if (onClose != null) {
+            SocialIconButton(SocialGlyph.Back, dismiss, tint = colors.textPrimary)
+        }
+        CompactSearchField(
             query = query,
             onChange = {
                 query = it
@@ -307,21 +407,50 @@ internal fun ProfileSearch(
             onSubmit = submit,
             style = SearchFieldStyle(embedded = true),
         )
-        Box(
-            Modifier
-                .heightIn(min = 48.dp)
-                .clickable(enabled = query.isNotBlank(), role = Role.Button, onClick = submit),
-            contentAlignment = Alignment.Center,
-        ) {
+        ProfileSearchTrailingAction(
+            hasQuery = query.isNotBlank(),
+            canCancel = onClose != null,
+            onSubmit = submit,
+            onCancel = dismiss,
+        )
+        actions?.invoke()
+    }
+}
+
+@Composable
+private fun ProfileSearchTrailingAction(
+    hasQuery: Boolean,
+    canCancel: Boolean,
+    onSubmit: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val colors = LocalWeiboColors.current
+    val showCancel = canCancel && !hasQuery
+    Box(
+        Modifier
+            .heightIn(min = 48.dp)
+            .clickable(enabled = hasQuery || showCancel, role = Role.Button) {
+                if (showCancel) onCancel() else onSubmit()
+            }.padding(end = if (canCancel) 8.dp else 0.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (showCancel) {
+            Text(
+                "取消",
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                style = WeiboTypography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                color = colors.textSecondary,
+            )
+        } else {
             Text(
                 "搜索",
                 modifier =
                     Modifier
                         .clip(RoundedCornerShape(WeiboRadius.capsule))
-                        .background(if (query.isNotBlank()) colors.accentSurface else colors.surfaceElevated)
+                        .background(if (hasQuery) colors.accentSurface else colors.surfaceElevated)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 style = WeiboTypography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                color = if (query.isNotBlank()) colors.accent else colors.textSecondary,
+                color = if (hasQuery) colors.accent else colors.textSecondary,
             )
         }
     }
@@ -422,210 +551,5 @@ private fun LazyListScope.timelineFooter(
                     }
                 WeiboEmptyState(message)
             }
-    }
-}
-
-private val ProfileBannerStartLight = Color(0xFFEAF1F8)
-private val ProfileBannerMidLight = Color(0xFFF2F6FA)
-private val ProfileBannerEndLight = Color(0xFFE4EEF8)
-private val ProfileBannerStartDark = Color(0xFF171D26)
-private val ProfileBannerMidDark = Color(0xFF1C232E)
-private val ProfileBannerEndDark = Color(0xFF141B24)
-
-@Composable
-private fun ProfileHeader(
-    profile: UserProfileUi,
-    state: ProfileUiState,
-    onAction: (ProfileAction) -> Unit,
-    imageLoader: ImageLoader,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalWeiboColors.current
-    val bannerColors =
-        if (colors.isDark) {
-            listOf(ProfileBannerStartDark, ProfileBannerMidDark, ProfileBannerEndDark)
-        } else {
-            listOf(ProfileBannerStartLight, ProfileBannerMidLight, ProfileBannerEndLight)
-        }
-    Box(modifier.fillMaxWidth().background(colors.surface)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(84.dp)
-                .background(Brush.linearGradient(bannerColors)),
-        )
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 52.dp)
-                .padding(horizontal = WeiboSpacing.large)
-                .padding(bottom = WeiboSpacing.small),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                ProfileAvatar(profile, imageLoader)
-                if (!profile.isSelf) {
-                    ProfileHeaderAction(profile, state, onAction, Modifier.padding(top = 36.dp))
-                }
-            }
-            ProfileIdentityBlock(profile)
-            ProfileStatistics(profile, onAction)
-        }
-    }
-}
-
-@Composable
-private fun ProfileIdentityBlock(profile: UserProfileUi) {
-    val colors = LocalWeiboColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                profile.name,
-                Modifier.weight(1f, fill = false).semantics { heading() },
-                style = WeiboTypography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            VerifiedBadge(profile.verified, verificationType = profile.verificationType)
-            profile.relationshipLabel?.let { label ->
-                Text(
-                    label,
-                    modifier =
-                        Modifier
-                            .background(colors.surfaceElevated, RoundedCornerShape(WeiboRadius.capsule))
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    style = WeiboTypography.caption,
-                    color = colors.textSecondary,
-                )
-            }
-        }
-        profile.verifiedReason?.takeIf(String::isNotBlank)?.let {
-            Text(
-                it,
-                style = WeiboTypography.bodySecondary.copy(fontWeight = FontWeight.Medium),
-                color = colors.accent,
-            )
-        }
-        if (profile.bio.isNotBlank()) {
-            Text(profile.bio, style = WeiboTypography.bodySecondary, color = colors.textSecondary)
-        }
-    }
-}
-
-@Composable
-private fun ProfileStatistics(
-    profile: UserProfileUi,
-    onAction: (ProfileAction) -> Unit,
-) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        ProfileCount("关注", profile.followingCount) { onAction(ProfileAction.OpenFollowing(profile.id)) }
-        ProfileCount("粉丝", profile.followersCount) { onAction(ProfileAction.OpenFollowers(profile.id)) }
-        ProfileCount("微博", profile.postsCount) { onAction(ProfileAction.SelectTab(ProfileTab.Posts)) }
-    }
-}
-
-@Composable
-private fun ProfileHeaderAction(
-    profile: UserProfileUi,
-    state: ProfileUiState,
-    onAction: (ProfileAction) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val following = profile.isFollowing ?: return
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (following) {
-            WeiboButton(if (state.isSpecialFollow) "特别关注" else "设为特别关注", {
-                onAction(ProfileAction.ToggleSpecialFollow(profile.id, !state.isSpecialFollow))
-            }, Modifier.heightIn(min = 48.dp), WeiboButtonVariant.Tonal)
-        }
-        WeiboButton(
-            label = if (following) "已关注" else "关注",
-            onClick = { onAction(ProfileAction.SetFollowing(profile.id, !following)) },
-            modifier = Modifier.heightIn(min = 48.dp),
-            variant = if (!following) WeiboButtonVariant.Primary else WeiboButtonVariant.Tonal,
-            enabled = !state.updatingFollow,
-        )
-    }
-}
-
-@Composable
-private fun ProfileCount(
-    label: String,
-    count: Long?,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val colors = LocalWeiboColors.current
-    Row(
-        modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(WeiboRadius.control))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val style = WeiboTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
-        if (count == null) {
-            Text("—", style = style, color = colors.textPrimary)
-        } else {
-            TactileCounter(count, style = style, color = colors.textPrimary)
-        }
-        Text(label, style = WeiboTypography.bodySecondary, color = colors.textSecondary)
-    }
-}
-
-@Composable
-private fun ProfileAvatar(
-    profile: UserProfileUi,
-    imageLoader: ImageLoader,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalWeiboColors.current
-    val initial =
-        remember(profile.name) {
-            profile.name
-                .takeIf(String::isNotBlank)
-                ?.let { String(Character.toChars(it.codePointAt(0))) }
-                .orEmpty()
-        }
-    val shape = currentAvatarShape()
-    Box(
-        modifier =
-            modifier
-                .size(68.dp)
-                .border(3.dp, colors.surface, shape)
-                .padding(3.dp)
-                .clip(shape)
-                .background(colors.surfaceElevated),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            initial,
-            style = WeiboTypography.titleLarge,
-            color = colors.textSecondary,
-            modifier = Modifier.semantics { hideFromAccessibility() },
-        )
-        if (LocalReaderStyle.current.mediaReading.showAvatars && !profile.avatarUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = rememberAvatarRequest(profile.avatarUrl),
-                imageLoader = imageLoader,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        }
     }
 }

@@ -14,7 +14,8 @@
       "statuses_count": 28,
       "following": false,
       "follow_me": true,
-      "location": "测试地区"
+      "location": "测试地区",
+      "gender": "m"
     }
   }
 }

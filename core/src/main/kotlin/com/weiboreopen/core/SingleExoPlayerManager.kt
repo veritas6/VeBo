@@ -206,13 +206,14 @@ class SingleExoPlayerManager(
 
     private fun recoverVideo(error: PlaybackException) {
         val refresh = refreshUrls
-        if (refresh == null || !recovery.start(error.mediaHttpStatus(), error.isSignedMediaFailure())) {
+        val clip = mutableEvidence.value.clip
+        val expiredUrl = playlist.getOrNull(clip)
+        val allowSameUrl = parseLivePhotoWrapper(expiredUrl) != null && error.isSignedRedirectMediaFailure()
+        if (refresh == null || !recovery.start(error.mediaHttpStatus(), error.isSignedMediaFailure(), allowSameUrl)) {
             reportFailure()
             return
         }
         val failedGeneration = generation
-        val clip = mutableEvidence.value.clip
-        val expiredUrl = playlist.getOrNull(clip)
         val position = player.currentPosition
         mutableEvidence.value = mutableEvidence.value.copy(recovering = true, videoOutputReady = false)
         refreshJob =

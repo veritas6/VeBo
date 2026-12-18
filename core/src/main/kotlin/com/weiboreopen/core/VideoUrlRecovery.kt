@@ -12,9 +12,13 @@ import java.io.IOException
 import java.net.HttpURLConnection.HTTP_FORBIDDEN
 import java.net.HttpURLConnection.HTTP_GONE
 import java.net.HttpURLConnection.HTTP_REQ_TOO_LONG
+import java.net.HttpURLConnection.HTTP_UNAUTHORIZED
+
+private const val MAX_CAUSE_DEPTH = 16
 
 internal class VideoUrlRecovery {
     private var attempted = false
+    private var allowSameUrlRetry = false
 
     fun start(
         statusCode: Int?,
@@ -24,10 +28,12 @@ internal class VideoUrlRecovery {
     fun start(
         statusCode: Int?,
         signedUrl: Boolean,
+        allowSameUrl: Boolean = false,
     ): Boolean {
         val expired = statusCode == HTTP_GONE || statusCode == HTTP_FORBIDDEN && signedUrl
         if (attempted || !expired) return false
         attempted = true
+        allowSameUrlRetry = allowSameUrl
         return true
     }
 
@@ -35,7 +41,7 @@ internal class VideoUrlRecovery {
         urls: List<String>,
         index: Int,
         expiredUrl: String?,
-    ): String? = urls.getOrNull(index)?.takeUnless { it.isBlank() || it == expiredUrl }
+    ): String? = urls.getOrNull(index)?.takeUnless { it.isBlank() || (!allowSameUrlRetry && it == expiredUrl) }
 }
 
 internal val signingParameters = setOf("expires", "ssig", "kid")
@@ -48,9 +54,13 @@ internal fun HttpUrl.hasExpiringMediaSignature(): Boolean =
 /** Returns true when the media server explicitly refused the request. */
 fun Throwable.isMediaPlaybackDenied(): Boolean =
     when (mediaHttpStatus()) {
-        HTTP_FORBIDDEN, HTTP_REQ_TOO_LONG -> true
+        HTTP_UNAUTHORIZED, HTTP_FORBIDDEN, HTTP_REQ_TOO_LONG -> true
         else -> causes().any { it is MediaRedirectRejected }
     }
+
+/** Returns true when media loading hit an explicit auth or verification challenge rather than a plain CDN denial. */
+fun Throwable.isMediaVerificationRequired(): Boolean =
+    mediaHttpStatus() == HTTP_UNAUTHORIZED || causes().any { it is MediaRedirectRejected && it.challenge }
 
 @OptIn(UnstableApi::class)
 internal object MediaLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
@@ -64,8 +74,11 @@ internal object MediaLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
 private fun Throwable.isTerminalMediaResponse(): Boolean = isMediaPlaybackDenied() || mediaHttpStatus() == HTTP_GONE
 
 @OptIn(UnstableApi::class)
-internal fun Throwable.mediaHttpStatus(): Int? =
+fun Throwable.mediaHttpStatus(): Int? =
     if (causes().any { it is RedirectedMediaForbidden }) HTTP_FORBIDDEN else httpResponseFailure()?.responseCode
+
+internal fun Throwable.isSignedRedirectMediaFailure(): Boolean =
+    causes().filterIsInstance<RedirectedMediaForbidden>().firstOrNull()?.signed == true
 
 @OptIn(UnstableApi::class)
 internal fun Throwable.isSignedMediaFailure(): Boolean {
@@ -80,4 +93,4 @@ internal fun Throwable.isSignedMediaFailure(): Boolean {
 private fun Throwable.httpResponseFailure(): HttpDataSource.InvalidResponseCodeException? =
     causes().filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
 
-private fun Throwable.causes(): Sequence<Throwable> = generateSequence(this, Throwable::cause)
+private fun Throwable.causes(): Sequence<Throwable> = generateSequence(this, Throwable::cause).take(MAX_CAUSE_DEPTH)

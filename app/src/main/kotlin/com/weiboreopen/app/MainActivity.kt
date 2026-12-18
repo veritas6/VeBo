@@ -832,6 +832,7 @@ private fun WorkspaceContent(
         back = { basePage?.let(host.back) },
         onSettings = { host.onNavigateTab(HomeTab.Settings) },
         onBackHome = { host.onNavigateTab(host.settingsOrigin) },
+        onBackProfile = { host.onNavigateTab(HomeTab.Feed) },
     )
 }
 
@@ -932,7 +933,7 @@ private data class HomeShell(
     val showDock get() = page == null && !wide && tab in primaryTabs
     val dockPadding get() = if (showDock) HomeDockPadding else 0.dp
     val rail get() = page == null && wide
-    val hasHeader get() = page == null && tab in listOf(HomeTab.Profile, HomeTab.Discover)
+    val hasHeader get() = page == null && tab == HomeTab.Discover
 }
 
 @Composable

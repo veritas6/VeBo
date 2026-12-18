@@ -24,6 +24,8 @@ interface WeiboDiscovery {
 
     suspend fun userProfile(uid: String): WeiboResult<UserProfile>
 
+    suspend fun userProfileDetail(uid: String): WeiboResult<UserProfileDetail>
+
     suspend fun userTimeline(
         uid: String,
         page: Int = 1,
@@ -72,6 +74,14 @@ internal class DiscoveryRepository(
                     }
                     is WeiboResult.Failure -> result
                 }
+            }
+        }
+
+    override suspend fun userProfileDetail(uid: String): WeiboResult<UserProfileDetail> =
+        withContext(Dispatchers.IO) {
+            when (val result = api.userProfileDetail(uid).parse { payloads.userProfileDetail(it, uid) }) {
+                is WeiboResult.Success -> result.value?.let { WeiboResult.Success(it) } ?: unrecognizedResponse()
+                is WeiboResult.Failure -> result
             }
         }
 

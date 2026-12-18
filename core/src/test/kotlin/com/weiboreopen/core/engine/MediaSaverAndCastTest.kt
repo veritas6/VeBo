@@ -183,6 +183,62 @@ class MediaSaverAndCastTest {
                 assertTrue(wrongType.exceptionOrNull() is IOException)
             }
         }
+
+    @Test
+    fun `media saver follows safe mov redirect and rejects unsafe targets and partial content`(): Unit =
+        runBlocking {
+            MockWebServer().use { server ->
+                val origin = server.loopback()
+                val transfer = MediaTransfer(loopbackOrigin = origin)
+
+                server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/signed/0015.mov?Expires=1"))
+                server.enqueue(MockResponse().setHeader("Content-Type", "application/octet-stream").setBody("mov-data"))
+                val target = MemoryPendingMedia()
+                val saved =
+                    transfer.save("/media/play", MediaKind.Video, null, { file ->
+                        assertEquals(MediaFile(MediaKind.Video, "0015.mov", "video/quicktime"), file)
+                        target
+                    }) {}
+                assertEquals("saved-id" to "0015.mov", saved)
+                assertTrue(target.published)
+                assertEquals("/media/play", server.takeRequest().path)
+                assertEquals("/signed/0015.mov?Expires=1", server.takeRequest().path)
+
+                server.enqueue(
+                    MockResponse().setResponseCode(206).setHeader("Content-Type", "video/mp4").setBody("part"),
+                )
+                val partial =
+                    runCatching {
+                        transfer.save<String>(
+                            "/partial.mp4",
+                            MediaKind.Video,
+                            null,
+                            { error("opened pending row") },
+                            {},
+                        )
+                    }
+                assertTrue(partial.exceptionOrNull() is IOException)
+                server.takeRequest()
+
+                server.enqueue(
+                    MockResponse().setResponseCode(302).setHeader("Location", "https://example.org/evil.mp4"),
+                )
+                val unsafeHost =
+                    runCatching {
+                        transfer.save<String>("/media/play", MediaKind.Video, null, { error("opened pending row") }, {})
+                    }
+                assertTrue(unsafeHost.exceptionOrNull() is IOException)
+                server.takeRequest()
+
+                server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/visitor/verify"))
+                val challenge =
+                    runCatching {
+                        transfer.save<String>("/media/play", MediaKind.Video, null, { error("opened pending row") }, {})
+                    }
+                assertTrue(challenge.exceptionOrNull() is IOException)
+                assertEquals("/media/play", server.takeRequest().path)
+            }
+        }
 }
 
 private fun MockWebServer.loopback(): String = "http://127.0.0.1:$port"

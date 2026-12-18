@@ -43,6 +43,7 @@ import com.weiboreopen.app.ui.discover.HotTopicRow
 import com.weiboreopen.app.ui.discover.SearchResultTab
 import com.weiboreopen.app.ui.discover.searchReveal
 import com.weiboreopen.app.ui.profile.ProfileAction
+import com.weiboreopen.app.ui.profile.ProfileDetailsUiState
 import com.weiboreopen.app.ui.profile.ProfileScreen
 import com.weiboreopen.app.ui.profile.ProfileSearchPager
 import com.weiboreopen.app.ui.profile.ProfileTab
@@ -50,8 +51,11 @@ import com.weiboreopen.app.ui.profile.ProfileTimelineUiState
 import com.weiboreopen.app.ui.profile.ProfileUiState
 import com.weiboreopen.app.ui.profile.UserProfileUi
 import com.weiboreopen.core.ApiResult
+import com.weiboreopen.core.Author
 import com.weiboreopen.core.Status
+import com.weiboreopen.core.UserGender
 import com.weiboreopen.core.UserProfile
+import com.weiboreopen.core.UserProfileDetail
 import com.weiboreopen.core.UserTimelineFilter
 import com.weiboreopen.core.WeiboResult
 import com.weiboreopen.core.WeiboWriteResult
@@ -73,10 +77,11 @@ internal fun AppContent(
     back: () -> Unit,
     onSettings: () -> Unit,
     onBackHome: () -> Unit = {},
+    onBackProfile: () -> Unit = onBackHome,
 ) {
     val canFetch = state.canReadTimeline
     if (page == null) {
-        HomeTabContent(tab, state, canFetch, homeRetapTick, navigate, onSettings, onBackHome)
+        HomeTabContent(tab, state, canFetch, homeRetapTick, navigate, onSettings, onBackHome, onBackProfile)
     } else {
         SecondaryPageContent(page, state, canFetch, navigate, back)
     }
@@ -92,12 +97,13 @@ private fun HomeTabContent(
     navigate: (AppPage) -> Unit,
     onSettings: () -> Unit,
     onBackHome: () -> Unit,
+    onBackProfile: () -> Unit,
 ) {
     when (tab) {
         HomeTab.Feed -> TimelineScreen(canFetch, homeRetapTick = homeRetapTick)
         HomeTab.Messages -> MessagesPane(canFetch, retapTick = homeRetapTick)
         HomeTab.Discover -> DiscoverPane(canFetch, retapTick = homeRetapTick)
-        HomeTab.Profile -> ProfilePane(null, state.online, canFetch, onSettings)
+        HomeTab.Profile -> ProfilePane(null, state.online, canFetch, onSettings, onBack = onBackProfile)
         HomeTab.Settings -> SettingsPane(state, onBack = onBackHome, navigate = navigate)
     }
 }
@@ -124,10 +130,7 @@ private fun SecondaryPageContent(
         ) { exit ->
             when (page) {
                 is AppPage.Detail, AppPage.GroupManager -> Unit
-                is AppPage.Profile ->
-                    AppSecondary("用户主页", exit, actions = { ProfileShareMenu(page.uid) }) {
-                        ProfilePane(page, state.online, canFetch, exit)
-                    }
+                is AppPage.Profile -> ProfilePane(page, state.online, canFetch, exit, onBack = exit)
                 is AppPage.Search -> DiscoverPane(canFetch, page, onBack = exit)
                 is AppPage.DirectChat -> DirectChatPane(page.peer, page.fallbackSummary, exit)
                 is AppPage.Relations -> RelationsPane(page.uid, page.followers, exit)
@@ -495,6 +498,7 @@ private fun ProfilePane(
     online: Boolean,
     canFetch: Boolean,
     onSettings: () -> Unit,
+    onBack: () -> Unit,
 ) {
     val app = LocalAppWorkspace.current
     val scope = rememberSourceScope(app)
@@ -510,6 +514,8 @@ private fun ProfilePane(
     LaunchedEffect(owner, canFetch, app.publishedCount) {
         if (canFetch) owner.ensureLoaded(app.publishedCount)
     }
+    val topBarTitle = if (route == null) HomeTab.Profile.label else "用户主页"
+    val topBarActions: (@Composable () -> Unit)? = route?.let { { ProfileShareMenu(it.uid) } }
     if (canFetch) {
         val profileId = owner.state.profile?.id
         val uiState =
@@ -519,12 +525,21 @@ private fun ProfilePane(
                 inProfileSearch = owner.search.timeline,
             )
         key(app) {
-            ProfileScreen(uiState, { action ->
-                if (action == ProfileAction.OpenSettings) onSettings() else owner.perform(action)
-            }, app.model.images)
+            ProfileScreen(
+                state = uiState,
+                onAction = { action ->
+                    if (action == ProfileAction.OpenSettings) onSettings() else owner.perform(action)
+                },
+                imageLoader = app.model.images,
+                topBarTitle = topBarTitle,
+                onBack = onBack,
+                topBarActions = topBarActions,
+            )
         }
     } else {
-        WeiboEmptyState("登录后可以查看个人主页和收藏")
+        AppSecondary(topBarTitle, onBack, actions = topBarActions) {
+            WeiboEmptyState("登录后可以查看个人主页和收藏")
+        }
     }
 }
 
@@ -561,6 +576,10 @@ internal class ProfileState(
                 next[action.tab]?.takeIf { it > 0 }?.let { page -> scope.launch { loadPage(action.tab, page) } }
             is ProfileAction.RetryTimeline -> scope.launch { loadPage(action.tab, next[action.tab] ?: 1) }
             is ProfileAction.SetFollowing -> scope.launch { follow(action) }
+            ProfileAction.OpenDetails -> openDetails()
+            ProfileAction.DismissDetails -> state = state.copy(details = state.details.copy(open = false))
+            ProfileAction.RetryDetails -> scope.launch { loadDetails(force = true) }
+            is ProfileAction.OpenDirectMessage -> app.navigate(AppPage.DirectChat(action.profile.asAuthor(), null))
             else -> performProfileExtras(action)
         }
     }
@@ -581,8 +600,24 @@ internal class ProfileState(
         }
     }
 
+    private fun openDetails() {
+        val details = state.details
+        state = state.copy(details = details.copy(open = true))
+        if (!details.loaded && !details.loading) scope.launch { loadDetails(force = false) }
+    }
+
+    private suspend fun loadDetails(force: Boolean) {
+        val target = state.profile?.id ?: uid
+        val current = state.details
+        val shouldFetch = target != null && (force || (!current.loaded && !current.loading))
+        if (!shouldFetch) return
+        state = state.copy(details = current.copy(loading = true, error = null))
+        val result = app.repository.userProfileDetail(requireNotNull(target))
+        state = state.withProfileDetailResult(target, result)
+    }
+
     private suspend fun load() {
-        state = state.copy(profileLoading = true, profileError = null)
+        state = state.copy(profileLoading = true, profileError = null, details = ProfileDetailsUiState())
         val target =
             requestedUid
                 ?: app.ownUid
@@ -708,19 +743,58 @@ internal class ProfileState(
 
 internal const val FIXTURE_PROFILE_UID = "6005"
 
+private fun UserProfileUi.asAuthor(): Author =
+    Author(
+        id = id,
+        name = name,
+        avatar = avatarUrl,
+        verified = verified,
+        verificationType = verificationType,
+    )
+
+private fun ProfileUiState.withProfileDetailResult(
+    target: String,
+    result: WeiboResult<UserProfileDetail>,
+): ProfileUiState {
+    val activeProfile = profile
+    if (activeProfile != null && activeProfile.id != target) return this
+    return when (result) {
+        is WeiboResult.Success -> {
+            val detail = result.value
+            val mergedProfile =
+                activeProfile
+                    ?.takeIf { it.gender == UserGender.Unknown && detail.gender != UserGender.Unknown }
+                    ?.copy(gender = detail.gender)
+            copy(
+                profile = mergedProfile ?: activeProfile,
+                details = details.copy(loading = false, loaded = true, error = null, detail = detail),
+            )
+        }
+        is WeiboResult.Failure -> {
+            val message =
+                if (result.result is ApiResult.SessionChallenge) "登录状态已过期，请重新验证" else "其余资料加载失败"
+            copy(details = details.copy(loading = false, error = message))
+        }
+    }
+}
+
 internal fun UserProfile.toUi(isSelf: Boolean) =
     UserProfileUi(
-        id,
-        name,
-        avatar,
-        description,
-        verifiedReason,
-        followersCount,
-        friendsCount.toLong(),
-        statusesCount.toLong(),
-        isSelf,
-        following,
-        followMe,
-        verified,
+        id = id,
+        name = name,
+        avatarUrl = avatar,
+        bio = description,
+        verifiedReason = verifiedReason,
+        followersCount = followersCount,
+        followingCount = friendsCount.toLong(),
+        postsCount = statusesCount.toLong(),
+        isSelf = isSelf,
+        isFollowing = following,
+        followsMe = followMe,
+        verified = verified,
         verificationType = verificationType,
+        coverUrl = coverUrl,
+        location = location,
+        gender = gender,
+        remark = remark,
     )

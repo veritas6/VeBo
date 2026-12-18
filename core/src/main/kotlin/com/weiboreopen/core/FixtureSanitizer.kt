@@ -13,11 +13,33 @@ class FixtureSanitizer(
     private val ids = linkedMapOf<String, String>()
     private val videos = linkedMapOf<String, String>()
     private val articleIds = linkedMapOf<String, String>()
+    private val externalPageIds = linkedMapOf<String, String>()
+    private val externalPaths = linkedMapOf<String, String>()
     private val shortIds = linkedMapOf<String, String>()
 
     private fun syntheticId(id: String) = articleIds.getOrPut(id) { "230940${ID_BASE + articleIds.size}" }
 
-    private fun syntheticShort(url: String) = shortIds.getOrPut(url) { "https://t.cn/Fixture${shortIds.size}" }
+    private fun syntheticPageId(raw: String): String {
+        val stripped = raw.substringAfterLast(':')
+        return when {
+            stripped.startsWith("230940") -> syntheticId(stripped)
+            stripped.startsWith("230444") ->
+                externalPageIds.getOrPut(stripped) { "230444${ID_BASE + externalPageIds.size}" }
+            else -> externalPageIds.getOrPut(stripped) { "231585${ID_BASE + externalPageIds.size}" }
+        }
+    }
+
+    private fun syntheticExternalUrl(raw: String): String {
+        val slug = externalPaths.getOrPut(raw) { "item-${ID_BASE + externalPaths.size}" }
+        return "//example.invalid/article/$slug"
+    }
+
+    private fun syntheticShort(url: String): String {
+        val code = url.tcnShortCode() ?: url
+        val scheme = if (url.startsWith("http://", ignoreCase = true)) "http" else "https"
+        val id = shortIds.getOrPut(code) { "Fixture${shortIds.size}" }
+        return "$scheme://t.cn/$id"
+    }
 
     fun sanitize(
         value: JsonElement,
@@ -69,8 +91,13 @@ class FixtureSanitizer(
         return when {
             target != null -> JsonPrimitive("//weibo.com/article/m/show/id/${syntheticId(target)}")
             key in shortFields && short.matches(source) -> JsonPrimitive(syntheticShort(source))
-            key in setOf("page_id", "object_id") -> JsonPrimitive(syntheticId(source.substringAfterLast(':')))
-            key in setOf("page_title", "url_title") -> JsonPrimitive("离线文章标题")
+            key in articleLinks && source.startsWith("sinaweibo://", ignoreCase = true) ->
+                JsonPrimitive("sinaweibo://article/fixture/${syntheticPageId(source)}")
+            key in articleLinks && validWebUrl(source) != null ->
+                JsonPrimitive(syntheticExternalUrl(source))
+            key in setOf("page_id", "object_id") -> JsonPrimitive(syntheticPageId(source))
+            key in setOf("content1", "page_title", "url_title") -> JsonPrimitive("离线文章标题")
+            key in setOf("content2", "page_desc") -> JsonPrimitive("离线文章摘要")
             else -> cleanMediaValue(key, source)
         }
     }
@@ -161,7 +188,11 @@ class FixtureSanitizer(
                 }
             is JsonPrimitive -> {
                 val content = value.contentOrNull.orEmpty()
-                val checked = short.replace(content) { if (it.value in shortIds.values) "" else it.value }
+                val checked =
+                    short.replace(content) { match ->
+                        val code = match.value.tcnShortCode()
+                        if (code != null && code in shortIds.values) "" else match.value
+                    }
                 check(!prohibited.containsMatchIn(checked))
             }
         }
@@ -184,7 +215,7 @@ class FixtureSanitizer(
                 "container_id",
             )
         val groupApiPathKeys = setOf("apipath", "api_path")
-        val imageUrls = setOf("page_pic", "poster", "icon")
+        val imageUrls = setOf("page_pic", "pic_bg_new", "poster", "icon")
         val avatarUrls = setOf("profile_image_url", "avatar_hd", "avatar_large")
         val videoUrls =
             namedPlaybackHeights.keys + setOf("video_url", "video")
@@ -192,12 +223,16 @@ class FixtureSanitizer(
         val safeTitles = setOf("广告", "商业推广", "赞助", "推广", "置顶")
         val short = Regex("""https?://t\.cn/[A-Za-z0-9_-]+""")
         val shortFields = setOf("short_url", "page_url", "url")
-        val articleLinks = setOf("page_url", "url", "ori_url", "long_url")
+        val articleLinks = setOf("page_url", "url", "ori_url", "long_url", "h5_target_url")
         val articleFields =
             setOf(
                 "object_type",
+                "content1",
+                "content2",
+                "page_desc",
                 "page_title",
                 "url_title",
+                "url_type",
                 "page_id",
                 "object_id",
                 "url_struct",
@@ -205,7 +240,21 @@ class FixtureSanitizer(
                 "short_url",
                 "deleted",
             )
-        val mediaTypes = setOf("pic", "image", "video", "livephoto", "live_photo", "dynamic", "article", "ttarticle")
+        val mediaTypes =
+            setOf(
+                "pic",
+                "image",
+                "video",
+                "livephoto",
+                "live_photo",
+                "dynamic",
+                "article",
+                "ttarticle",
+                "fangle",
+                "wb_collection",
+                "wenda",
+                "webpage",
+            )
         val fields =
             articleFields + articleLinks + identity + imageUrls + avatarUrls + videoUrls +
                 contentFields + groupApiPathKeys +

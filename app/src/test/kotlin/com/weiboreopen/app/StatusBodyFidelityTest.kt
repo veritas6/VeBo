@@ -76,6 +76,35 @@ class StatusBodyFidelityTest {
     }
 
     @Test
+    fun repostCardHidesCompicAndHoistedVideoLinksWhileShowingRepostPicture() {
+        val compic = "https://photo.weibo.com/h5/comment/compic_id/1022:2305970123456789abcdef0123456789"
+        val payload =
+            Json.parseToJsonElement(
+                """{"id":10,"text_raw":"这样看，的确更帅了 http://t.cn/AXPic //@原博:转发",
+                "url_struct":[
+                  {"short_url":"http://t.cn/AXPic","url_title":"查看图片","ori_url":"$compic"},
+                  {"short_url":"http://t.cn/AXVid","long_url":"https://video.weibo.com/show?fid=1034:555"}
+                ],
+                "retweeted_status":{"id":20,"text_raw":"帮我看一下这个锅是不是歪了 http://t.cn/AXVid",
+                  "page_info":{"type":"video","object_id":"1034:555",
+                    "media_info":{"stream_url":"//f.weibocdn.com/v.mp4"}}}}""",
+            )
+        val post = requireNotNull(WeiboPayloads().status(payload))
+        val item = runBlocking { post.toCardItem(emptyMap()) }
+        val quote = (item.quote as com.weiboreopen.app.ui.components.StatusQuote.Visible).status
+        assertEquals("这样看，的确更帅了  //@原博:转发", item.spans.joinToString("") { it.text })
+        assertEquals(
+            listOf(
+                com.weiboreopen.core.PostMedia
+                    .Picture(compic, null, null, null),
+            ),
+            item.media,
+        )
+        assertEquals("帮我看一下这个锅是不是歪了", quote.spans.joinToString("") { it.text })
+        assertEquals(1, quote.media.size)
+    }
+
+    @Test
     fun rawComparisonCharactersAreNotHtml() = verifyDiskBody("text_raw", "1 < 2, 3 > 2", "1 < 2, 3 > 2")
 
     @Test
