@@ -3,7 +3,6 @@ package com.weiboreopen.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,8 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalWeiboColors
-import com.weiboreopen.app.design.WeiboButton
-import com.weiboreopen.app.design.WeiboButtonVariant
 import com.weiboreopen.app.design.WeiboEmptyState
 import com.weiboreopen.app.design.WeiboErrorState
 import com.weiboreopen.app.design.WeiboHairlineDivider
@@ -43,6 +40,7 @@ import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.design.trailingFooterItem
 import com.weiboreopen.app.ui.components.CompactSearchField
+import com.weiboreopen.app.ui.components.PagingFeedback
 import com.weiboreopen.app.ui.components.ReadingSelectionContainer
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
@@ -491,28 +489,8 @@ private fun FavoritePageFooter(
 ) {
     val loading = owner.loading || preparing
     if (!loading && owner.error == null && !owner.hasMore) return
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = WeiboSpacing.minTouchTarget + WeiboSpacing.large * 2),
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            loading -> WeiboLoadingSkeleton()
-            owner.error != null ->
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = WeiboSpacing.large),
-                    horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.small),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        requireNotNull(owner.error),
-                        Modifier.weight(1f),
-                        style = WeiboTypography.bodySecondary,
-                        color = LocalWeiboColors.current.textSecondary,
-                    )
-                    WeiboButton("重试", more, variant = WeiboButtonVariant.Tonal)
-                }
-            owner.hasMore -> SecondaryLoadMore(more)
-        }
+    PagingFeedback(loading, owner.error, more) {
+        if (owner.hasMore) SecondaryLoadMore(more)
     }
 }
 

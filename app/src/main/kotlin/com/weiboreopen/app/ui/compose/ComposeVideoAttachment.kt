@@ -21,6 +21,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,7 +108,7 @@ private fun DraftVideoThumbnail(
 ) {
     val colors = LocalWeiboColors.current
     Box(
-        modifier.clip(RoundedCornerShape(8.dp)).background(colors.surfaceElevated),
+        modifier.clip(RectangleShape).background(colors.surfaceElevated),
         contentAlignment = Alignment.Center,
     ) {
         val frame = preview?.frame

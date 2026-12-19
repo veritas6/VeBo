@@ -128,7 +128,7 @@ class SocialEndpointsAndLoopbackTest {
                 val social = SocialRepository(api)
                 val payloads = WeiboPayloads(server.origin)
                 val post = requireNotNull(payloads.status((api.show("1005") as ApiResult.Success).payload))
-                val history = social.statusEditHistory(post.id).value()
+                val history = social.statusEditHistory(post.id).value().revisions
                 assertEquals(2, history.size)
                 assertNotNull(history.last().editedAt)
                 assertTrue(
@@ -382,7 +382,8 @@ class SocialEndpointsAndLoopbackTest {
                 server.failOnce("edit-history")
                 val historyFailure = social.statusEditHistory("1005") as WeiboResult.Failure
                 assertEquals(503, historyFailure.result.status)
-                assertEquals(2, social.statusEditHistory("1005").value().size)
+                val recoveredHistory = social.statusEditHistory("1005").value().revisions
+                assertEquals(2, recoveredHistory.size)
             }
         }
 

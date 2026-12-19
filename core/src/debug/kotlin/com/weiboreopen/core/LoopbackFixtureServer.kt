@@ -184,9 +184,9 @@ class LoopbackFixtureServer internal constructor(
     private fun configureGroupRejection(kind: String?) {
         nextGroupRejection.set(
             when (kind) {
-                "group-create" -> "/ajax/friendships/groups/create"
-                "group-rename" -> "/ajax/friendships/groups/update"
-                "group-delete" -> "/ajax/friendships/groups/destroy"
+                "group-create" -> "/ajax/profile/createGroup"
+                "group-rename" -> "/ajax/profile/updateGroup"
+                "group-delete" -> "/ajax/profile/destroyGroup"
                 else -> null
             },
         )
@@ -373,7 +373,14 @@ class LoopbackFixtureServer internal constructor(
     private fun rejectGroup(path: String): Boolean {
         val expected = nextGroupRejection.get()
         if (!inspectWrites || expected != path || !nextGroupRejection.compareAndSet(expected, null)) return false
-        onDiagnostic("group_write_rejected=" + path.substringAfterLast('/'))
+        val action =
+            when (path) {
+                "/ajax/profile/createGroup" -> "create"
+                "/ajax/profile/updateGroup" -> "update"
+                "/ajax/profile/destroyGroup" -> "destroy"
+                else -> path.substringAfterLast('/')
+            }
+        onDiagnostic("group_write_rejected=$action")
         return true
     }
 
@@ -494,9 +501,9 @@ class LoopbackFixtureServer internal constructor(
         when (path) {
             "/ajax/statuses/uploadPic" -> onDiagnostic("draft_write=upload")
             "/ajax/statuses/update" -> onDiagnostic("draft_write=publish")
-            "/ajax/friendships/groups/create" -> onDiagnostic("group_write=create")
-            "/ajax/friendships/groups/update" -> onDiagnostic("group_write=rename")
-            "/ajax/friendships/groups/destroy" -> onDiagnostic("group_write=delete")
+            "/ajax/profile/createGroup" -> onDiagnostic("group_write=create")
+            "/ajax/profile/updateGroup" -> onDiagnostic("group_write=rename")
+            "/ajax/profile/destroyGroup" -> onDiagnostic("group_write=delete")
         }
     }
 

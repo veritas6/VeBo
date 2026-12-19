@@ -154,14 +154,11 @@ object WeiboSpacing {
     val medium = 12.dp
     val large = 16.dp
     val xLarge = 24.dp
-    val xxLarge = 32.dp
     val listHorizontal = medium
     val listVertical = 10.dp
     val avatarGap = 10.dp
-    val mediaGap = 3.dp
     val minTouchTarget = 48.dp
     internal val menuRow = 52.dp
-    val wideLayout = 600.dp
     val readingWidth = 680.dp
 }
 

@@ -56,13 +56,70 @@ class MessagePayloadContractTest {
                             "edited_at":"Mon Nov 23 09:21:00 +0800 2026"}]}}""",
                     ),
                 )
-                val revisions = repository.statusEditHistory("1005").value()
+                val page = repository.statusEditHistory("1005").value()
+                val request = server.takeRequest()
+                assertEquals("/ajax/statuses/editHistory", request.requestUrl?.encodedPath)
+                assertEquals("1005", request.requestUrl?.queryParameter("mid"))
+                assertEquals("1", request.requestUrl?.queryParameter("page"))
+                assertEquals(null, request.requestUrl?.queryParameter("id"))
+                val revisions = page.revisions
                 assertEquals(listOf(1, 2), revisions.map(StatusEditRevision::version))
                 assertEquals(listOf(RENDERED, RAW), revisions.map(StatusEditRevision::text))
                 assertEquals(
                     listOf(Instant.parse("2026-11-23T01:20:00Z"), Instant.parse("2026-11-23T01:21:00Z")),
                     revisions.map(StatusEditRevision::editedAt),
                 )
+            }
+        }
+
+    @Test
+    fun editHistoryParsesOfficialWeiboSchemaPaginationVisibilityAndRejectsMalformedPayload() =
+        runBlocking {
+            MockWebServer().use { server ->
+                val repository = SocialRepository(WeiboAjaxClient(server.url("/").toString(), allowLoopback = true))
+                server.enqueue(
+                    json(
+                        """{"ok":1,"statuses":[
+                            {"text_raw":"最新版正文","created_at":"Sat Dec 19 10:25:00 +0800 2026","history_type":1},
+                            {"text":"将微博设为公开","modify_visible_at":"2026-12-19 10:22:00","history_type":2}
+                        ],"total":3}""",
+                    ),
+                )
+                server.enqueue(
+                    json(
+                        """{"ok":1,"statuses":[
+                            {"text_raw":"初版正文","created_at":"Sat Dec 19 10:20:00 +0800 2026","history_type":1}
+                        ],"total":3}""",
+                    ),
+                )
+                server.enqueue(json("""{"ok":1,"statuses":[],"total":0}"""))
+                server.enqueue(json("""{"ok":1,"data":{}}"""))
+
+                val first = repository.statusEditHistory("51234567890", page = 1).value()
+                val req1 = server.takeRequest()
+                assertEquals("51234567890", req1.requestUrl?.queryParameter("mid"))
+                assertEquals("1", req1.requestUrl?.queryParameter("page"))
+                assertEquals(2, first.nextPage)
+                assertEquals(3, first.total)
+                assertEquals(listOf(null, null), first.revisions.map(StatusEditRevision::version))
+                assertEquals(listOf("最新版正文", "将微博设为公开"), first.revisions.map(StatusEditRevision::text))
+                assertEquals(listOf(false, true), first.revisions.map(StatusEditRevision::isVisibilityChange))
+                assertEquals(
+                    listOf(Instant.parse("2026-12-19T02:25:00Z"), Instant.parse("2026-12-19T02:22:00Z")),
+                    first.revisions.map(StatusEditRevision::editedAt),
+                )
+
+                val second = repository.statusEditHistory("51234567890", page = 2).value()
+                val req2 = server.takeRequest()
+                assertEquals("2", req2.requestUrl?.queryParameter("page"))
+                assertEquals(listOf("初版正文"), second.revisions.map(StatusEditRevision::text))
+
+                val empty = repository.statusEditHistory("51234567890", page = 1).value()
+                assertTrue(empty.revisions.isEmpty())
+                assertEquals(null, empty.nextPage)
+
+                val malformed = repository.statusEditHistory("51234567890", page = 1)
+                assertTrue(malformed is WeiboResult.Failure)
             }
         }
 

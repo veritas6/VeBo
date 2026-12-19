@@ -41,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.weiboreopen.app.design.LocalWeiboColors
@@ -52,6 +51,7 @@ import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIconButton
+import com.weiboreopen.app.ui.components.WeiboSingleLineText
 import com.weiboreopen.core.Session
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -292,20 +292,12 @@ private fun LoginWebChrome(
         ) {
             SocialIconButton(SocialGlyph.Back, close, label = "关闭微博登录", tint = colors.textPrimary)
             Column(Modifier.weight(1f)) {
-                Text(
+                WeiboSingleLineText(
                     title,
                     style = WeiboTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    signIn.currentHost,
-                    style = WeiboTypography.caption,
-                    color = colors.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                WeiboSingleLineText(signIn.currentHost, style = WeiboTypography.caption, color = colors.textTertiary)
             }
             SocialIconButton(
                 SocialGlyph.Refresh,

@@ -8,7 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import com.weiboreopen.app.ui.compose.ComposeMode
 import com.weiboreopen.app.ui.detail.CommentItem
+import com.weiboreopen.app.ui.detail.CommentMenuTarget
 import com.weiboreopen.app.ui.detail.CommentSort
 import com.weiboreopen.app.ui.detail.DetailCommentActions
 import com.weiboreopen.app.ui.detail.DetailScreenActions
@@ -18,11 +20,15 @@ import com.weiboreopen.app.ui.detail.QuickReplyOutcome
 import com.weiboreopen.app.ui.detail.StatusDetailItem
 import com.weiboreopen.app.ui.detail.StatusDetailScreen
 import com.weiboreopen.app.ui.detail.SubFloorUiState
+import com.weiboreopen.app.ui.detail.commentReportUrl
+import com.weiboreopen.app.ui.detail.commentRepostPrefill
+import com.weiboreopen.app.ui.detail.plainBody
 import com.weiboreopen.core.Author
 import com.weiboreopen.core.Comment
 import com.weiboreopen.core.CommentOrder
 import com.weiboreopen.core.Emoji
 import com.weiboreopen.core.PostMedia
+import com.weiboreopen.core.ReplyFetchOptions
 import com.weiboreopen.core.Status
 import com.weiboreopen.core.WeiboResult
 import kotlinx.coroutines.CoroutineScope
@@ -181,10 +187,14 @@ internal class DetailState(
     private var nextComment: String? = null
     private var failedCommentAppend: Boolean? = null
     private var nextReply: String? = null
+    private var replyAnchorId: String? = null
+    private var activeFloorSession = 0L
     private var nextRepostPage: Int? = null
     private var nextLikesPage: Int? = null
     private var failedRepostPage: Int? = null
     private var failedLikesPage: Int? = null
+    private var nextEditHistoryPage: Int? = null
+    private var failedEditHistoryPage: Int? = null
     private var postRequest: Job? = null
     private var commentsRequest: Job? = null
     private var repliesRequest: Job? = null
@@ -230,8 +240,12 @@ internal class DetailState(
             onQuickReplyExpand = { app.source.editor.openQuickComment(quickMode()) },
             repostActions = repostCards.associate { it.post.id to app.cardActions(it.post) },
             onDismissEditHistory = this::dismissEditHistory,
-            onRetryEditHistory = this::loadEditHistory,
+            onRetryEditHistory = this::retryEditHistory,
+            onLoadMoreEditHistory = this::loadMoreEditHistory,
             onOpenAuthorProfile = { uid -> if (uid.isNotBlank()) app.navigate(AppPage.Profile(uid)) },
+            onCommentRepost = this::repostComment,
+            onCommentCopy = this::copyComment,
+            onCommentReport = this::reportComment,
         )
 
     private fun quickMode() =
@@ -334,28 +348,93 @@ internal class DetailState(
         return if (result.success) QuickReplyOutcome.Sent else QuickReplyOutcome.Failed
     }
 
-    fun loadEditHistory() {
+    fun loadEditHistory(
+        append: Boolean = false,
+        pageOverride: Int? = null,
+    ) {
         if (state.editHistoryLoading) return
-        state = state.copy(editHistoryLoading = true, editHistory = emptyList(), editHistoryError = null)
+        val requestedPage = pageOverride ?: if (append) nextEditHistoryPage ?: return else 1
+        val existing = if (append) state.editHistory.orEmpty() else emptyList()
+        if (!append) {
+            nextEditHistoryPage = null
+            failedEditHistoryPage = null
+        }
+        state =
+            state.copy(
+                editHistoryLoading = true,
+                editHistory = existing,
+                editHistoryError = null,
+                hasMoreEditHistory = append && state.hasMoreEditHistory,
+            )
         editHistoryRequest =
             scope.launch {
-                state =
-                    when (val result = app.repository.statusEditHistory(post.id)) {
-                        is WeiboResult.Success -> state.copy(editHistory = result.value, editHistoryLoading = false)
-                        is WeiboResult.Failure ->
-                            state.copy(
-                                editHistory = emptyList(),
-                                editHistoryLoading = false,
-                                editHistoryError = result.result.userFailureMessage("暂时无法读取编辑记录"),
-                            )
-                    }
+                val result = app.repository.statusEditHistory(post.id, requestedPage)
+                state = applyEditHistoryResult(result, existing, append, requestedPage)
             }
+    }
+
+    private fun applyEditHistoryResult(
+        result: WeiboResult<com.weiboreopen.core.EditHistoryPage>,
+        existing: List<com.weiboreopen.core.StatusEditRevision>,
+        append: Boolean,
+        requestedPage: Int,
+    ): DetailUiState =
+        when (result) {
+            is WeiboResult.Success -> {
+                val pageData = result.value
+                val merged = existing + pageData.revisions
+                val total = pageData.total
+                val next =
+                    when {
+                        pageData.revisions.isEmpty() -> null
+                        total != null && merged.size >= total -> null
+                        else -> pageData.nextPage
+                    }
+                nextEditHistoryPage = next
+                failedEditHistoryPage = null
+                state.copy(
+                    editHistory = merged,
+                    editHistoryLoading = false,
+                    editHistoryError = null,
+                    hasMoreEditHistory = next != null,
+                )
+            }
+            is WeiboResult.Failure -> {
+                failedEditHistoryPage = if (append) requestedPage else null
+                state.copy(
+                    editHistory = existing,
+                    editHistoryLoading = false,
+                    editHistoryError = result.result.userFailureMessage("暂时无法读取编辑记录"),
+                    hasMoreEditHistory = append && nextEditHistoryPage != null,
+                )
+            }
+        }
+
+    fun loadMoreEditHistory() {
+        loadEditHistory(append = true)
+    }
+
+    fun retryEditHistory() {
+        val retryPage = failedEditHistoryPage
+        if (retryPage != null && state.editHistory.orEmpty().isNotEmpty()) {
+            loadEditHistory(append = true, pageOverride = retryPage)
+        } else {
+            loadEditHistory(append = false)
+        }
     }
 
     fun dismissEditHistory() {
         editHistoryRequest?.cancel()
         editHistoryRequest = null
-        state = state.copy(editHistory = null, editHistoryLoading = false, editHistoryError = null)
+        nextEditHistoryPage = null
+        failedEditHistoryPage = null
+        state =
+            state.copy(
+                editHistory = null,
+                editHistoryLoading = false,
+                editHistoryError = null,
+                hasMoreEditHistory = false,
+            )
     }
 
     fun refreshComments(publishedCount: Int) {
@@ -384,13 +463,17 @@ internal class DetailState(
             onLoadMore = { if (!state.loading && nextComment != null) loadComments(append = true) },
             onLike = ::likeComment,
             onOpenImage = { comment, index -> app.media = MediaPage.Images(comment.pictures, index) },
-            onOpenFloor = { loadReplies(it.id, append = false) },
+            onOpenFloor = { openFloor(it) },
             onCloseFloor = {
+                activeFloorSession++
+                replyAnchorId = null
                 repliesRequest?.cancel()
                 replies = null
                 state = state.copy(subFloor = null)
             },
             onLoadMoreReplies = { if (state.subFloor?.loading != true) loadReplies(it.id, append = nextReply != null) },
+            onOpenReply = { floor, reply -> openFloor(floor, reply) },
+            onTargetLocated = this::markTargetLocated,
         )
 
     private fun loadComments(append: Boolean) {
@@ -460,6 +543,65 @@ internal class DetailState(
             }
     }
 
+    private fun openFloor(
+        floor: CommentItem,
+        targetReply: CommentItem? = null,
+    ) {
+        val targetId = targetReply?.id
+        replyAnchorId = targetId
+        nextReply = null
+        replies = null
+        replyRows = DetailCommentRows()
+        state =
+            state.copy(
+                subFloor =
+                    SubFloorUiState(
+                        floorId = floor.id,
+                        loading = true,
+                        targetReplyId = targetId,
+                        targetPreview = targetReply,
+                        targetLocated = false,
+                    ),
+            )
+        loadReplies(floor.id, append = false)
+    }
+
+    private fun markTargetLocated(
+        floorId: String,
+        replyId: String,
+    ) {
+        val current = state.subFloor ?: return
+        if (current.floorId == floorId && current.targetReplyId == replyId && !current.targetLocated) {
+            state = state.copy(subFloor = current.copy(targetLocated = true))
+        }
+    }
+
+    private fun repostComment(target: CommentMenuTarget) {
+        app.source.editor.openCommentRepost(
+            mode = ComposeMode.Repost(post.id, post.targetSummary()),
+            commentId = target.comment.id,
+            initialText = commentRepostPrefill(target),
+        )
+    }
+
+    private fun copyComment(target: CommentMenuTarget) {
+        val text = target.comment.plainBody()
+        when {
+            text.isBlank() -> app.notice("这条评论没有可复制的文字")
+            app.context.copyPlainText("comment", text) -> app.notice("已复制评论")
+            else -> app.notice("当前无法访问剪贴板")
+        }
+    }
+
+    private fun reportComment(target: CommentMenuTarget) {
+        val url = commentReportUrl(target.comment.id)
+        if (url == null) {
+            app.notice("当前评论暂不支持投诉")
+        } else {
+            app.openLink(url)
+        }
+    }
+
     private fun loadReplies(
         floorId: String,
         append: Boolean,
@@ -467,24 +609,48 @@ internal class DetailState(
         val cursor = nextReply.takeIf { append }
         if (!append) nextReply = null
         repliesRequest?.cancel()
-        if (floorId != state.subFloor?.floorId) {
+        val session = ++activeFloorSession
+        val existingFloor = state.subFloor?.takeIf { it.floorId == floorId }
+        if (existingFloor == null) {
             replies = null
             replyRows = DetailCommentRows()
         }
-        state = state.copy(subFloor = SubFloorUiState(floorId, loading = true))
+        val floorPictures =
+            comments
+                .firstOrNull { it.id == floorId }
+                ?.let { it.pictureUrls.ifEmpty { listOfNotNull(it.picUrl) } }
+                .orEmpty()
+        val requestAnchor = replyAnchorId
+        state =
+            state.copy(
+                subFloor = (existingFloor ?: SubFloorUiState(floorId)).copy(loading = true, error = null),
+            )
         repliesRequest =
             scope.launch {
-                val result = app.repository.replies(post.id, post.author.id, floorId, cursor, state.sort.order)
+                val result =
+                    app.repository.replies(
+                        post.id,
+                        post.author.id,
+                        floorId,
+                        cursor,
+                        state.sort.order,
+                        ReplyFetchOptions(anchorId = requestAnchor, rootPictureUrls = floorPictures),
+                    )
+                if (session != activeFloorSession) return@launch
+                val current = state.subFloor?.takeIf { it.floorId == floorId } ?: return@launch
                 val updated =
                     when (result) {
                         is WeiboResult.Success -> {
                             val previous = if (append) replies.orEmpty() else emptyList()
                             replies = (previous + result.value.comments).distinctBy(Comment::id)
                             nextReply = result.value.nextCursor?.takeUnless { it == cursor }
-                            SubFloorUiState(floorId, hasMore = nextReply != null)
+                            current.copy(loading = false, error = null, hasMore = nextReply != null)
                         }
                         is WeiboResult.Failure ->
-                            SubFloorUiState(floorId, error = result.result.userFailureMessage("暂时无法读取回复"))
+                            current.copy(
+                                loading = false,
+                                error = result.result.userFailureMessage("暂时无法读取回复"),
+                            )
                     }
                 state = state.copy(subFloor = updated)
             }
@@ -501,6 +667,17 @@ internal class DetailState(
                     val count = (item.likeCount + if (item.liked) -1 else 1).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
                     comments = comments.map { it.withLike(item.id, !item.liked, count) }
                     replies = replies?.map { it.withLike(item.id, !item.liked, count) }
+                    val currentSub = state.subFloor
+                    val preview = currentSub?.targetPreview
+                    if (preview != null && preview.id == item.id) {
+                        state =
+                            state.copy(
+                                subFloor =
+                                    currentSub.copy(
+                                        targetPreview = preview.copy(liked = !item.liked, likeCount = count.toLong()),
+                                    ),
+                            )
+                    }
                 } else {
                     app.notice(result.userFailureMessage("评论点赞未完成，请重试"))
                 }

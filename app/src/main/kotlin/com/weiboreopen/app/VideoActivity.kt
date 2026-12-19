@@ -22,7 +22,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHost
@@ -43,9 +42,10 @@ import androidx.core.view.allViews
 import androidx.lifecycle.viewModelScope
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.Motion
-import com.weiboreopen.app.design.ReaderStyle
 import com.weiboreopen.app.design.WeiboDesignTheme
 import com.weiboreopen.app.design.findActivity
+import com.weiboreopen.app.design.isDark
+import com.weiboreopen.app.design.rememberReaderStyle
 import com.weiboreopen.app.design.rememberReducedMotion
 import com.weiboreopen.app.media.MultiVideoPlayerOverlay
 import com.weiboreopen.app.media.VideoPlayerActions
@@ -321,22 +321,8 @@ class VideoActivity : ComponentActivity() {
     private fun VideoContent(binding: VideoSession) {
         val state by binding.model.state.collectAsState()
         val prefs by binding.model.readerPreferences.collectAsState()
-        val dark =
-            when (state.appearance) {
-                Appearance.System -> isSystemInDarkTheme()
-                Appearance.Light -> false
-                Appearance.Dark -> true
-            }
-        val style =
-            remember(prefs) {
-                ReaderStyle(
-                    prefs.fontScale,
-                    prefs.lineSpacing,
-                    prefs.longPressToLike,
-                    prefs.mediaReading,
-                    prefs.feedReading,
-                )
-            }
+        val dark = state.appearance.isDark()
+        val style = rememberReaderStyle(prefs)
         WeiboDesignTheme(dark, state.palette) {
             CompositionLocalProvider(
                 LocalReaderStyle provides style,

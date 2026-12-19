@@ -13,10 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,18 +27,17 @@ import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboRadius
-import com.weiboreopen.app.design.WeiboSheetDragHandle
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIconButton
+import com.weiboreopen.app.ui.components.WeiboGlassSheet
 import com.weiboreopen.core.UserGender
 import com.weiboreopen.core.UserProfileDetail
 
 private const val MAX_SHEET_HEIGHT_FRACTION = 0.82f
 private val DetailLabelWidth = 84.dp
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProfileDetailsSheet(
     profile: UserProfileUi,
@@ -50,16 +46,10 @@ internal fun ProfileDetailsSheet(
     modifier: Modifier = Modifier,
 ) {
     if (!details.open) return
-    val colors = LocalWeiboColors.current
     val maxHeight = (LocalConfiguration.current.screenHeightDp * MAX_SHEET_HEIGHT_FRACTION).dp
-    ModalBottomSheet(
-        onDismissRequest = { onAction(ProfileAction.DismissDetails) },
+    WeiboGlassSheet(
+        onDismiss = { onAction(ProfileAction.DismissDetails) },
         modifier = modifier,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.glassSheet,
-        contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = WeiboRadius.sheet, topEnd = WeiboRadius.sheet),
-        dragHandle = { WeiboSheetDragHandle() },
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight),
@@ -221,63 +211,43 @@ private fun DetailEntriesList(entries: List<Pair<String, String>>) {
     }
 }
 
+private fun MutableList<Pair<String, String>>.addDetail(
+    label: String,
+    value: String?,
+) {
+    value?.trim()?.takeIf(String::isNotEmpty)?.let { add(label to it) }
+}
+
 private fun basicEntries(
     profile: UserProfileUi,
     detail: UserProfileDetail?,
 ): List<Pair<String, String>> =
     buildList {
         if (profile.name.isNotBlank()) add("昵称" to profile.name)
-        profile.remark
-            ?.trim()
-            ?.takeIf(String::isNotEmpty)
-            ?.let { add("备注" to it) }
-        val verifiedReason =
-            preferLonger(profile.verifiedReason, detail?.verifiedReason)
-        verifiedReason?.let { add("认证" to it) }
-        val bio = preferLonger(profile.bio, detail?.description)
-        bio?.let { add("简介" to it) }
+        addDetail("备注", profile.remark)
+        preferLonger(profile.verifiedReason, detail?.verifiedReason)?.let { add("认证" to it) }
+        preferLonger(profile.bio, detail?.description)?.let { add("简介" to it) }
         val gender = if (profile.gender != UserGender.Unknown) profile.gender else detail?.gender ?: UserGender.Unknown
         when (gender) {
             UserGender.Male -> add("性别" to "男")
             UserGender.Female -> add("性别" to "女")
             UserGender.Unknown -> Unit
         }
-        val location =
-            profile.location?.trim()?.takeIf(String::isNotEmpty)
-                ?: detail?.location?.trim()?.takeIf(String::isNotEmpty)
-        location?.let { add("所在地" to it) }
+        addDetail("所在地", profile.location?.takeIf(String::isNotBlank) ?: detail?.location)
     }
 
 private fun accountEntries(detail: UserProfileDetail): List<Pair<String, String>> =
     buildList {
-        detail.createdAt
-            ?.trim()
-            ?.takeIf(String::isNotEmpty)
-            ?.let { add("注册时间" to it) }
-        detail.birthday
-            ?.trim()
-            ?.takeIf(String::isNotEmpty)
-            ?.let { add("生日" to it) }
-        detail.ipLocation
-            ?.trim()
-            ?.takeIf(String::isNotEmpty)
-            ?.let { add("IP属地" to it) }
+        addDetail("注册时间", detail.createdAt)
+        addDetail("生日", detail.birthday)
+        addDetail("IP属地", detail.ipLocation)
     }
 
 private fun backgroundEntries(detail: UserProfileDetail): List<Pair<String, String>> =
     buildList {
-        detail.education
-            ?.trim()
-            ?.takeIf(String::isNotEmpty)
-            ?.let { add("教育" to it) }
-        detail.career
-            ?.trim()
-            ?.takeIf(String::isNotEmpty)
-            ?.let { add("职业" to it) }
-        detail.website
-            ?.trim()
-            ?.takeIf(String::isNotEmpty)
-            ?.let { add("个人网站" to it) }
+        addDetail("教育", detail.education)
+        addDetail("职业", detail.career)
+        addDetail("个人网站", detail.website)
     }
 
 private fun preferLonger(

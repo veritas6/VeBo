@@ -274,7 +274,8 @@ internal class MessagesStateOwner(
             try {
                 cacheJob?.join()
                 if (state.activeCategory != category || !attempted.add(category)) return@launch
-                val empty = if (overview) state.threads.items.isEmpty() else state.listFor(category).items.isEmpty()
+                val empty =
+                    if (overview) state.threads.items.isEmpty() else state.rawNotifications(category).items.isEmpty()
                 if (empty) loadCategory(category, append = false, onlyIfUnloaded = true)
             } finally {
                 if (overview) updateState { it.copy(initializingOverview = false) }
@@ -310,7 +311,7 @@ internal class MessagesStateOwner(
     ) {
         if (page.items.isEmpty()) return
         updateState { current ->
-            val existing = current.listFor(category)
+            val existing = current.rawNotifications(category)
             if (category in loaded || existing.items.isNotEmpty()) {
                 current
             } else {
@@ -459,7 +460,7 @@ internal class MessagesStateOwner(
             loadThreads()
             return
         }
-        val current = state.listFor(category)
+        val current = state.rawNotifications(category)
         val cursor = cursors[category].takeIf { append }
         if (!current.loading && (!append || cursor != null)) {
             fetchNotifications(category, current, cursor, append)
@@ -476,7 +477,7 @@ internal class MessagesStateOwner(
         updateState { latest ->
             latest.withNotifications(
                 category,
-                latest.listFor(category).copy(loading = true, appending = append, error = null),
+                latest.rawNotifications(category).copy(loading = true, appending = append, error = null),
             )
         }
         val updated =
@@ -495,7 +496,7 @@ internal class MessagesStateOwner(
                     MessageListState(items = merged, hasMore = next != null)
                 }
                 is WeiboResult.Failure -> {
-                    val latest = state.listFor(category)
+                    val latest = state.rawNotifications(category)
                     val message = result.result.userFailureMessage("暂时无法读取消息")
                     if (!append && latest.items.isNotEmpty()) {
                         app.notice(message)
@@ -541,14 +542,6 @@ internal class MessagesStateOwner(
             }
         }
     }
-
-    private fun MessagesUiState.listFor(category: MessageCategory): MessageListState<NotificationItem> =
-        when (category) {
-            MessageCategory.Comments -> comments
-            MessageCategory.Mentions -> mentions
-            MessageCategory.Likes -> likes
-            MessageCategory.DirectMessages -> MessageListState()
-        }
 
     private fun updateNotifications(
         category: MessageCategory,
@@ -635,7 +628,7 @@ internal fun DirectChatPane(
             context.copyPlainText("私信内容", text)
             app.notice("已复制")
         },
-        onOpenLink = app::openLink,
+        onOpenLink = app::openContentLink,
         emojis = rememberEmojiCatalog(app)?.entries.orEmpty(),
         onReference = { token ->
             if (token.startsWith('@')) app.openAuthor(token.drop(1)) else app.navigate(AppPage.Search(token.trim('#')))

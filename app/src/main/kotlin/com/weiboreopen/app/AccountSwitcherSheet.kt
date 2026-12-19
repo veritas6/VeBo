@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -33,23 +32,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboSheetDragHandle
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
+import com.weiboreopen.app.ui.components.AccountAvatar
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.app.ui.components.SocialIconButton
-import com.weiboreopen.app.ui.components.rememberAvatarRequest
+import com.weiboreopen.app.ui.components.WeiboSingleLineText
 import com.weiboreopen.core.AccountSummary
 
 private val ActiveAccountGreen = Color(0xFF2EBD59)
@@ -235,14 +232,12 @@ private fun AccountSwitcherRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        AccountSwitcherAvatar(account)
+        AccountAvatar(account, highlightActive = false, initialStyle = WeiboTypography.titleMedium)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
+            WeiboSingleLineText(
                 account.displayName,
                 style = WeiboTypography.bodyPrimary.copy(fontWeight = FontWeight.Bold),
                 color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (account.active) {
                 Text("当前使用", style = WeiboTypography.caption, color = colors.textSecondary)
@@ -255,29 +250,6 @@ private fun AccountSwitcherRow(
             ) {
                 SocialIcon(SocialGlyph.Check, Color.White, Modifier.size(13.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun AccountSwitcherAvatar(account: AccountSummary) {
-    val colors = LocalWeiboColors.current
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).background(colors.surfaceElevated),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            account.displayName.take(1).ifBlank { "?" },
-            style = WeiboTypography.titleMedium,
-            color = colors.textSecondary,
-        )
-        if (!account.avatarUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = rememberAvatarRequest(account.avatarUrl),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
         }
     }
 }

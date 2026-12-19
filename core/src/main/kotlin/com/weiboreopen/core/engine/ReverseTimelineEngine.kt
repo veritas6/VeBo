@@ -7,14 +7,6 @@ import com.weiboreopen.core.Status
 enum class FeedSortOrder { NewestFirst, OldestFirst }
 
 @Immutable
-data class FeedReadAnchor(
-    val feedKey: String,
-    val anchorStatusId: String,
-    val anchorOffsetPx: Int,
-    val updatedAtMs: Long,
-)
-
-@Immutable
 data class TimelineGap(
     val gapId: String,
     val feedKey: String,
@@ -25,16 +17,30 @@ data class TimelineGap(
 )
 
 @Immutable
+data class FeedReadAnchor(
+    val feedKey: String,
+    val anchorStatusId: String,
+    val anchorOffsetPx: Int,
+    val updatedAtMs: Long,
+)
+
+@Immutable
 sealed interface TimelineEntry {
+    val key: String
+
     @Immutable
     data class Post(
         val status: Status,
-    ) : TimelineEntry
+    ) : TimelineEntry {
+        override val key: String = "post:${status.id}"
+    }
 
     @Immutable
     data class Gap(
         val gap: TimelineGap,
-    ) : TimelineEntry
+    ) : TimelineEntry {
+        override val key: String = "gap:${gap.gapId}"
+    }
 }
 
 @Immutable
@@ -78,7 +84,11 @@ class ReverseTimelineEngine(
             } else {
                 null
             }
-        return ReverseTimelineState(sortedPosts(incoming + cached), gaps + listOfNotNull(newGap), incomingNextCursor)
+        return ReverseTimelineState(
+            mergeSortedDescending(incoming, cached),
+            gaps + listOfNotNull(newGap),
+            incomingNextCursor,
+        )
     }
 
     /** When using state as input, the main feed cursor survives gap filling. */
@@ -100,7 +110,8 @@ class ReverseTimelineEngine(
     ): ReverseTimelineState {
         val target = existingGaps.firstOrNull { it.feedKey == feedKey && it.gapId == gapId }
         val filled = sortedPosts(filledPage)
-        val posts = if (target != null) sortedPosts(filled + existingPosts) else sortedPosts(existingPosts)
+        val cached = sortedPosts(existingPosts)
+        val posts = if (target != null) mergeSortedDescending(filled, cached) else cached
         val oldest = filled.lastOrNull()?.id
         val gaps = existingGaps.mapNotNull { if (it == target) it.afterFill(oldest, nextCursor) else it }
         return ReverseTimelineState(posts, gaps, nextCursor)
@@ -111,13 +122,23 @@ class ReverseTimelineEngine(
         gaps: List<TimelineGap>,
         sortOrder: FeedSortOrder,
     ): List<TimelineEntry> {
-        val entries =
-            sortedPosts(posts).map(TimelineEntry::Post) +
-                gaps.filter { it.feedKey == feedKey }.map(TimelineEntry::Gap)
-        return entries.sortedWith { left, right ->
+        val orderedPosts = sortedPosts(posts)
+        val feedGaps = gaps.filter { it.feedKey == feedKey }
+        if (feedGaps.isEmpty()) {
+            val out = ArrayList<TimelineEntry>(orderedPosts.size)
+            if (sortOrder == FeedSortOrder.NewestFirst) {
+                for (post in orderedPosts) out.add(TimelineEntry.Post(post))
+            } else {
+                for (i in orderedPosts.lastIndex downTo 0) out.add(TimelineEntry.Post(orderedPosts[i]))
+            }
+            return out
+        }
+        val entries = ArrayList<TimelineEntry>(orderedPosts.size + feedGaps.size)
+        for (post in orderedPosts) entries.add(TimelineEntry.Post(post))
+        for (gap in feedGaps) entries.add(TimelineEntry.Gap(gap))
+        entries.sortWith { left, right ->
             val order = compareIds(left.boundary(sortOrder), right.boundary(sortOrder))
             if (order == 0) {
-                // A gap comes immediately after its boundary even if the direction is reversed.
                 (left is TimelineEntry.Gap).compareTo(right is TimelineEntry.Gap)
             } else if (sortOrder == FeedSortOrder.NewestFirst) {
                 -order
@@ -125,6 +146,7 @@ class ReverseTimelineEngine(
                 order
             }
         }
+        return entries
     }
 
     /** The caller can restore [FeedReadAnchor.anchorOffsetPx] at the returned list index. */
@@ -133,9 +155,16 @@ class ReverseTimelineEngine(
         anchor: FeedReadAnchor,
     ): Int? {
         if (anchor.feedKey != feedKey) return null
-        return displayList
-            .indexOfFirst { it is TimelineEntry.Post && compareIds(it.status.id, anchor.anchorStatusId) == 0 }
-            .takeIf { it >= 0 }
+        val targetLong = anchor.anchorStatusId.toLongOrNull()
+        val index =
+            displayList.indexOfFirst { entry ->
+                entry is TimelineEntry.Post &&
+                    (
+                        entry.status.id == anchor.anchorStatusId ||
+                            (targetLong != null && entry.status.id.toLongOrNull() == targetLong)
+                    )
+            }
+        return index.takeIf { it >= 0 }
     }
 
     private fun TimelineGap.reconcileRefresh(
@@ -169,10 +198,103 @@ private fun TimelineEntry.boundary(order: FeedSortOrder): String =
         is TimelineEntry.Gap -> if (order == FeedSortOrder.NewestFirst) gap.upperStatusId else gap.lowerStatusId
     }
 
-private fun sortedPosts(posts: List<Status>): List<Status> =
-    posts
-        .distinctBy { it.id.toLongOrNull()?.toString() ?: it.id }
-        .sortedWith { left, right -> compareIds(right.id, left.id) }
+internal fun canonicalStatusId(id: String): String = id.toLongOrNull()?.toString() ?: id
+
+private class KeyedStatus(
+    val status: Status,
+    val num: Long?,
+)
+
+private fun compareKeyedDesc(
+    left: KeyedStatus,
+    right: KeyedStatus,
+): Int {
+    val a = left.num
+    val b = right.num
+    return when {
+        a != null && b != null -> b.compareTo(a)
+        a != null -> -1
+        b != null -> 1
+        else -> right.status.id.compareTo(left.status.id)
+    }
+}
+
+private fun isStrictlyDescending(posts: List<Status>): Boolean {
+    if (posts.size <= 1) return true
+    var prevId = posts[0].id
+    var prevNum = prevId.toLongOrNull()
+    var sorted = true
+    var i = 1
+    while (i < posts.size && sorted) {
+        val curId = posts[i++].id
+        val curNum = curId.toLongOrNull()
+        val cmp =
+            when {
+                prevNum != null && curNum != null -> prevNum.compareTo(curNum)
+                prevNum != null -> 1
+                curNum != null -> -1
+                else -> prevId.compareTo(curId)
+            }
+        if (cmp <= 0) sorted = false
+        prevId = curId
+        prevNum = curNum
+    }
+    return sorted
+}
+
+// Stable two-pointer merge of two strictly-descending lists; incoming wins on equal ID.
+private fun mergeSortedDescending(
+    incoming: List<Status>,
+    cached: List<Status>,
+): List<Status> =
+    when {
+        incoming.isEmpty() -> cached
+        cached.isEmpty() -> incoming
+        else -> {
+            val out = ArrayList<Status>(incoming.size + cached.size)
+            var i = 0
+            var j = 0
+            while (i < incoming.size && j < cached.size) {
+                val a = incoming[i]
+                val b = cached[j]
+                val cmp = compareIds(a.id, b.id)
+                when {
+                    cmp > 0 -> {
+                        out.add(a)
+                        i++
+                    }
+                    cmp < 0 -> {
+                        out.add(b)
+                        j++
+                    }
+                    else -> {
+                        out.add(a)
+                        i++
+                        j++
+                    }
+                }
+            }
+            while (i < incoming.size) out.add(incoming[i++])
+            while (j < cached.size) out.add(cached[j++])
+            out
+        }
+    }
+
+private fun sortedPosts(posts: List<Status>): List<Status> {
+    if (posts.size <= 1 || isStrictlyDescending(posts)) return posts
+    val seenLongs = HashSet<Long>(posts.size)
+    val seenStrings = HashSet<String>()
+    val keyed = ArrayList<KeyedStatus>(posts.size)
+    for (post in posts) {
+        val num = post.id.toLongOrNull()
+        val added = if (num != null) seenLongs.add(num) else seenStrings.add(post.id)
+        if (added) keyed.add(KeyedStatus(post, num))
+    }
+    keyed.sortWith(::compareKeyedDesc)
+    val result = ArrayList<Status>(keyed.size)
+    for (item in keyed) result.add(item.status)
+    return result
+}
 
 fun compareStatusIds(
     left: String,

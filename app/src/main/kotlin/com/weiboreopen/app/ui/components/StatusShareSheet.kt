@@ -192,13 +192,11 @@ private fun SharePreviewCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             AuthorAvatar(item.author, 24.dp)
-            Text(
+            WeiboSingleLineText(
                 "@${item.author.name}",
-                Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f, fill = false),
                 style = WeiboTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             VerifiedBadge(item.author.verified, verificationType = item.author.verificationType)
         }
@@ -215,13 +213,7 @@ private fun SharePreviewCard(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 SocialIcon(SocialGlyph.Link, colors.textTertiary, Modifier.size(13.dp))
-                Text(
-                    permalink,
-                    style = WeiboTypography.tabularCaption,
-                    color = colors.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                WeiboSingleLineText(permalink, style = WeiboTypography.tabularCaption, color = colors.textTertiary)
             }
         }
     }
@@ -254,12 +246,10 @@ private fun ShareQuickTile(
         ) {
             SocialIcon(glyph, colors.textPrimary, Modifier.size(20.dp))
         }
-        Text(
+        WeiboSingleLineText(
             label,
             style = WeiboTypography.caption.copy(fontWeight = FontWeight.SemiBold),
             color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

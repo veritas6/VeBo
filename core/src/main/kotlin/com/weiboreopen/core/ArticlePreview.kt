@@ -38,7 +38,7 @@ private val shortLink = Regex("""https?://t\.cn/[A-Za-z0-9_-]+""", RegexOption.I
 private val tailBoundaryChars = setOf('。', '！', '？', '；', '）', '】', '」', '』', '》')
 
 internal fun articleId(raw: String?): String? {
-    val link = raw?.trim()?.let { if (it.startsWith("//")) "https:$it" else it }?.toHttpUrlOrNull() ?: return null
+    val link = httpCandidate(raw)?.toHttpUrlOrNull() ?: return null
     val clean = link.username.isEmpty() && link.password.isEmpty() && link.port == HttpUrl.defaultPort(link.scheme)
     return if (clean) extractArticleIdFromUrl(link).validCreatedId() else null
 }

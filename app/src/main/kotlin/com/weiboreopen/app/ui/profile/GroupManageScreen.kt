@@ -41,7 +41,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.weiboreopen.app.GroupLayout
@@ -61,6 +60,7 @@ import com.weiboreopen.app.design.rememberReducedMotion
 import com.weiboreopen.app.ui.components.CapsuleTextField
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIconButton
+import com.weiboreopen.app.ui.components.WeiboSingleLineText
 import com.weiboreopen.app.ui.settings.SettingsSection
 import com.weiboreopen.app.ui.settings.SettingsTopBar
 import com.weiboreopen.app.ui.settings.WeiboSwitch
@@ -329,14 +329,7 @@ private fun GroupRowName(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalWeiboColors.current
-    Text(
-        name,
-        modifier = modifier,
-        style = WeiboTypography.bodyPrimary,
-        color = colors.textPrimary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    WeiboSingleLineText(name, modifier = modifier, style = WeiboTypography.bodyPrimary, color = colors.textPrimary)
 }
 
 @Composable

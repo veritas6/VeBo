@@ -3,6 +3,7 @@ package com.weiboreopen.core
 import androidx.room.withTransaction
 import com.weiboreopen.core.engine.FeedReadAnchor
 import com.weiboreopen.core.engine.ReverseTimelineState
+import com.weiboreopen.core.engine.canonicalStatusId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -48,9 +49,14 @@ internal class RoomTimelineCache(
 
     private suspend fun readSnapshot(feedKey: String): FeedSnapshot {
         val preference = state.readPreference(feedKey)
+        val posts =
+            dao
+                .readFeed(feedKey)
+                .map { database.feedProjection(it.toStatus()) }
+                .distinctBy { canonicalStatusId(it.id) }
         return FeedSnapshot(
             ReverseTimelineState(
-                dao.readFeed(feedKey).map { database.feedProjection(it.toStatus()) },
+                posts,
                 dao.readGaps(feedKey).map(FeedGapEntity::toGap),
                 preference?.nextCursor,
             ),
@@ -67,11 +73,16 @@ internal class RoomTimelineCache(
         database.withTransaction {
             val before = readSnapshot(feedKey)
             val after = transform(before)
-            val existing = before.timeline.posts.associateBy(Status::id)
+            val existing = before.timeline.posts.associateBy { canonicalStatusId(it.id) }
             val changes =
                 after.timeline.posts
-                    .map { it.withCachedLongText(existing[it.id]) }
-                    .filter { existing[it.id] != it }
+                    .map { post ->
+                        val canonical = post.withCanonicalId()
+                        val prior =
+                            existing[canonical.id]
+                                ?: database.timelineRows().readStatus(canonical.id)?.toStatus()
+                        canonical.withCachedLongText(prior)
+                    }.filter { existing[it.id] != it }
             if (changes.isNotEmpty()) {
                 val rows =
                     changes.flatMap { post ->
@@ -121,6 +132,16 @@ internal class RoomTimelineCache(
 
 // Only expanded posts need a second projection. Remote numeric IDs cannot collide with these keys.
 private fun excerptKey(id: String): String = "excerpt:$id"
+
+internal fun Status.withCanonicalId(): Status {
+    val canonical = canonicalStatusId(id)
+    val canonicalRepost = repost?.withCanonicalId()
+    return if (canonical == id && canonicalRepost === repost) {
+        this
+    } else {
+        copy(id = canonical, repost = canonicalRepost)
+    }
+}
 
 internal fun Status.rowsWithExcerpt(excerpt: Status): List<StatusEntity> {
     val rows = mutableListOf(toEntity())

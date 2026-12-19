@@ -91,7 +91,11 @@ data class DetailScreenActions(
     val repostActions: Map<String, StatusCardActions> = emptyMap(),
     val onDismissEditHistory: () -> Unit = {},
     val onRetryEditHistory: () -> Unit = {},
+    val onLoadMoreEditHistory: () -> Unit = {},
     val onOpenAuthorProfile: ((String) -> Unit)? = null,
+    val onCommentRepost: (CommentMenuTarget) -> Unit = {},
+    val onCommentCopy: (CommentMenuTarget) -> Unit = {},
+    val onCommentReport: (CommentMenuTarget) -> Unit = {},
 )
 
 @Immutable
@@ -104,6 +108,9 @@ data class DetailCommentActions(
     val onCloseFloor: () -> Unit,
     /** Called for retries and subsequent pages of the selected thread. */
     val onLoadMoreReplies: (CommentItem) -> Unit,
+    val onOpenReply: (floor: CommentItem, reply: CommentItem) -> Unit = { floor, _ -> onOpenFloor(floor) },
+    val onShowCommentMenu: (CommentMenuTarget) -> Unit = {},
+    val onTargetLocated: (floorId: String, replyId: String) -> Unit = { _, _ -> },
 )
 
 @Immutable
@@ -126,9 +133,15 @@ fun StatusDetailScreen(
     active: Boolean = true,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    val historyVisible = state.editHistory != null || state.editHistoryLoading
-    val swipeBackEnabled = active && state.selectedFloor == null && editor == null && !historyVisible
     val item = state.status
+    var menuTarget by remember(item?.status?.id) { mutableStateOf<CommentMenuTarget?>(null) }
+    val historyVisible = state.editHistory != null || state.editHistoryLoading
+    val swipeBackEnabled =
+        active && state.selectedFloor == null && editor == null && !historyVisible && menuTarget == null
+    val openCommentMenu: (CommentMenuTarget) -> Unit = { target ->
+        actions.comments.onShowCommentMenu(target)
+        menuTarget = target
+    }
     LoadDetailText(item, actions)
     val floorUnderlay = remember { SwipeUnderlay() }
     ParallaxSwipeBackContainer(
@@ -151,8 +164,8 @@ fun StatusDetailScreen(
         ) {
             Column(Modifier.fillMaxSize()) {
                 DetailHeader(exit, actions.onOpenMoreSheet)
-                CompositionLocalProvider(LocalReadingSelectionEnabled provides active) {
-                    DetailList(state, actions, listState, Modifier.weight(1f))
+                CompositionLocalProvider(LocalReadingSelectionEnabled provides (active && menuTarget == null)) {
+                    DetailList(state, actions, listState, openCommentMenu, Modifier.weight(1f))
                 }
                 if (item != null) DetailQuickBar(item.status, state, actions)
             }
@@ -162,20 +175,64 @@ fun StatusDetailScreen(
     val floorState = state.subFloor
     if (item != null && floor != null && floorState != null) {
         CompositionLocalProvider(LocalSwipeUnderlay provides floorUnderlay) {
-            SubFloorSheet(floor, floorState, commentInteractions(item.status.id, actions), active = active)
+            SubFloorSheet(
+                floor,
+                floorState,
+                commentInteractions(item.status.id, actions, openCommentMenu),
+                active = active && menuTarget == null,
+            )
         }
+    }
+    DetailSecondaryOverlays(state, actions, editor, menuTarget) { menuTarget = null }
+}
+
+@Composable
+private fun DetailSecondaryOverlays(
+    state: DetailUiState,
+    actions: DetailScreenActions,
+    editor: DetailEditor?,
+    menuTarget: CommentMenuTarget?,
+    onDismissMenu: () -> Unit,
+) {
+    val item = state.status
+    val historyVisible = state.editHistory != null || state.editHistoryLoading
+    if (item != null && menuTarget != null) {
+        CommentActionDialog(
+            target = menuTarget,
+            onDismiss = onDismissMenu,
+            onSelect = { action ->
+                onDismissMenu()
+                dispatchCommentMenuAction(item.status.id, menuTarget, action, actions)
+            },
+        )
     }
     if (editor != null) {
         ComposeSheet(editor.state, editor.actions, emojiCatalog = editor.emojiCatalog, recentEmoji = editor.recentEmoji)
     }
     if (historyVisible) {
         EditHistoryDialog(
-            state.editHistory.orEmpty(),
-            state.editHistoryLoading,
-            actions.onDismissEditHistory,
-            state.editHistoryError,
-            actions.onRetryEditHistory,
+            revisions = state.editHistory.orEmpty(),
+            loading = state.editHistoryLoading,
+            onDismiss = actions.onDismissEditHistory,
+            error = state.editHistoryError,
+            onRetry = actions.onRetryEditHistory,
+            onLoadMore = actions.onLoadMoreEditHistory.takeIf { state.hasMoreEditHistory },
         )
+    }
+}
+
+private fun dispatchCommentMenuAction(
+    statusId: String,
+    target: CommentMenuTarget,
+    action: CommentMenuAction,
+    actions: DetailScreenActions,
+) {
+    when (action) {
+        CommentMenuAction.Reply ->
+            actions.onCompose(ComposeMode.Reply(statusId, target.comment.id, target.comment.author.name))
+        CommentMenuAction.Repost -> actions.onCommentRepost(target)
+        CommentMenuAction.Copy -> actions.onCommentCopy(target)
+        CommentMenuAction.Report -> actions.onCommentReport(target)
     }
 }
 
@@ -225,6 +282,7 @@ private fun DetailList(
     state: DetailUiState,
     actions: DetailScreenActions,
     listState: LazyListState,
+    onShowCommentMenu: (CommentMenuTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier.fillMaxWidth()) {
@@ -232,7 +290,7 @@ private fun DetailList(
         if (detail == null) {
             MissingStatus(state, actions.onRetry)
         } else {
-            StatusTabList(detail, state, actions, listState)
+            StatusTabList(detail, state, actions, listState, onShowCommentMenu)
         }
     }
 }
@@ -243,9 +301,11 @@ private fun StatusTabList(
     state: DetailUiState,
     actions: DetailScreenActions,
     listState: LazyListState,
+    onShowCommentMenu: (CommentMenuTarget) -> Unit,
 ) {
     val status = detail.status
-    val interactions = remember(status.id, actions) { commentInteractions(status.id, actions) }
+    val interactions =
+        remember(status.id, actions, onShowCommentMenu) { commentInteractions(status.id, actions, onShowCommentMenu) }
     val loadMoreComments = rememberCommentAppendAction(state, listState, actions.comments.onLoadMore)
     RetainDetailTailOnResize(listState)
     LazyColumn(
@@ -416,8 +476,9 @@ private fun composeSummary(item: StatusCardItem): String =
 private fun commentInteractions(
     statusId: String,
     actions: DetailScreenActions,
+    onShowCommentMenu: (CommentMenuTarget) -> Unit,
 ): CommentInteractions {
-    val comments =
+    val base =
         if (actions.onOpenCommentImage === legacyCommentImage) {
             actions.comments
         } else {
@@ -428,6 +489,7 @@ private fun commentInteractions(
                 actions.onOpenCommentImage(comment.pictures, index)
             })
         }
+    val comments = base.copy(onShowCommentMenu = onShowCommentMenu)
     return CommentInteractions(actions.status.text, comments) { comment ->
         actions.onCompose(ComposeMode.Reply(statusId, comment.id, comment.author.name))
     }

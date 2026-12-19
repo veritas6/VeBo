@@ -13,7 +13,6 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -78,11 +77,12 @@ import com.weiboreopen.app.design.LocalDockPosition
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.LocalSwipeUnderlay
 import com.weiboreopen.app.design.LocalWeiboColors
-import com.weiboreopen.app.design.ReaderStyle
 import com.weiboreopen.app.design.SwipeUnderlay
 import com.weiboreopen.app.design.WeiboDesignTheme
 import com.weiboreopen.app.design.WeiboErrorState
 import com.weiboreopen.app.design.WeiboLoadingSkeleton
+import com.weiboreopen.app.design.isDark
+import com.weiboreopen.app.design.rememberReaderStyle
 import com.weiboreopen.app.design.swipeUnderlay
 import com.weiboreopen.app.media.LocalMediaGeometryCache
 import com.weiboreopen.app.media.MediaGeometryCache
@@ -141,23 +141,9 @@ open class MainActivity : ComponentActivity() {
             val state by model.state.collectAsState()
             val source by model.source.collectAsState()
             val readerPrefs by model.readerPreferences.collectAsState()
-            val dark =
-                when (state.appearance) {
-                    Appearance.System -> isSystemInDarkTheme()
-                    Appearance.Light -> false
-                    Appearance.Dark -> true
-                }
+            val dark = state.appearance.isDark()
             SideEffect { if (systemBarsDark != dark) applySystemBars(dark) }
-            val readerStyle =
-                remember(readerPrefs) {
-                    ReaderStyle(
-                        readerPrefs.fontScale,
-                        readerPrefs.lineSpacing,
-                        readerPrefs.longPressToLike,
-                        readerPrefs.mediaReading,
-                        readerPrefs.feedReading,
-                    )
-                }
+            val readerStyle = rememberReaderStyle(readerPrefs)
             WeiboDesignTheme(dark, state.palette) {
                 CompositionLocalProvider(
                     LocalReaderStyle provides readerStyle,

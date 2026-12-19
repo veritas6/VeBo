@@ -51,7 +51,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
@@ -68,6 +67,7 @@ import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.app.ui.components.SocialIconButton
 import com.weiboreopen.app.ui.components.VerifiedBadge
+import com.weiboreopen.app.ui.components.WeiboSingleLineText
 import com.weiboreopen.core.Author
 import com.weiboreopen.core.UserProfile
 import com.weiboreopen.core.WeiboResult
@@ -261,7 +261,7 @@ private fun DockTabLabel(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
-        Text(
+        WeiboSingleLineText(
             tab.label,
             style =
                 WeiboTypography.labelMedium.copy(
@@ -269,8 +269,6 @@ private fun DockTabLabel(
                     lineHeight = WeiboTypography.labelMedium.fontSize,
                 ),
             color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         if (unread) DockUnreadDot(unreadTotal)
     }
@@ -354,12 +352,10 @@ internal fun HomeHeader(
                         Modifier.clickable(onClickLabel = titleClickLabel, onClick = it)
                     } ?: Modifier
                 Box(click.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                    Text(
+                    WeiboSingleLineText(
                         title,
                         style = WeiboTypography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -597,26 +593,18 @@ private fun DrawerAccountIdentity(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(
+            WeiboSingleLineText(
                 name,
-                Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f, fill = false),
                 style = WeiboTypography.titleLarge,
                 color = primaryText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (profile?.verified == true) {
                 VerifiedBadge(true, verificationType = profile.verificationType)
             }
         }
         profile?.verifiedReason?.takeIf(String::isNotBlank)?.let { subtitle ->
-            Text(
-                subtitle,
-                style = WeiboTypography.bodySecondary,
-                color = secondaryText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            WeiboSingleLineText(subtitle, style = WeiboTypography.bodySecondary, color = secondaryText)
         }
     }
 }
@@ -662,12 +650,10 @@ private fun DrawerItem(
         horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         SocialIcon(glyph, colors.textPrimary, Modifier.size(22.dp))
-        Text(
+        WeiboSingleLineText(
             label,
             color = colors.textPrimary,
             style = WeiboTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

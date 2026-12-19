@@ -84,22 +84,23 @@ private fun fixtureImageFetcher(
     }
 }
 
+internal fun avatarCacheKey(url: String): String? {
+    val parsed = url.toHttpUrlOrNull()?.takeIf { it.hasExpiringMediaSignature() } ?: return null
+    val stable = parsed.newBuilder()
+    parsed.queryParameterNames.filter { it.lowercase() in signingParameters }.forEach {
+        stable.removeAllQueryParameters(it)
+    }
+    return "avatar:${stable.build()}"
+}
+
 // Keep the original signed URL for HTTP. Only the local identity ignores expiring
 // delivery parameters. Path, host, image version and transformation parameters matter.
 fun avatarRequest(
     context: Context,
     url: String,
 ): ImageRequest {
-    val parsed = url.toHttpUrlOrNull()
     val builder = ImageRequest.Builder(context).data(url)
-    if (parsed != null && parsed.hasExpiringMediaSignature()) {
-        val stable = parsed.newBuilder()
-        parsed.queryParameterNames.filter { it.lowercase() in signingParameters }.forEach {
-            stable.removeAllQueryParameters(it)
-        }
-        val key = "avatar:${stable.build()}"
-        builder.memoryCacheKey(key).diskCacheKey(key)
-    }
+    avatarCacheKey(url)?.let { key -> builder.memoryCacheKey(key).diskCacheKey(key) }
     return builder.build()
 }
 

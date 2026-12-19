@@ -23,12 +23,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.weiboreopen.app.design.LocalReaderStyle
@@ -43,6 +43,7 @@ import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.design.oledThumbnailDimColorFilter
 import com.weiboreopen.app.design.rememberWeiboHaptics
 import com.weiboreopen.app.design.scaledBodySecondary
+import com.weiboreopen.app.media.MediaGridGap
 import com.weiboreopen.app.ui.components.EngagementButton
 import com.weiboreopen.app.ui.components.InlineAction
 import com.weiboreopen.app.ui.components.RichStatusText
@@ -50,6 +51,7 @@ import com.weiboreopen.app.ui.components.RichTextActions
 import com.weiboreopen.app.ui.components.RingedAuthorAvatar
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
+import com.weiboreopen.app.ui.components.WeiboSingleLineText
 
 @Immutable
 data class CommentInteractions(
@@ -64,6 +66,7 @@ fun CommentFloorItem(
     interactions: CommentInteractions,
     modifier: Modifier = Modifier,
     showPreviews: Boolean = false,
+    rootFloor: CommentItem? = null,
 ) {
     val preferences = LocalReaderStyle.current.mediaReading
     Row(
@@ -79,18 +82,26 @@ fun CommentFloorItem(
             RingedAuthorAvatar(item.author, 32.dp, Modifier.padding(top = 2.dp))
         }
         Column(Modifier.weight(1f)) {
-            CommentHeader(item)
-            RichStatusText(
-                item.spans,
-                interactions.text,
-                Modifier.padding(top = WeiboSpacing.xSmall),
-                style =
-                    LocalReaderStyle.current.scaledBodySecondary().copy(
-                        color = LocalWeiboColors.current.textPrimary,
-                    ),
-            )
-            CommentPictures(item, interactions, preferences.showCommentPictures)
-            CommentActionsRow(item, interactions)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClickLabel = "评论操作") {
+                        interactions.actions.onShowCommentMenu(CommentMenuTarget(item, rootFloor))
+                    },
+            ) {
+                CommentHeader(item)
+                RichStatusText(
+                    item.spans,
+                    interactions.text,
+                    Modifier.padding(top = WeiboSpacing.xSmall),
+                    style =
+                        LocalReaderStyle.current.scaledBodySecondary().copy(
+                            color = LocalWeiboColors.current.textPrimary,
+                        ),
+                )
+                CommentPictures(item, interactions, preferences.showCommentPictures)
+                CommentActionsRow(item, interactions)
+            }
             if (showPreviews && item.totalReplies > 0) {
                 if (preferences.showReplyPreviews) {
                     ReplyPreview(item, interactions)
@@ -131,8 +142,8 @@ private fun CommentPictures(
     val filter = oledThumbnailDimColorFilter(colors.isDark)
     FlowRow(
         Modifier.padding(top = WeiboSpacing.small),
-        horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.xSmall),
-        verticalArrangement = Arrangement.spacedBy(WeiboSpacing.xSmall),
+        horizontalArrangement = Arrangement.spacedBy(MediaGridGap),
+        verticalArrangement = Arrangement.spacedBy(MediaGridGap),
     ) {
         item.pictures.forEachIndexed { index, picture ->
             AsyncImage(
@@ -140,7 +151,7 @@ private fun CommentPictures(
                 contentDescription = "查看评论图片 ${index + 1}",
                 modifier =
                     bounds
-                        .clip(RoundedCornerShape(WeiboRadius.media))
+                        .clip(RectangleShape)
                         .background(colors.surfaceElevated)
                         .clickable(role = Role.Button) { interactions.actions.onOpenImage(item, index) },
                 colorFilter = filter,
@@ -157,13 +168,11 @@ private fun CommentHeader(item: CommentItem) {
         horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
+        WeiboSingleLineText(
             item.author.name,
             modifier = Modifier.weight(1f, fill = false),
             color = colors.textPrimary,
             style = WeiboTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         if (item.likedByAuthor) {
             Text(
@@ -231,23 +240,34 @@ private fun ReplyPreview(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(colors.surfaceElevated, shape)
+            .clip(shape)
+            .background(colors.surfaceElevated)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         item.previewReplies.forEach { reply ->
-            Text(
-                reply.author.name,
-                color = colors.textPrimary,
-                style = WeiboTypography.labelMedium,
-            )
-            RichStatusText(
-                reply.spans,
-                interactions.text,
-                style = LocalReaderStyle.current.scaledBodySecondary().copy(color = colors.textSecondary),
-                maxLines = 2,
-            )
-            CommentPictures(reply, interactions, LocalReaderStyle.current.mediaReading.showCommentPictures)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .clickable(role = Role.Button, onClickLabel = "进入楼中楼查看该条回复") {
+                        interactions.actions.onOpenReply(item, reply)
+                    }.padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    reply.author.name,
+                    color = colors.textPrimary,
+                    style = WeiboTypography.labelMedium,
+                )
+                RichStatusText(
+                    reply.spans,
+                    interactions.text,
+                    style = LocalReaderStyle.current.scaledBodySecondary().copy(color = colors.textSecondary),
+                    maxLines = 2,
+                )
+                CommentPictures(reply, interactions, LocalReaderStyle.current.mediaReading.showCommentPictures)
+            }
         }
         ReplyFloorAction(item, interactions)
     }

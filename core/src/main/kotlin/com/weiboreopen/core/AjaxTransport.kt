@@ -56,7 +56,17 @@ internal class AjaxTransport private constructor(
     suspend fun jsonPost(
         path: String,
         vararg fields: Pair<String, String>,
-    ): ApiResult = send(url(path), jsonBody(fields.asIterable()))
+    ): ApiResult = jsonPost(path, fields.asIterable())
+
+    suspend fun jsonPost(
+        path: String,
+        fields: Iterable<Pair<String, String>>,
+    ): ApiResult = send(url(path), jsonBody(fields))
+
+    suspend fun jsonPostPrimitives(
+        path: String,
+        vararg fields: Pair<String, JsonPrimitive>,
+    ): ApiResult = send(url(path), JsonObject(fields.toMap()).toString().toRequestBody(JSON))
 
     suspend fun get(
         path: String,
@@ -310,11 +320,7 @@ private fun decodeBody(
             null
         }
     if (payload !is JsonObject && payload !is JsonArray) {
-        return if (response.request.url.isChallengeBody(body)) {
-            ApiResult.SessionChallenge(status, elapsed)
-        } else {
-            ApiResult.Failure(status, elapsed, "响应不是 JSON", response.failureStage(FailureStage.Response))
-        }
+        return decodeNonJson(response, body, elapsed)
     }
     val fields = payload.fields
     val challengeCode = fields.text("ok") == "-100" || payload.content.fields.text("ok") == "-100"
@@ -334,6 +340,17 @@ private fun decodeBody(
         else -> ApiResult.Success(status, elapsed, payload)
     }
 }
+
+private fun decodeNonJson(
+    response: Response,
+    body: String,
+    elapsed: Long,
+): ApiResult =
+    when {
+        response.request.url.isChallengeBody(body) -> ApiResult.SessionChallenge(response.code, elapsed)
+        response.isSuccessful -> ApiResult.Failure(response.code, elapsed, "响应不是 JSON", FailureStage.Response)
+        else -> ApiResult.Failure(response.code, elapsed, "请求未成功", FailureStage.Http)
+    }
 
 private fun Response.failureStage(successfulStage: FailureStage): FailureStage =
     if (isSuccessful) successfulStage else FailureStage.Http

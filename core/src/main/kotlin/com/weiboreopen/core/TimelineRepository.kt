@@ -7,6 +7,7 @@ import com.weiboreopen.core.engine.MuteRule
 import com.weiboreopen.core.engine.ReverseTimelineEngine
 import com.weiboreopen.core.engine.ReverseTimelineState
 import com.weiboreopen.core.engine.TimelineEntry
+import com.weiboreopen.core.engine.canonicalStatusId
 import com.weiboreopen.core.engine.compareIds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -90,14 +91,20 @@ private data class FeedContent(
     val loading: Set<String>,
 ) {
     fun render(engine: ReverseTimelineEngine): RepositoryFeed {
+        val posts = if (overlays.isEmpty()) timeline.posts else timeline.posts.map { overlays.applyTo(it) }
         val filtered =
             ContentFilterEngine.filterFeed(
-                timeline.posts.map { overlays.applyTo(it) },
+                posts,
                 rules,
                 hidden,
                 preferences.filterAds,
             )
-        val gaps = timeline.gaps.map { it.copy(isLoading = it.gapId in loading) }
+        val gaps =
+            if (loading.isEmpty() || timeline.gaps.isEmpty()) {
+                timeline.gaps
+            } else {
+                timeline.gaps.map { it.copy(isLoading = it.gapId in loading) }
+            }
         return RepositoryFeed(
             entries = engine.buildDisplayList(filtered.visiblePosts, gaps, preferences.sortOrder),
             preferences = preferences,
@@ -128,6 +135,7 @@ internal class TimelineRepository(
             val engine = ReverseTimelineEngine(feedKey)
             var previous: FeedContent? = null
             var rendered: RepositoryFeed? = null
+            var anchorLookup: Map<String, Int> = emptyMap()
             emitAll(
                 combine(
                     cache.observe(feedKey),
@@ -137,12 +145,25 @@ internal class TimelineRepository(
                     loadingGaps,
                 ) { snapshot, rules, hidden, overlays, loading ->
                     val content = FeedContent(snapshot.timeline, snapshot.preferences, rules, hidden, overlays, loading)
-                    val feed = rendered?.takeIf { content == previous } ?: content.render(engine)
+                    val feed =
+                        rendered?.takeIf { content == previous } ?: content.render(engine).also { built ->
+                            val lookup = HashMap<String, Int>(built.entries.size)
+                            built.entries.forEachIndexed { idx, entry ->
+                                if (entry is TimelineEntry.Post) {
+                                    lookup.putIfAbsent(canonicalStatusId(entry.status.id), idx)
+                                }
+                            }
+                            anchorLookup = lookup
+                        }
                     previous = content
                     rendered = feed
+                    val anchorIndex =
+                        snapshot.anchor
+                            ?.takeIf { it.feedKey == feedKey }
+                            ?.let { anchorLookup[canonicalStatusId(it.anchorStatusId)] }
                     feed.copy(
                         anchor = snapshot.anchor,
-                        anchorIndex = snapshot.anchor?.let { engine.resolveAnchorIndex(feed.entries, it) },
+                        anchorIndex = anchorIndex,
                     )
                 },
             )

@@ -68,6 +68,7 @@ import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.ui.components.CapsuleInputDecoration
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIconButton
+import com.weiboreopen.app.ui.components.WeiboSingleLineText
 import com.weiboreopen.core.Emoji
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -87,7 +88,8 @@ fun ComposeSheet(
 ) {
     var editor by
         rememberSaveable(state.mode, state.draftId, stateSaver = TextFieldValue.Saver) {
-            mutableStateOf(TextFieldValue(state.text, TextRange(state.text.length)))
+            val cursor = if (state.initialCursorAtStart) 0 else state.text.length
+            mutableStateOf(TextFieldValue(state.text, TextRange(cursor)))
         }
     var importingImages by remember { mutableStateOf(false) }
     var importWarning by remember { mutableStateOf<String?>(null) }
@@ -198,13 +200,11 @@ private fun ComposeHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SocialIconButton(SocialGlyph.Back, close, label = "取消", enabled = !frozen, tint = colors.textPrimary)
-        Text(
+        WeiboSingleLineText(
             state.mode.title(),
             modifier = Modifier.weight(1f),
             color = colors.textPrimary,
             style = WeiboTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         if (newPost && onOpenDraftBox != null) {
             WeiboButton(

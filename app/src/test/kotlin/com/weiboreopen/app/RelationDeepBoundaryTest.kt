@@ -284,9 +284,9 @@ private class DeepRelationResponses : Dispatcher() {
                 notFollowing.remove(id)
                 json("""{"ok":1,"data":{"user":${user(id)}}}""")
             }
-            "/ajax/friendships/destroy" -> {
+            "/ajax/friendships/destory" -> {
                 val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
-                val id = body.getValue("friend_uid").jsonPrimitive.content
+                val id = body.getValue("uid").jsonPrimitive.content
                 unfollows += id
                 if (remaining.remove(id)) {
                     json("""{"ok":1,"data":{"user":${user(id, false)}}}""")

@@ -1,6 +1,7 @@
 package com.weiboreopen.app.media
 
 import android.content.pm.ActivityInfo
+import androidx.compose.runtime.Immutable
 import com.weiboreopen.core.PictureFocus
 
 internal const val MINIMUM_ZOOM = 1f
@@ -140,3 +141,13 @@ internal fun clampPan(
         y = if (yLimit > 0f) offset.y.coerceIn(-yLimit, yLimit) else 0f,
     )
 }
+
+/** Metadata for the selected image tier or video cover, indexed by the mixed list. */
+@Immutable
+data class MediaPreviewMetadata(
+    val width: Int? = null,
+    val height: Int? = null,
+    val alreadyCropped: Boolean = false,
+    val isGif: Boolean = false,
+    val durationMs: Long? = null,
+)

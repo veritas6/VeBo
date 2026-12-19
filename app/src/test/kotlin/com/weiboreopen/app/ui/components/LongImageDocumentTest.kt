@@ -64,10 +64,10 @@ class LongImageDocumentTest {
 
         val twoByTwo =
             listOf(
-                TileRect(0, 10, 44, 54, centerCrop = true),
-                TileRect(56, 10, 100, 54, centerCrop = true),
-                TileRect(0, 66, 44, 110, centerCrop = true),
-                TileRect(56, 66, 100, 110, centerCrop = true),
+                TileRect(0, 10, 47, 57, centerCrop = true),
+                TileRect(53, 10, 100, 57, centerCrop = true),
+                TileRect(0, 63, 47, 110, centerCrop = true),
+                TileRect(53, 63, 100, 110, centerCrop = true),
             )
         assertEquals(twoByTwo.take(2), computeImageTileRects(2, 100, 10))
         assertEquals(twoByTwo, computeImageTileRects(4, 100, 10))
@@ -77,7 +77,9 @@ class LongImageDocumentTest {
         assertEquals(threeGrid[0].top, threeGrid[2].top)
         assertTrue(threeGrid.all(TileRect::centerCrop))
 
-        val nineGrid = computeImageTileRects(9, 952, 100, gap = 12)
+        val nineGrid = computeImageTileRects(9, 952, 100)
+        assertEquals(6, nineGrid[1].left - nineGrid[0].right)
+        assertEquals(6, nineGrid[3].top - nineGrid[0].bottom)
         assertEquals(9, nineGrid.size)
         assertEquals(3, nineGrid.map { it.top }.distinct().size)
         assertEquals(3, nineGrid.map { it.left }.distinct().size)

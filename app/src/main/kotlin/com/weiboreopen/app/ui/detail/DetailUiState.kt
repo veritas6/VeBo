@@ -64,6 +64,9 @@ data class SubFloorUiState(
     val loading: Boolean = false,
     val error: String? = null,
     val hasMore: Boolean = false,
+    val targetReplyId: String? = null,
+    val targetPreview: CommentItem? = null,
+    val targetLocated: Boolean = false,
 )
 
 @Immutable
@@ -87,6 +90,7 @@ data class DetailUiState(
     val editHistory: List<StatusEditRevision>? = null,
     val editHistoryLoading: Boolean = false,
     val editHistoryError: String? = null,
+    val hasMoreEditHistory: Boolean = false,
     val quickReplyDraft: DraftPost? = null,
     val quickReplyReady: Boolean = false,
 ) {

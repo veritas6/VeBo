@@ -47,14 +47,19 @@ import com.weiboreopen.core.RichText
 import com.weiboreopen.core.Status
 import com.weiboreopen.core.UnreadSummary
 import com.weiboreopen.core.WeiboResult
+import com.weiboreopen.core.WeiboShortLinkResolver
 import com.weiboreopen.core.engine.FeedReadAnchor
 import com.weiboreopen.core.engine.MuteRule
 import com.weiboreopen.core.engine.MuteRuleType
+import com.weiboreopen.core.extractWeiboStatusId
+import com.weiboreopen.core.isWeiboShortLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
@@ -237,6 +242,9 @@ internal class AppWorkspace(
     val localChanges = mutableStateMapOf<String, Status>()
     private val confirmedEngagement = mutableStateMapOf<Pair<String, StatusAction>, Boolean>()
     val specialFollows = mutableStateMapOf<String, Boolean>()
+    internal val pendingSpecialFollows = mutableSetOf<String>()
+    val blockedUsers = mutableStateMapOf<String, Boolean>()
+    internal val pendingBlocks = mutableStateMapOf<String, Boolean>()
     private val engagementWrites = mutableSetOf<Pair<String, StatusAction>>()
     private var reflectedPublications = 0
     val cardItems = LruCache<Pair<Status, EmojiCatalog?>, StatusCardItem>(CARD_CACHE_SIZE)
@@ -252,12 +260,16 @@ internal class AppWorkspace(
     val restoredFeeds = mutableSetOf<String>()
     private val visitedFeeds = mutableSetOf<String>()
     private val authors = ConcurrentHashMap<String, String>()
+    private val shortLinkResolver = WeiboShortLinkResolver(source.api.loopbackOrigin)
+    private var pendingLinkJob: Job? = null
 
     fun confirmRelationFollow(
         uid: String,
         following: Boolean,
     ) {
+        if (!following) specialFollows[uid] = false
         relationLists.values.forEach { it.confirmedFollow(uid, following) }
+        profilePages.values.forEach { it.confirmedFollow(uid, following) }
     }
 
     private fun createMessagePage(): MessagesStateOwner {
@@ -290,6 +302,8 @@ internal class AppWorkspace(
     }
 
     fun clear() {
+        pendingLinkJob?.cancel()
+        pendingLinkJob = null
         moreSheetPost = null
         shareSheetPost = null
         localChanges.clear()
@@ -297,6 +311,9 @@ internal class AppWorkspace(
         hidden.clear()
         pending.clear()
         specialFollows.clear()
+        pendingSpecialFollows.clear()
+        blockedUsers.clear()
+        pendingBlocks.clear()
         engagementWrites.clear()
         cardItems.evictAll()
         timelineText.evictAll()
@@ -427,7 +444,7 @@ internal class AppWorkspace(
             text =
                 RichTextActions(onTopicClick = {
                     navigate(AppPage.Search(it.trim('#')))
-                }, onUserClick = { openAuthor(it, post) }, onUrlClick = ::openLink),
+                }, onUserClick = { openAuthor(it, post) }, onUrlClick = ::openContentLink),
             onOpenDetail = { id -> post.find(id)?.let { navigate(AppPage.Detail(it)) } },
             onOpenImage = { id, index -> post.find(id)?.let { openImages(it, index) } },
             onOpenVideo = { id, index -> post.find(id)?.let { openVideo(it, index) } },
@@ -462,6 +479,46 @@ internal class AppWorkspace(
                     is WeiboResult.Success -> navigate(AppPage.Profile(result.value))
                     is WeiboResult.Failure -> notice("暂时无法打开该用户主页")
                 }
+            }
+        }
+    }
+
+    fun openContentLink(url: String) {
+        val loopback = source.api.loopbackOrigin
+        val directId = extractWeiboStatusId(url, loopback)
+        when {
+            directId != null -> openStatusByLink(directId)
+            !model.isFixtureAccountTrial && isWeiboShortLink(url, loopback) -> resolveShortLink(url)
+            else -> openLink(url)
+        }
+    }
+
+    private fun openStatusByLink(id: String) {
+        pendingLinkJob?.cancel()
+        pendingLinkJob = scope.launch { openLoadedStatus(id) }
+    }
+
+    private fun resolveShortLink(url: String) {
+        pendingLinkJob?.cancel()
+        pendingLinkJob =
+            scope.launch {
+                val statusId = shortLinkResolver.resolveStatusId(url)
+                ensureActive()
+                if (statusId != null) {
+                    openLoadedStatus(statusId)
+                } else {
+                    withContext(Dispatchers.Main.immediate) { openLink(url) }
+                }
+            }
+    }
+
+    private suspend fun openLoadedStatus(id: String) {
+        val result = repository.detail(id)
+        currentCoroutineContext().ensureActive()
+        withContext(Dispatchers.Main.immediate) {
+            when (result) {
+                is WeiboResult.Success -> navigate(AppPage.Detail(result.value))
+                is WeiboResult.Failure -> notice(result.result.userFailureMessage("暂时无法打开原微博"))
             }
         }
     }

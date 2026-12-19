@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -52,8 +52,7 @@ import com.weiboreopen.app.logFixtureImage
 import com.weiboreopen.app.observedFixtureImage
 import com.weiboreopen.core.PostMedia
 
-private val GridGap = 3.dp
-private val CellShape = RoundedCornerShape(12.dp)
+internal val MediaGridGap = 2.dp
 private const val WIDESCREEN = 16f / 9f
 private const val SINGLE_MAX_WIDTH_DP = 360f
 private const val SINGLE_PORTRAIT_MAX_HEIGHT_DP = 196f
@@ -107,10 +106,10 @@ fun MediaGrid(
 
     Column(
         modifier = modifier.then(singleTileWidth(tiles.singleOrNull()?.media)),
-        verticalArrangement = Arrangement.spacedBy(GridGap),
+        verticalArrangement = Arrangement.spacedBy(MediaGridGap),
     ) {
         for (row in rows) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GridGap)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MediaGridGap)) {
                 for (tile in row) {
                     key(tile.mediaIndex, tile.media) {
                         MediaGridTile(
@@ -165,8 +164,8 @@ private fun MediaGridTile(
                 .aspectRatio(aspect)
                 .then(admission.modifier)
                 .thumbnailBounds(thumbnail)
-                .clip(CellShape)
-                .border(0.5.dp, LocalWeiboColors.current.borderSubtle, CellShape)
+                .clip(RectangleShape)
+                .border(0.5.dp, LocalWeiboColors.current.borderSubtle, RectangleShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .clickable(onClickLabel = tile.actionLabel, role = Role.Button, onClick = onClick),
     ) {

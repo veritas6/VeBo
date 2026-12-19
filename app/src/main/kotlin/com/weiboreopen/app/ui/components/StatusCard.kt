@@ -52,7 +52,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalReaderStyle
@@ -209,9 +208,7 @@ private fun FeedTwoColumnStatus(
             Modifier
                 .widthIn(min = 40.dp, max = 40.dp)
                 .heightIn(min = 48.dp)
-                .clickable(enabled = layout.enabled, onClickLabel = "打开作者主页") {
-                    actions.text.onUserClick(item.author.id.ifBlank { item.author.name })
-                },
+                .authorLink(item.author, actions.text, layout.enabled),
             contentAlignment = Alignment.TopCenter,
         ) {
             RingedAuthorAvatar(item.author, 40.dp, Modifier.padding(top = 2.dp).alpha(layout.textAlpha))
@@ -278,6 +275,13 @@ private fun StatusPostBody(
     }
 }
 
+private fun Modifier.authorLink(
+    author: Author,
+    actions: RichTextActions,
+    enabled: Boolean,
+): Modifier =
+    clickable(enabled = enabled, onClickLabel = "打开作者主页") { actions.onUserClick(author.id.ifBlank { author.name }) }
+
 @Composable
 private fun FeedAuthorHeaderRow(
     item: StatusCardItem,
@@ -301,28 +305,23 @@ private fun FeedAuthorHeaderRow(
                 .weight(1f)
                 .wrapContentWidth(Alignment.Start)
                 .alpha(textAlpha)
-                .clickable(enabled = enabled, onClickLabel = "打开作者主页") {
-                    actions.text.onUserClick(item.author.id.ifBlank { item.author.name })
-                }.padding(vertical = 2.dp),
+                .authorLink(item.author, actions.text, enabled)
+                .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
+            WeiboSingleLineText(
                 item.author.name,
-                Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f, fill = false),
                 color = colors.textPrimary,
                 style = WeiboTypography.bodyPrimary.copy(fontWeight = FontWeight.Bold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             AuthorBadges(item.author)
             if (inlineMeta.isNotEmpty()) {
-                Text(
+                WeiboSingleLineText(
                     "· $inlineMeta",
                     color = colors.textTertiary,
                     style = WeiboTypography.tabularCaption,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -386,7 +385,7 @@ internal fun InlineAction(
     onClick: () -> Unit,
 ) {
     val colors = LocalWeiboColors.current
-    Text(
+    WeiboSingleLineText(
         text = label,
         modifier =
             modifier
@@ -397,8 +396,6 @@ internal fun InlineAction(
                 ).padding(vertical = 2.dp),
         color = if (enabled) colors.accent else colors.textTertiary,
         style = WeiboTypography.labelMedium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -427,9 +424,7 @@ private fun StatusAuthorLine(
                     min = 36.dp,
                     max = 36.dp,
                 ).heightIn(min = 48.dp)
-                .clickable(enabled = enabled, onClickLabel = "打开作者主页") {
-                    actions.text.onUserClick(item.author.id.ifBlank { item.author.name })
-                },
+                .authorLink(item.author, actions.text, enabled),
             contentAlignment = Alignment.CenterStart,
         ) {
             RingedAuthorAvatar(item.author, 36.dp, Modifier.alpha(textAlpha))
@@ -439,20 +434,12 @@ private fun StatusAuthorLine(
                 .weight(1f)
                 .heightIn(min = WeiboSpacing.minTouchTarget)
                 .alpha(textAlpha)
-                .clickable(enabled = enabled, onClickLabel = "打开作者主页") {
-                    actions.text.onUserClick(item.author.id.ifBlank { item.author.name })
-                },
+                .authorLink(item.author, actions.text, enabled),
             verticalArrangement = Arrangement.Center,
         ) {
             AuthorName(item.author)
             if (metadata.isNotEmpty()) {
-                Text(
-                    metadata,
-                    color = colors.textTertiary,
-                    style = WeiboTypography.tabularCaption,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                WeiboSingleLineText(metadata, color = colors.textTertiary, style = WeiboTypography.tabularCaption)
             }
         }
         if (showMenu) StatusMenu(item, actions, enabled)
@@ -463,13 +450,11 @@ private fun StatusAuthorLine(
 private fun AuthorName(author: Author) {
     val colors = LocalWeiboColors.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
+        WeiboSingleLineText(
             author.name,
-            Modifier.weight(1f, fill = false),
+            modifier = Modifier.weight(1f, fill = false),
             color = colors.textPrimary,
             style = WeiboTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         AuthorBadges(author)
     }
@@ -624,13 +609,11 @@ private fun QuoteAuthorLine(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
+        WeiboSingleLineText(
             text = "@${author.name}",
             modifier = Modifier.weight(1f, fill = false),
             color = colors.accent,
             style = WeiboTypography.labelMedium.copy(fontWeight = FontWeight.Medium),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         AuthorBadges(author)
     }

@@ -29,17 +29,30 @@ private typealias Decoder = (Response, Long, List<Session>) -> ApiResult
 private typealias Waiter = CancellableContinuation<ApiResult>
 
 private val interactiveReads = setOf("/ajax/statuses/show", "/ajax/statuses/longtext", "/ajax/statuses/buildComments")
+private val relationOrderedPaths =
+    setOf(
+        "/ajax/search/users",
+        "/ajax/side/search",
+        "/ajax/profile/createGroup",
+        "/ajax/profile/updateGroup",
+        "/ajax/profile/destroyGroup",
+        "/ajax/profile/setGroup",
+        "/ajax/profile/getGroupList",
+        "/ajax/statuses/filterUser",
+        "/ajax/statuses/deleteFilters",
+    )
 
 private class Exchange(
     val request: Request,
     val decode: Decoder,
+    val writeGeneration: Long,
 ) {
     val interactive = request.body != null || request.url.encodedPath in interactiveReads
     val orderedGroup =
         when {
             "/direct_messages/" in request.url.encodedPath -> "conversation"
             request.url.encodedPath.startsWith("/ajax/friendships/") -> "relations"
-            request.url.encodedPath in setOf("/ajax/search/users", "/ajax/side/search") -> "relations"
+            request.url.encodedPath in relationOrderedPaths -> "relations"
             else -> null
         }
     val waiters = mutableListOf<Waiter>()
@@ -68,6 +81,7 @@ internal class AjaxScheduler(
     private var active = session.takeIf { online }
     private val cookieVersions = mutableMapOf<String, Long>()
     private var sequence = 0L
+    private var writeGeneration = 0L
     private val pending = mutableListOf<Exchange>()
     private val running = mutableListOf<Exchange>()
     private val interval = if (online) minIntervalMs.milliseconds else Duration.ZERO
@@ -93,7 +107,8 @@ internal class AjaxScheduler(
                 if (refusal != null) {
                     waiter.resume(refusal)
                 } else {
-                    val exchange = joinable(request) ?: Exchange(request, decode).also(pending::add)
+                    if (request.body != null) writeGeneration++
+                    val exchange = joinable(request) ?: Exchange(request, decode, writeGeneration).also(pending::add)
                     exchange.waiters.add(waiter)
                     waiter.invokeOnCancellation { unsubscribe(exchange, waiter) }
                     dispatch()
@@ -104,12 +119,18 @@ internal class AjaxScheduler(
     // A new read after a write must never reuse an earlier response, even if the URL is identical.
     private fun joinable(request: Request): Exchange? {
         if (request.method != "GET") return null
+        val currentGen = writeGeneration
         val lastWrite = pending.indexOfLast { it.request.body != null }
-        val queued = pending.drop(lastWrite + 1).find { it.shares(request) }
-        return if (queued != null || lastWrite >= 0 || running.any { it.request.body != null }) {
-            queued
-        } else {
-            running.find { it.shares(request) }
+        var queued: Exchange? = null
+        var i = lastWrite + 1
+        while (i < pending.size && queued == null) {
+            val candidate = pending[i++]
+            if (candidate.writeGeneration == currentGen && candidate.shares(request)) queued = candidate
+        }
+        return when {
+            queued != null -> queued
+            lastWrite >= 0 || running.any { it.request.body != null } -> null
+            else -> running.find { it.writeGeneration == currentGen && it.shares(request) }
         }
     }
 
@@ -213,13 +234,17 @@ internal class AjaxScheduler(
                                     (url.host == base.host || cookie.matches(base))
                             }
                         val updated = session?.withRefreshedCookies(cookies)
-                        val result =
-                            try {
-                                exchange.decode(it, elapsed, listOfNotNull(session, updated))
-                            } catch (_: IOException) {
-                                ApiResult.Failure(it.code, elapsed, "响应读取失败", FailureStage.Response)
-                            }
-                        finish(exchange, result, cookies)
+                        var result: ApiResult =
+                            ApiResult.Failure(it.code, elapsed, "响应解析失败", FailureStage.Response)
+                        var decodedOk = false
+                        try {
+                            result = exchange.decode(it, elapsed, listOfNotNull(session, updated))
+                            decodedOk = true
+                        } catch (_: IOException) {
+                            result = ApiResult.Failure(it.code, elapsed, "响应读取失败", FailureStage.Response)
+                        } finally {
+                            finish(exchange, result, if (decodedOk) cookies else emptyList())
+                        }
                     }
                 }
             },

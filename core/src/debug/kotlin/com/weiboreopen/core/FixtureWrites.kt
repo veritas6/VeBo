@@ -62,7 +62,7 @@ internal class FixtureWrites(
     ): JsonElement? =
         when (path) {
             "/ajax/friendships/create" -> follow(fields["friend_uid"], true)
-            "/ajax/friendships/destroy" -> follow(fields["friend_uid"], false)
+            "/ajax/friendships/destory" -> follow(fields["uid"], false)
             "/ajax/statuses/createFavorites" -> interact(fields["id"], favorite, true)
             "/ajax/statuses/destoryFavorites" -> interact(fields["id"], favorite, false)
             "/ajax/statuses/setLike" -> interact(fields["id"], liked, true)
@@ -318,6 +318,7 @@ internal class FixtureWrites(
     ): JsonElement? =
         uid?.takeIf { user(it) != null }?.let { key ->
             following[key] = enabled
+            if (!enabled) social.clearSpecialFollow(key)
             profile(key)
         }
 

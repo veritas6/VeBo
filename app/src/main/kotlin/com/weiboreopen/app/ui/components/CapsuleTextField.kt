@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -23,7 +22,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.WeiboColors
@@ -81,13 +79,7 @@ internal fun CapsuleInputDecoration(
         contentAlignment = Alignment.CenterStart,
     ) {
         if (placeholder != null) {
-            Text(
-                placeholder,
-                style = WeiboTypography.bodyPrimary,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            WeiboSingleLineText(placeholder, style = WeiboTypography.bodyPrimary, color = colors.textSecondary)
         }
         field()
     }

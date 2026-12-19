@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
@@ -211,3 +212,10 @@ internal fun inlineEmoji(span: TextSpan.InlineEmoji): InlineTextContent =
     InlineTextContent(Placeholder(18.sp, 18.sp, PlaceholderVerticalAlign.TextCenter)) {
         AsyncImage(model = span.url, contentDescription = span.text, modifier = Modifier.fillMaxSize())
     }
+
+@Immutable
+data class RichTextActions(
+    val onTopicClick: (String) -> Unit,
+    val onUserClick: (String) -> Unit,
+    val onUrlClick: (String) -> Unit,
+)

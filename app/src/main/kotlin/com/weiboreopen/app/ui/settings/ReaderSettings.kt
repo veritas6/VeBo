@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +32,7 @@ import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
+import com.weiboreopen.core.AvatarShape
 import com.weiboreopen.core.FontScale
 import com.weiboreopen.core.LineSpacing
 import com.weiboreopen.core.ReaderPreferences
@@ -209,17 +211,29 @@ private fun SettingsChoiceRow(
             Text(options[selected], style = WeiboTypography.caption, color = colors.textSecondary)
             SettingsChevron()
         }
-        Box(Modifier.align(Alignment.BottomEnd).size(1.dp).testTag("settings-menu-anchor-$label")) {
-            WeiboDropdownMenu(open, { open = false }) {
-                options.forEachIndexed { index, option ->
-                    DropdownMenuItem(
-                        text = { Text(if (index == selected) "✓ $option" else option) },
-                        onClick = {
-                            onSelect(index)
-                            open = false
-                        },
-                    )
-                }
+        SettingsOptions(label, options, selected, open, { open = false }) { index ->
+            onSelect(index)
+            open = false
+        }
+    }
+}
+
+@Composable
+internal fun BoxScope.SettingsOptions(
+    label: String,
+    options: List<String>,
+    selected: Int,
+    open: Boolean,
+    onDismiss: () -> Unit,
+    onClick: (Int) -> Unit,
+) {
+    Box(Modifier.align(Alignment.BottomEnd).size(1.dp).testTag("settings-menu-anchor-$label")) {
+        WeiboDropdownMenu(open, onDismiss) {
+            options.forEachIndexed { index, option ->
+                DropdownMenuItem(
+                    text = { Text(if (index == selected) "✓ $option" else option) },
+                    onClick = { onClick(index) },
+                )
             }
         }
     }
@@ -231,4 +245,23 @@ internal fun PreferenceLabel(
     modifier: Modifier = Modifier,
 ) {
     Text(text, modifier = modifier, style = WeiboTypography.labelMedium, color = LocalWeiboColors.current.textPrimary)
+}
+
+@Composable
+internal fun AppearanceCustomizationSettings(
+    preferences: ReaderPreferences,
+    onAction: (SettingsAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SettingsSection("头像样式", modifier) {
+        MagneticSegmentedControl(
+            labels = AvatarShape.entries.map { it.label },
+            selectedIndex = preferences.mediaReading.avatarShape.ordinal,
+            onSelect = { index ->
+                onAction(
+                    SettingsAction.UpdateMediaReadingPreferences { it.copy(avatarShape = AvatarShape.entries[index]) },
+                )
+            },
+        )
+    }
 }

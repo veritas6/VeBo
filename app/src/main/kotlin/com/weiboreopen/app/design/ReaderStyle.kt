@@ -1,14 +1,33 @@
 package com.weiboreopen.app.design
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.text.TextStyle
+import com.weiboreopen.app.Appearance
 import com.weiboreopen.core.FeedReadingPreferences
 import com.weiboreopen.core.FontScale
 import com.weiboreopen.core.LineSpacing
 import com.weiboreopen.core.MediaReadingPreferences
+import com.weiboreopen.core.ReaderPreferences
+
+@Composable
+internal fun Appearance.isDark(): Boolean =
+    when (this) {
+        Appearance.System -> isSystemInDarkTheme()
+        Appearance.Light -> false
+        Appearance.Dark -> true
+    }
+
+@Composable
+internal fun rememberReaderStyle(prefs: ReaderPreferences): ReaderStyle =
+    remember(prefs) {
+        ReaderStyle(prefs.fontScale, prefs.lineSpacing, prefs.longPressToLike, prefs.mediaReading, prefs.feedReading)
+    }
 
 @Immutable
 data class ReaderStyle(

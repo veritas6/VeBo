@@ -22,48 +22,26 @@ internal fun Session.loginCookie(): String? =
 
 internal val M0State.canReadTimeline: Boolean get() = !online || loggedIn
 
-internal fun M0State.withoutSession(busy: Boolean): M0State =
-    if (online) {
-        copy(
-            loggedIn = false,
-            busy = busy,
-            readResults = emptyList(),
-            writeResults = emptyList(),
-            posts = emptyList(),
-            videos = emptyList(),
-            captureCount = 0,
-            message = null,
-        )
-    } else {
-        copy(loggedIn = false, busy = busy, message = null)
-    }
+internal fun M0State.withoutSession(busy: Boolean): M0State {
+    val base = if (online) resetProbes() else this
+    return base.copy(loggedIn = false, busy = busy, message = null)
+}
 
 internal fun M0State.afterAccountTransition(
     online: Boolean,
     loggedIn: Boolean,
     accounts: List<AccountSummary>,
-): M0State =
-    if (online && !this.online) {
-        copy(
-            online = true,
-            busy = false,
-            loggedIn = loggedIn,
-            accounts = accounts,
-            message = null,
-            readResults = emptyList(),
-            writeResults = emptyList(),
-            posts = emptyList(),
-            videos = emptyList(),
-            captureCount = 0,
-        )
-    } else {
-        copy(
-            online = online,
-            busy = false,
-            loggedIn = loggedIn,
-            accounts = accounts,
-        )
-    }
+): M0State {
+    val enteringOnline = online && !this.online
+    val base = if (enteringOnline) resetProbes() else this
+    return base.copy(
+        online = online,
+        busy = false,
+        loggedIn = loggedIn,
+        accounts = accounts,
+        message = if (enteringOnline) null else message,
+    )
+}
 
 internal fun isPlaceholderAccountName(name: String?): Boolean =
     name.isNullOrBlank() || name == LEGACY_ACCOUNT_PLACEHOLDER || name == DEFAULT_ACCOUNT_FALLBACK

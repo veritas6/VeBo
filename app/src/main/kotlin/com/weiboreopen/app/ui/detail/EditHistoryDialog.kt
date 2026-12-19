@@ -1,5 +1,6 @@
 package com.weiboreopen.app.ui.detail
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -10,6 +11,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.weiboreopen.app.design.LocalReaderStyle
@@ -34,9 +36,17 @@ fun EditHistoryDialog(
     onDismiss: () -> Unit,
     error: String? = null,
     onRetry: () -> Unit = {},
+    onLoadMore: (() -> Unit)? = null,
 ) {
     val colors = LocalWeiboColors.current
-    val ordered = remember(revisions) { revisions.sortedBy { it.version } }
+    val ordered =
+        remember(revisions) {
+            if (revisions.isNotEmpty() && revisions.all { it.version != null }) {
+                revisions.sortedBy { it.version }
+            } else {
+                revisions
+            }
+        }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("编辑记录", style = WeiboTypography.titleMedium) },
@@ -50,6 +60,13 @@ fun EditHistoryDialog(
                     loading -> WeiboLoadingSkeleton(label = "正在加载编辑记录")
                     error != null -> WeiboErrorState(error, onRetry)
                     ordered.isEmpty() -> WeiboEmptyState("还没有编辑记录")
+                    onLoadMore != null ->
+                        Box(
+                            Modifier.fillMaxWidth().padding(top = WeiboSpacing.small),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WeiboButton("加载更多", onLoadMore, variant = WeiboButtonVariant.Tonal)
+                        }
                 }
             }
         },
@@ -67,8 +84,14 @@ private fun RevisionEntry(revision: StatusEditRevision) {
     val colors = LocalWeiboColors.current
     Column(Modifier.fillMaxWidth().padding(vertical = WeiboSpacing.medium)) {
         val timestamp = revision.editedAt?.let(revisionTimeFormat::format)
+        val header =
+            when {
+                revision.isVisibilityChange -> listOfNotNull("可见范围变更", timestamp).joinToString(" · ")
+                revision.version != null -> listOfNotNull("版本 ${revision.version}", timestamp).joinToString(" · ")
+                else -> timestamp ?: "历史版本"
+            }
         Text(
-            listOfNotNull("版本 ${revision.version}", timestamp).joinToString(" · "),
+            header,
             style = WeiboTypography.tabularCaption,
             color = colors.textSecondary,
         )

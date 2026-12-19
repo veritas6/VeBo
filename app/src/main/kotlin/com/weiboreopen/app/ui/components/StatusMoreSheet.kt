@@ -12,10 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -34,7 +31,6 @@ import com.weiboreopen.app.design.WeiboButtonVariant
 import com.weiboreopen.app.design.WeiboDestructiveDialog
 import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboRadius
-import com.weiboreopen.app.design.WeiboSheetDragHandle
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.core.PostVisibility
@@ -153,23 +149,13 @@ internal fun StatusMoreContent(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun StatusSheetFrame(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val colors = LocalWeiboColors.current
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        modifier = modifier.testTag("status-sheet"),
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.glassSheet,
-        contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = WeiboRadius.sheet, topEnd = WeiboRadius.sheet),
-        dragHandle = { WeiboSheetDragHandle() },
-    ) { content() }
+    WeiboGlassSheet(onDismiss, modifier.testTag("status-sheet"), content)
 }
 
 private data class MoreEntry(

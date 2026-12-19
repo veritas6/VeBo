@@ -25,12 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.WeiboAdaptiveContainer
 import com.weiboreopen.app.design.WeiboButton
@@ -40,9 +37,10 @@ import com.weiboreopen.app.design.WeiboHairlineDivider
 import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
+import com.weiboreopen.app.ui.components.AccountAvatar
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIconButton
-import com.weiboreopen.app.ui.components.rememberAvatarRequest
+import com.weiboreopen.app.ui.components.WeiboSingleLineText
 import com.weiboreopen.core.AccountSummary
 
 // The public callback signature is part of the settings navigation contract.
@@ -210,14 +208,16 @@ private fun AccountRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.avatarGap),
             ) {
-                AccountAvatar(account)
+                AccountAvatar(
+                    account,
+                    highlightActive = true,
+                    initialStyle = WeiboTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
+                    WeiboSingleLineText(
                         account.displayName,
                         style = WeiboTypography.bodyPrimary.copy(fontWeight = FontWeight.Bold),
                         color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (account.active) {
                         Text(
@@ -258,33 +258,4 @@ private fun AccountRowActions(
         label = "移除账号 ${account.displayName}",
         tint = colors.danger,
     )
-}
-
-@Composable
-private fun AccountAvatar(
-    account: AccountSummary,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalWeiboColors.current
-    Box(
-        modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(if (account.active) colors.accentSurface else colors.surfaceElevated),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            account.displayName.take(1).ifBlank { "?" },
-            style = WeiboTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = if (account.active) colors.accent else colors.textSecondary,
-        )
-        if (!account.avatarUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = rememberAvatarRequest(account.avatarUrl),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        }
-    }
 }

@@ -23,26 +23,53 @@ private val mediaCredentials =
     listOf("Cookie", "Cookie2", "Authorization", "Proxy-Authorization", "X-XSRF-TOKEN", "XSRF-TOKEN")
 private val redirectAuthority = Regex("""^(?:[a-z][a-z0-9+.-]*:)?/{2,}([^/?#]*)""", RegexOption.IGNORE_CASE)
 
+@Volatile
+private var cachedLoopbackPair: Pair<String, HttpUrl?>? = null
+
+internal fun httpCandidate(raw: String?): String? {
+    val trimmed = raw?.trim().orEmpty()
+    return when {
+        trimmed.startsWith("//") -> "https:$trimmed"
+        trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true) -> trimmed
+        else -> null
+    }
+}
+
+internal fun parseLoopbackOrigin(loopbackOrigin: String?): HttpUrl? {
+    val origin = loopbackOrigin?.takeIf(String::isNotEmpty) ?: return null
+    val cached = cachedLoopbackPair
+    return if (cached != null && cached.first == origin) {
+        cached.second
+    } else {
+        origin.toHttpUrlOrNull().also { cachedLoopbackPair = origin to it }
+    }
+}
+
 internal fun mediaUrl(
     raw: String?,
     loopbackOrigin: String? = null,
 ): String? {
     val value = raw?.trim().orEmpty()
-    val url =
+    val candidate =
         when {
+            value.isEmpty() -> null
             value.startsWith("//") -> "https:$value"
-            value.startsWith('/') && loopbackOrigin != null -> "$loopbackOrigin$value"
-            else -> value
-        }.toHttpUrlOrNull() ?: return null
+            value.startsWith('/') -> loopbackOrigin?.let { "$it$value" }
+            else -> httpCandidate(value)
+        }
+    val url = candidate?.toHttpUrlOrNull()?.takeUnless(HttpUrl::hasUserInfo) ?: return null
     return when {
-        url.hasUserInfo() -> null
-        url.isMediaLoopback(loopbackOrigin?.toHttpUrlOrNull()) -> url.toString()
+        url.isMediaLoopback(parseLoopbackOrigin(loopbackOrigin)) -> url.toString()
         url.host.isWeiboMediaHost() ->
-            url
-                .newBuilder()
-                .scheme("https")
-                .build()
-                .toString()
+            if (url.isHttps) {
+                url.toString()
+            } else {
+                url
+                    .newBuilder()
+                    .scheme("https")
+                    .build()
+                    .toString()
+            }
         else -> null
     }
 }
@@ -127,8 +154,9 @@ private fun String.isWeiboMediaHost(): Boolean =
         endsWith(".weibocdn.com")
 
 private fun HttpUrl.isMediaLoopback(origin: HttpUrl?): Boolean =
-    host in setOf("127.0.0.1", "10.0.2.2") &&
-        host == origin?.host &&
+    origin != null &&
+        (host == "127.0.0.1" || host == "10.0.2.2") &&
+        host == origin.host &&
         scheme == origin.scheme &&
         port == origin.port
 

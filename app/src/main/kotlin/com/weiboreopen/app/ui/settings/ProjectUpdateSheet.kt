@@ -6,13 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -20,17 +16,15 @@ import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.WeiboButton
 import com.weiboreopen.app.design.WeiboButtonVariant
 import com.weiboreopen.app.design.WeiboHairlineDivider
-import com.weiboreopen.app.design.WeiboRadius
-import com.weiboreopen.app.design.WeiboSheetDragHandle
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
+import com.weiboreopen.app.ui.components.WeiboGlassSheet
 import java.util.Locale
 
 private const val MAX_NOTE_LINES = 6
 private const val BYTES_IN_MB = 1_048_576.0
 private const val PERCENT = 100
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProjectUpdateSheet(
     project: ProjectUi,
@@ -42,18 +36,12 @@ internal fun ProjectUpdateSheet(
         UpdatePhase.Idle, UpdatePhase.Checking, UpdatePhase.Current, UpdatePhase.Failed -> return
         else -> Unit
     }
-    val colors = LocalWeiboColors.current
     val submit = { command: ProjectCommand -> onAction(SettingsAction.Project(command)) }
-    ModalBottomSheet(
-        onDismissRequest = {
+    WeiboGlassSheet(
+        onDismiss = {
             submit(if (phase == UpdatePhase.Downloading) ProjectCommand.Cancel else ProjectCommand.Dismiss)
         },
         modifier = modifier,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.glassSheet,
-        contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = WeiboRadius.sheet, topEnd = WeiboRadius.sheet),
-        dragHandle = { WeiboSheetDragHandle() },
     ) {
         Column(
             Modifier

@@ -73,6 +73,7 @@ import com.weiboreopen.app.ui.components.AuthorAvatar
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.app.ui.components.SocialIconButton
+import com.weiboreopen.app.ui.components.WeiboSingleLineText
 import com.weiboreopen.core.DirectMessageThread
 import com.weiboreopen.core.MessageCategory
 import com.weiboreopen.core.NotificationItem
@@ -520,12 +521,10 @@ private fun NotificationRow(
                         .clickable { onAction(MessagesAction.OpenUser(entry.actor.id)) },
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(
+                    WeiboSingleLineText(
                         entry.actor.name,
                         style = WeiboTypography.bodyPrimary.copy(fontWeight = FontWeight.Bold),
                         color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     MessageTime(entry.createdAt)
                 }
@@ -627,13 +626,11 @@ private fun ThreadRowSummary(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            WeiboSingleLineText(
                 thread.peer.name,
-                Modifier.weight(1f),
+                modifier = Modifier.weight(1f),
                 style = WeiboTypography.bodyPrimary.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             MessageTime(thread.updatedAt)
         }

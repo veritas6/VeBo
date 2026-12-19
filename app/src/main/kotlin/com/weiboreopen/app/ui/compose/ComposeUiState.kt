@@ -58,6 +58,7 @@ data class ComposeUiState(
     val declaration: ContentDeclaration = ContentDeclaration.Unselected,
     val videoDisplayName: String? = null,
     val contentWarning: Boolean = false,
+    val initialCursorAtStart: Boolean = false,
 ) {
     val characterCount: Int get() = text.codePointCount(0, text.length)
     val imageLimit: Int
@@ -221,3 +222,14 @@ internal fun ComposeUiState.insertionRange(
 
 private fun String.splitsPair(index: Int): Boolean =
     index in 1..<length && this[index - 1].isHighSurrogate() && this[index].isLowSurrogate()
+
+@Immutable
+data class ComposeSheetActions(
+    val onStateChange: (ComposeUiState) -> Unit,
+    val onDismiss: () -> Unit,
+    val onSubmit: () -> Unit,
+    val onEmojiUsed: (String) -> Unit = {},
+    val onOpenDraftBox: ((Boolean) -> Unit)? = null,
+    val restoreDraftInput: Boolean = false,
+    val onDraftInputRestored: () -> Unit = {},
+)

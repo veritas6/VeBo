@@ -15,6 +15,11 @@ interface WeiboPostDetails {
     fun detailUpdates(post: Status): Flow<WeiboResult<Status>>
 }
 
+data class ReplyFetchOptions(
+    val anchorId: String? = null,
+    val rootPictureUrls: List<String> = emptyList(),
+)
+
 interface WeiboContent {
     suspend fun detail(
         id: String,
@@ -34,6 +39,7 @@ interface WeiboContent {
         commentId: String,
         maxId: String? = null,
         order: CommentOrder = CommentOrder.Hot,
+        options: ReplyFetchOptions = ReplyFetchOptions(),
     ): WeiboResult<CommentPage>
 
     fun observeEmojis(): Flow<Map<String, Emoji>>
@@ -72,7 +78,11 @@ internal class ContentRepository(
         commentId: String,
         maxId: String?,
         order: CommentOrder,
-    ): WeiboResult<CommentPage> = api.comments(id, uid, commentId, maxId, order).parseContent(payloads::comments)
+        options: ReplyFetchOptions,
+    ): WeiboResult<CommentPage> =
+        api
+            .comments(id, uid, commentId, maxId, order, options.anchorId)
+            .parseContent { payloads.replies(it, options.rootPictureUrls) }
 
     override fun observeEmojis(): Flow<Map<String, Emoji>> = database.feedState().observeEmojis().map { it.asEmojis() }
 

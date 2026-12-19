@@ -3,15 +3,25 @@ package com.weiboreopen.core
 import com.weiboreopen.core.engine.FeedReadAnchor
 import com.weiboreopen.core.engine.FeedSortOrder
 import com.weiboreopen.core.engine.TimelineGap
+import com.weiboreopen.core.engine.canonicalStatusId
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
-internal fun Status.toEntity(): StatusEntity =
-    StatusEntity(id, text, createdAt?.toEpochMilli(), WeiboJson.encodeToString(this))
+private const val MAX_DECODED_STATUS_CACHE = 2048
+private val decodedStatusCache = ConcurrentHashMap<String, Pair<String, Status>>()
+
+internal fun Status.toEntity(): StatusEntity {
+    val canonical = withCanonicalId()
+    return StatusEntity(
+        canonical.id,
+        canonical.text,
+        canonical.createdAt?.toEpochMilli(),
+        WeiboJson.encodeToString(canonical),
+    )
+}
 
 internal fun StatusEntity.toStatus(): Status =
-    statusJson?.let { cached ->
-        runCatching { WeiboJson.decodeFromString<Status>(cached).withOwnedMedia() }.getOrNull()
-    }
+    statusJson?.let { decodeCachedStatus(id, it) }
         ?: Status(
             id,
             id,
@@ -23,9 +33,26 @@ internal fun StatusEntity.toStatus(): Status =
             null,
         )
 
+private fun decodeCachedStatus(
+    id: String,
+    json: String,
+): Status? {
+    val hit = decodedStatusCache[id]
+    return if (hit != null && hit.first == json) {
+        hit.second
+    } else {
+        runCatching { WeiboJson.decodeFromString<Status>(json).withOwnedMedia() }
+            .getOrNull()
+            ?.also { decoded ->
+                if (decodedStatusCache.size >= MAX_DECODED_STATUS_CACHE) decodedStatusCache.clear()
+                decodedStatusCache[id] = json to decoded
+            }
+    }
+}
+
 internal fun Status.samePost(other: Status): Boolean =
     id.isNotBlank() &&
-        id == other.id &&
+        canonicalStatusId(id) == canonicalStatusId(other.id) &&
         mblogId.isNotBlank() &&
         mblogId == other.mblogId &&
         (author.id.isBlank() || other.author.id.isBlank() || author.id == other.author.id)
@@ -33,48 +60,63 @@ internal fun Status.samePost(other: Status): Boolean =
 internal val Status.hasFullText: Boolean
     get() = details.isLongText && details.isLongTextExpanded && text.isNotBlank() && !isDeleted
 
+private fun Status.isOlderThan(other: Status?): Boolean =
+    other != null && !isDeleted && !other.isDeleted && sameNewerRevision(other)
+
+private fun Status.sameNewerRevision(other: Status): Boolean = samePost(other) && other.editCount > editCount
+
 internal fun Status.withPreviousArticle(previous: Status?): Status {
     val priorRevision = previous?.takeIf { !it.isDeleted && samePost(it) && editCount == it.editCount }
-    if (priorRevision == null || isDeleted) return this
-    val original = repost?.withPreviousArticle(priorRevision.repost)
-    val sameRepost = priorRevision.repost?.id == original?.id
-    val priorArticle = priorRevision.article.takeIf { sameRepost }
-    val mergedArticle = article.mergeArticle(priorArticle)
-    val priorPreview = priorRevision.linkPreview.takeIf { sameRepost }
-    val mergedPreview = if (mergedArticle == null) linkPreview.mergeLinkPreview(priorPreview) else null
-    val merged = copy(article = mergedArticle, linkPreview = mergedPreview, repost = original)
-    return merged.withLinkedPictures(priorRevision).withOwnedMedia()
+    return when {
+        isOlderThan(previous) -> requireNotNull(previous)
+        priorRevision == null || isDeleted -> this
+        else -> {
+            val original = repost?.withPreviousArticle(priorRevision.repost)
+            val sameRepost = priorRevision.repost?.id == original?.id
+            val mergedArticle = article.mergeArticle(priorRevision.article.takeIf { sameRepost })
+            val mergedPreview =
+                if (mergedArticle == null) {
+                    linkPreview.mergeLinkPreview(priorRevision.linkPreview.takeIf { sameRepost })
+                } else {
+                    null
+                }
+            copy(article = mergedArticle, linkPreview = mergedPreview, repost = original)
+                .withLinkedPictures(priorRevision)
+                .withOwnedMedia()
+        }
+    }
 }
 
 internal fun Status.withCachedLongText(cached: Status?): Status {
-    if (cached == null || !details.isLongText || hasFullText) return withPreviousArticle(cached)
-    val sameRevision = !isDeleted && cached.hasFullText && samePost(cached) && editCount == cached.editCount
+    val sameExpanded =
+        cached != null && !isDeleted && cached.hasFullText && samePost(cached) && editCount == cached.editCount
+    return when {
+        isOlderThan(cached) -> requireNotNull(cached)
+        cached == null || !details.isLongText || hasFullText -> withPreviousArticle(cached)
+        sameExpanded -> mergeExpandedFromCache(cached)
+        else -> withPreviousArticle(cached)
+    }
+}
+
+private fun Status.mergeExpandedFromCache(cached: Status): Status {
     val useCachedMedia = media.size < cached.media.size
     val mergedMedia = if (useCachedMedia) cached.media.map { it.preferringFreshLivePhoto(media) } else media
-    return if (sameRevision) {
-        val sameRepost = cached.repost?.id == repost?.id
-        val mergedArticle = article.mergeArticle(cached.article.takeIf { sameRepost })
-        val mergedPreview =
-            if (mergedArticle == null) {
-                linkPreview.mergeLinkPreview(cached.linkPreview.takeIf { sameRepost })
-            } else {
-                null
-            }
-        copy(
-            article = mergedArticle,
-            linkPreview = mergedPreview,
-            repost = cached.repost?.takeIf { it.isDeleted } ?: repost?.withPreviousArticle(cached.repost),
-            text = cached.text,
-            textIsRaw = cached.textIsRaw,
-            details = details.copy(isLongTextExpanded = true),
-            media = mergedMedia,
-            mediaMeta = if (useCachedMedia) cached.mediaMeta else mediaMeta,
-            urlCards = (urlCards + cached.urlCards).distinctBy(UrlCard::url),
-            pictureLinks = if (useCachedMedia) cached.pictureLinks else pictureLinks,
-        ).withLinkedPictures(if (useCachedMedia) this else cached).withOwnedMedia()
-    } else {
-        withPreviousArticle(cached)
-    }
+    val sameRepost = cached.repost?.id == repost?.id
+    val mergedArticle = article.mergeArticle(cached.article.takeIf { sameRepost })
+    val mergedPreview =
+        if (mergedArticle == null) linkPreview.mergeLinkPreview(cached.linkPreview.takeIf { sameRepost }) else null
+    return copy(
+        article = mergedArticle,
+        linkPreview = mergedPreview,
+        repost = cached.repost?.takeIf { it.isDeleted } ?: repost?.withPreviousArticle(cached.repost),
+        text = cached.text,
+        textIsRaw = cached.textIsRaw,
+        details = details.copy(isLongTextExpanded = true),
+        media = mergedMedia,
+        mediaMeta = if (useCachedMedia) cached.mediaMeta else mediaMeta,
+        urlCards = (urlCards + cached.urlCards).distinctBy(UrlCard::url),
+        pictureLinks = if (useCachedMedia) cached.pictureLinks else pictureLinks,
+    ).withLinkedPictures(if (useCachedMedia) this else cached).withOwnedMedia()
 }
 
 private fun PostMedia.preferringFreshLivePhoto(freshMedia: List<PostMedia>): PostMedia {

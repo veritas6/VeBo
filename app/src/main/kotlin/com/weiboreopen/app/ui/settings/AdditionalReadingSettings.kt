@@ -83,3 +83,23 @@ internal fun ReadingSwitch(
         WeiboSwitch(checked, onChange, modifier = Modifier.semantics { contentDescription = title })
     }
 }
+
+@Composable
+internal fun FeedDisplaySettings(
+    prefs: FeedReadingPreferences,
+    update: ((FeedReadingPreferences) -> FeedReadingPreferences) -> Unit,
+) {
+    SettingsSection("卡片操作") {
+        ReadingSwitch("显示认证标识", prefs.showVerified) { enabled -> update { it.copy(showVerified = enabled) } }
+        WeiboHairlineDivider()
+        ReadingSwitch("快速滚动定位", prefs.fastScroll) { enabled -> update { it.copy(fastScroll = enabled) } }
+        WeiboHairlineDivider()
+        ReadingSwitch("横滑详情标签栏切换", prefs.swipeDetailTabs) { enabled -> update { it.copy(swipeDetailTabs = enabled) } }
+        WeiboHairlineDivider()
+        ReadingSwitch("显示互动栏", prefs.showEngagement) { enabled -> update { it.copy(showEngagement = enabled) } }
+        if (prefs.showEngagement) {
+            WeiboHairlineDivider()
+            ReadingSwitch("互动栏显示收藏", prefs.showFavorite) { enabled -> update { it.copy(showFavorite = enabled) } }
+        }
+    }
+}

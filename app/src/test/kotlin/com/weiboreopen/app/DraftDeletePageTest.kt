@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -147,6 +148,9 @@ class DraftDeletePageTest {
                     if (opened) DraftBoxPane(back = { opened = false })
                 }
             }
+        }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("delete A").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("delete A").assertExists()
         compose.onNodeWithText("delete B").assertExists()

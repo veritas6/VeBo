@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,6 +69,7 @@ import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.design.rememberReducedMotion
 import com.weiboreopen.app.design.rememberWeiboHaptics
+import com.weiboreopen.app.media.MediaGridGap
 import com.weiboreopen.app.ui.components.CompactSearchField
 import com.weiboreopen.app.ui.components.SearchFieldStyle
 import com.weiboreopen.app.ui.components.SocialGlyph
@@ -183,7 +185,6 @@ private const val DRAG_LIFT_SCALE = 1.06f
 private const val DRAG_Z_INDEX = 10f
 private const val INDEX_BADGE_ALPHA = 0.58f
 private val PhotoTileHeight = 82.dp
-private val PhotoGridGap = 6.dp
 
 private class PhotoDragState(
     initialCount: Int,
@@ -262,15 +263,15 @@ internal fun ComposeImageGrid(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val cols = StaticSlotDragMath.COLUMNS
             val rows = (uris.size + cols - 1) / cols
-            val tileW = (maxWidth - PhotoGridGap * (cols - 1)) / cols
+            val tileW = (maxWidth - MediaGridGap * (cols - 1)) / cols
             val geometry =
                 SlotGridGeometry(
                     tileW = with(density) { tileW.toPx() },
                     tileH = with(density) { PhotoTileHeight.toPx() },
-                    gapPx = with(density) { PhotoGridGap.toPx() },
+                    gapPx = with(density) { MediaGridGap.toPx() },
                     columns = cols,
                 )
-            val gridHeight = PhotoTileHeight * rows + PhotoGridGap * (rows - 1).coerceAtLeast(0)
+            val gridHeight = PhotoTileHeight * rows + MediaGridGap * (rows - 1).coerceAtLeast(0)
             Box(Modifier.fillMaxWidth().height(gridHeight)) {
                 uris.forEachIndexed { homeIndex, uri ->
                     DraggablePhotoTile(
@@ -434,7 +435,7 @@ private fun ComposeImageThumbnail(
     Box(
         Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RectangleShape)
             .background(colors.surfaceElevated),
     ) {
         AsyncImage(uri, "已选图片 $position", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

@@ -42,7 +42,10 @@ interface WeiboStatusManagement {
         page: Int = 1,
     ): WeiboResult<UserPage>
 
-    suspend fun statusEditHistory(statusId: String): WeiboResult<List<StatusEditRevision>>
+    suspend fun statusEditHistory(
+        statusId: String,
+        page: Int = 1,
+    ): WeiboResult<EditHistoryPage>
 
     suspend fun fastRepost(statusId: String): WeiboWriteResult
 

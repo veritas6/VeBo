@@ -5,7 +5,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -96,15 +95,7 @@ private fun extractDetailLabel(
                 .takeIf(String::isNotEmpty)
     }
 
-private fun profileWebsiteUrl(raw: String?): String? =
-    raw
-        ?.let { if (it.startsWith("//")) "https:$it" else it }
-        ?.toHttpUrlOrNull()
-        ?.takeIf { it.username.isEmpty() && it.password.isEmpty() }
-        ?.newBuilder()
-        ?.scheme("https")
-        ?.build()
-        ?.toString()
+private fun profileWebsiteUrl(raw: String?): String? = raw?.let(::normalizedHttpsLink)
 
 fun WeiboPayloads.userProfileDetail(
     payload: JsonElement,

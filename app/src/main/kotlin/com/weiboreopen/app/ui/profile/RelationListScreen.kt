@@ -32,6 +32,7 @@ import com.weiboreopen.app.design.trailingFooterItem
 import com.weiboreopen.app.ui.components.AuthorAvatar
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.VerifiedBadge
+import com.weiboreopen.app.ui.components.WeiboSingleLineText
 import com.weiboreopen.app.ui.messages.MessageHeader
 import com.weiboreopen.core.Author
 import com.weiboreopen.core.UserProfile
@@ -171,13 +172,11 @@ private fun RelationName(author: Author) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
+        WeiboSingleLineText(
             author.name,
             modifier = Modifier.weight(1f, fill = false),
             style = WeiboTypography.titleMedium,
             color = LocalWeiboColors.current.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         VerifiedBadge(author.verified, verificationType = author.verificationType)
     }

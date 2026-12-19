@@ -67,7 +67,7 @@ enum class WriteAction(
 
 class WeiboAjaxClient private constructor(
     private val transport: AjaxTransport,
-    loopbackOrigin: String?,
+    val loopbackOrigin: String?,
 ) : WeiboReadEndpoints by AjaxReads(transport),
     WeiboWriteEndpoints by AjaxWrites(transport),
     WeiboSocialEndpoints by AjaxSocial(transport, loopbackOrigin) {
@@ -155,18 +155,23 @@ class WeiboAjaxClient private constructor(
         replyTo: String? = null,
         maxId: String? = null,
         order: CommentOrder = CommentOrder.Hot,
-    ) = transport.get(
-        "statuses/buildComments",
-        "id" to (replyTo ?: id),
-        "uid" to uid,
-        "flow" to order.flow,
-        "is_reload" to "1",
-        "is_show_bulletin" to "2",
-        "is_mix" to "0",
-        "count" to "20",
-        "fetch_level" to if (replyTo == null) "0" else "1",
-        "max_id" to maxId,
-    )
+        anchorId: String? = null,
+    ): ApiResult {
+        val targetAnchor = anchorId?.takeIf { replyTo != null && it.isNotBlank() }
+        return transport.get(
+            "statuses/buildComments",
+            "id" to (replyTo ?: id),
+            "uid" to uid,
+            "flow" to order.flow,
+            "is_reload" to "1",
+            "is_show_bulletin" to "2",
+            "is_mix" to if (targetAnchor != null) "1" else "0",
+            "count" to "20",
+            "fetch_level" to if (replyTo == null) "0" else "1",
+            "max_id" to maxId,
+            "anchor_id" to targetAnchor,
+        )
+    }
 
     suspend fun emoji() = transport.get("statuses/config")
 

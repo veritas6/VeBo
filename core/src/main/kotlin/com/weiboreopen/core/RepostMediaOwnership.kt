@@ -15,14 +15,36 @@ internal fun Status.withOwnedMedia(): Status {
     }
 }
 
+internal fun extractShortUrls(
+    primaryText: String,
+    htmlText: String?,
+    anchors: List<ParsedHtmlAnchor>?,
+): Set<String> =
+    buildSet {
+        RichText.linksIn(primaryText).mapNotNullTo(this) { it.second.mediaShortUrl() }
+        if (htmlText != null && htmlText != primaryText) {
+            RichText.linksIn(htmlText).mapNotNullTo(this) { it.second.mediaShortUrl() }
+        }
+        val parsedAnchors = anchors ?: htmlText?.let(::parseHtmlAnchors) ?: parseHtmlAnchors(primaryText)
+        for (anchor in parsedAnchors) {
+            if (!anchor.hasHref) continue
+            anchor.href.mediaShortUrl()?.let(::add)
+        }
+    }
+
 private fun Status.healRepost(): Status? {
     val quoted = repost?.takeUnless { it.isDeleted } ?: return repost
     val inheritedCards =
-        urlCards.filter { card ->
-            val short = card.shortUrl?.mediaShortUrl()
-            short != null &&
-                quoted.text.contains(short) &&
-                quoted.urlCards.none { it.shortUrl?.mediaShortUrl() == short }
+        if (urlCards.isEmpty()) {
+            emptyList()
+        } else {
+            val quotedShorts = extractShortUrls(quoted.text, null, null)
+            urlCards.filter { card ->
+                val short = card.shortUrl?.mediaShortUrl()
+                short != null &&
+                    short in quotedShorts &&
+                    quoted.urlCards.none { it.shortUrl?.mediaShortUrl() == short }
+            }
         }
     val merged = if (inheritedCards.isEmpty()) quoted else quoted.copy(urlCards = quoted.urlCards + inheritedCards)
     return merged.withCardPictures()
@@ -53,15 +75,20 @@ private fun Status.clearDuplicatePreviews(): Status {
 /** Backfill picture links from cached urlCards when an older cache entry predates link picture parsing. */
 private fun Status.withCardPictures(): Status {
     val candidates =
-        urlCards.mapNotNull { card ->
-            val shortKey = card.shortUrl?.mediaShortUrl()
-            val imageUrl =
-                if (shortKey != null && shortKey !in pictureLinks && text.contains(shortKey)) {
-                    pictureUrlFromLink(card.url)
-                } else {
-                    null
-                }
-            if (shortKey != null && imageUrl != null) shortKey to imageUrl else null
+        if (urlCards.isEmpty()) {
+            emptyList()
+        } else {
+            val textShorts = extractShortUrls(text, null, null)
+            urlCards.mapNotNull { card ->
+                val shortKey = card.shortUrl?.mediaShortUrl()
+                val imageUrl =
+                    if (shortKey != null && shortKey !in pictureLinks && shortKey in textShorts) {
+                        pictureUrlFromLink(card.url)
+                    } else {
+                        null
+                    }
+                if (shortKey != null && imageUrl != null) shortKey to imageUrl else null
+            }
         }
     if (candidates.isEmpty()) return this
     val extraMedia = mutableListOf<PostMedia>()

@@ -38,6 +38,7 @@ data class Author(
     val following: Boolean? = null,
     val followMe: Boolean? = null,
     val verificationTypeExt: Int? = null,
+    val specialFollow: Boolean? = null,
 ) {
     val isMutualFollow: Boolean get() = following == true && followMe == true
 }
@@ -265,6 +266,8 @@ data class UserProfile(
     val verificationType: Int? = null,
     val gender: UserGender = UserGender.Unknown,
     val remark: String? = null,
+    val specialFollow: Boolean? = null,
+    val blocked: Boolean? = null,
 )
 
 @Immutable
@@ -348,7 +351,26 @@ enum class CommentOrder(
     Latest("1"),
 }
 
+internal fun buildAuthor(
+    id: String,
+    fields: Map<String, JsonElement>,
+    loopbackOrigin: String?,
+): Author =
+    Author(
+        id,
+        fields.text("screen_name") ?: fields.text("name") ?: "微博用户",
+        mediaUrl(fields.text("avatar_hd") ?: fields.text("profile_image_url"), loopbackOrigin),
+        verified = fields.flag("verified") == true,
+        verificationType = fields.text("verified_type")?.toIntOrNull(),
+        following = fields.flag("following"),
+        followMe = fields.flag("follow_me"),
+        verificationTypeExt = fields.text("verified_type_ext")?.toIntOrNull(),
+        specialFollow = fields.flag("is_special_attention") ?: fields.flag("special_follow"),
+    )
+
+internal fun String?.normalizedCursor(): String? = this?.trim()?.takeIf { it.isNotEmpty() && it != "0" }
+
 internal fun cursor(fields: Map<String, JsonElement>): String? =
-    (fields.text("max_id") ?: fields.text("next_cursor"))?.takeUnless { it == "0" }
+    (fields.text("max_id") ?: fields.text("next_cursor")).normalizedCursor()
 
 internal val weiboDate: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE MMM dd HH:mm:ss Z yyyy", Locale.ENGLISH)

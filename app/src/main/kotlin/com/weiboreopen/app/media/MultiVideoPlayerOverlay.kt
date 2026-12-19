@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -566,7 +567,7 @@ private fun VideoClipList(state: VideoOverlayState) {
                         .size(
                             64.dp,
                             44.dp,
-                        ).clip(MaterialTheme.shapes.small)
+                        ).clip(RectangleShape)
                         .background(MediaControlsBackground),
                 contentScale = ContentScale.Crop,
             )

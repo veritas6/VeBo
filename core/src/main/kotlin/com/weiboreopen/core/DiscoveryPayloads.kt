@@ -45,20 +45,8 @@ internal object DiscoveryPayloads {
         val id = fields.text("idstr") ?: fields.text("id") ?: fields.text("uid") ?: return null
         return UserProfile(
             id = id,
-            name =
-                fields.text("screen_name")
-                    ?: fields.text("name")
-                    ?: fields.text("nick")
-                    ?: fields.text("title_sub")
-                    ?: "微博用户",
-            avatar =
-                mediaUrl(
-                    fields.text("avatar_hd")
-                        ?: fields.text("profile_image_url")
-                        ?: fields.text("avatar")
-                        ?: fields.text("pic"),
-                    loopbackOrigin,
-                ),
+            name = profileDisplayName(fields),
+            avatar = profileAvatar(fields, loopbackOrigin),
             coverUrl = mediaUrl(fields.text("cover_image_phone") ?: fields.text("cover_image"), loopbackOrigin),
             description = fields.text("description").orEmpty(),
             verifiedReason = fields.text("verified_reason"),
@@ -74,8 +62,29 @@ internal object DiscoveryPayloads {
             verificationType = fields.text("verified_type")?.toIntOrNull(),
             gender = parseGender(fields.text("gender")),
             remark = fields.text("remark"),
+            specialFollow = fields.flag("special_follow") ?: fields.flag("is_special_attention"),
+            blocked = data.flag("block") ?: fields.flag("block"),
         )
     }
+
+    private fun profileDisplayName(fields: Map<String, JsonElement>): String =
+        fields.text("screen_name")
+            ?: fields.text("name")
+            ?: fields.text("nick")
+            ?: fields.text("title_sub")
+            ?: "微博用户"
+
+    private fun profileAvatar(
+        fields: Map<String, JsonElement>,
+        loopbackOrigin: String?,
+    ): String? =
+        mediaUrl(
+            fields.text("avatar_hd")
+                ?: fields.text("profile_image_url")
+                ?: fields.text("avatar")
+                ?: fields.text("pic"),
+            loopbackOrigin,
+        )
 }
 
 internal fun Map<String, JsonElement>.count(vararg keys: String): Int =
@@ -122,10 +131,21 @@ internal fun urlCard(
     fields: Map<String, JsonElement>,
     loopbackOrigin: String?,
 ): UrlCard? {
-    val short = linkUrl(fields.text("short_url"))
-    val url =
+    val short = linkUrl(fields.text("short_url"), loopbackOrigin)
+    val direct =
         listOf("long_url", "h5_target_url", "ori_url", "page_url", "url")
-            .firstNotNullOfOrNull { linkUrl(fields.text(it)) } ?: short
+            .firstNotNullOfOrNull { key ->
+                linkUrl(fields.text(key), loopbackOrigin)
+                    ?.takeUnless { it.toHttpUrlOrNull()?.host.equals("t.cn", ignoreCase = true) }
+            }
+    val schemeStatus =
+        listOf("ori_url", "page_url", "url", "long_url", "h5_target_url")
+            .firstNotNullOfOrNull { canonicalWeiboStatusUrlFromScheme(fields.text(it)) }
+    val fallback =
+        listOf("long_url", "h5_target_url", "ori_url", "page_url", "url")
+            .firstNotNullOfOrNull { linkUrl(fields.text(it), loopbackOrigin) }
+            ?: short
+    val url = direct ?: schemeStatus ?: fallback
     return url?.let {
         UrlCard(
             fields.text("url_title") ?: fields.text("page_title") ?: fields.text("title") ?: it,
@@ -152,15 +172,31 @@ private fun String.schemeQueryParam(name: String): String? {
         }
 }
 
-private fun linkUrl(raw: String?): String? =
-    raw
-        ?.let { if (it.startsWith("//")) "https:$it" else it }
-        ?.toHttpUrlOrNull()
-        ?.takeIf { it.username.isEmpty() && it.password.isEmpty() }
-        ?.newBuilder()
-        ?.scheme("https")
-        ?.build()
-        ?.toString()
+private fun linkUrl(
+    raw: String?,
+    loopbackOrigin: String?,
+): String? {
+    val parsed =
+        httpCandidate(raw)
+            ?.toHttpUrlOrNull()
+            ?.takeIf { it.username.isEmpty() && it.password.isEmpty() }
+            ?: return null
+    val loopback = parseLoopbackOrigin(loopbackOrigin)
+    val keepLoopback =
+        loopback != null &&
+            parsed.host.equals(loopback.host, ignoreCase = true) &&
+            parsed.scheme == loopback.scheme &&
+            parsed.port == loopback.port
+    return if (keepLoopback || parsed.isHttps) {
+        parsed.toString()
+    } else {
+        parsed
+            .newBuilder()
+            .scheme("https")
+            .build()
+            .toString()
+    }
+}
 
 fun WeiboPayloads.search(payload: JsonElement): FeedPage {
     val data = payload.content

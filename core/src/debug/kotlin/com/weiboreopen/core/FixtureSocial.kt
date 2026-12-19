@@ -101,6 +101,7 @@ internal class FixtureSocial(
             "/ajax/direct_messages/contacts" -> threads()
             "/ajax/direct_messages/conversation" -> history(params)
             "/ajax/feed/allGroups" -> groups()
+            "/ajax/profile/getGroupList" -> userGroupList(params["uid"])
             else -> readPosts(path, params) ?: readUsers(path, params)
         }
 
@@ -110,7 +111,7 @@ internal class FixtureSocial(
     ): JsonElement? =
         when (path) {
             "/ajax/statuses/repostTimeline" -> reposts(params)
-            "/ajax/statuses/editHistory" -> revisions(params["id"])
+            "/ajax/statuses/editHistory" -> revisions(params)
             "/ajax/feed/discoverHot" -> hot(params)
             "/ajax/statuses/likelist" -> feed(writes.likedPosts, params)
             "/ajax/profile/searchblog" ->
@@ -143,7 +144,7 @@ internal class FixtureSocial(
                         .filter { userId(it) != params["uid"] && userId(it) !in blocked },
                     params,
                 )
-            "/ajax/blocks/blocking" -> userPage(users.filter { userId(it) in blocked }, params)
+            "/ajax/setting/getFilteredUsers" -> userPage(users.filter { userId(it) in blocked }, params)
             else -> null
         }
 
@@ -197,18 +198,26 @@ internal class FixtureSocial(
                 mapOf("retweeted_status" to target, "user" to peers.first()),
         )
 
-    private fun revisions(id: String?): JsonElement? {
-        val post = writes.post(id) ?: return null
+    private fun revisions(params: Map<String, String>): JsonElement? {
+        val post = params["mid"]?.takeIf(String::isNotBlank)?.let(writes::post) ?: return null
+        val page = params["page"]?.toIntOrNull()?.takeIf { it > 0 } ?: 1
         val rows =
             if (post.fields.count("edit_count") > 0) {
                 listOf(
-                    fixtureObject("version" to "1", "text_raw" to "合成旧版本", "edited_at" to DATE),
-                    fixtureObject("version" to "2", "text_raw" to fixtureText(post), "edited_at" to DATE),
+                    fixtureObject("text_raw" to fixtureText(post), "created_at" to DATE),
+                    fixtureObject("text_raw" to "合成旧版本", "created_at" to DATE),
                 )
             } else {
                 emptyList()
             }
-        return fixtureSuccess(JsonArray(rows))
+        val pageRows = if (page == 1) rows else emptyList()
+        return JsonObject(
+            mapOf(
+                "ok" to JsonPrimitive(1),
+                "statuses" to JsonArray(pageRows),
+                "total" to JsonPrimitive(rows.size),
+            ),
+        )
     }
 
     private fun notifications(
@@ -290,8 +299,15 @@ internal class FixtureSocial(
             "/ajax/direct_messages/send" -> send(fields)
             "/ajax/direct_messages/destroy_batch" -> deleteThread(fields)
             "/ajax/direct_messages/destroy" -> deleteMessage(fields)
-            "/ajax/friendships/special" -> specialFollow(fields)
-            "/ajax/blocks/create", "/ajax/blocks/destroy" -> toggle(fields["uid"], blocked, path.endsWith("create"))
+            "/ajax/friendships/specialAdd" -> specialFollow(fields, true)
+            "/ajax/friendships/specialDestory" -> specialFollow(fields, false)
+            "/ajax/statuses/filterUser" ->
+                if (fields["status"] == "1" && fields["interact"] == "1" && fields["follow"] == "1") {
+                    toggle(fields["uid"], blocked, true)
+                } else {
+                    null
+                }
+            "/ajax/statuses/deleteFilters" -> toggle(fields["uid"], blocked, false)
             else -> mutateGroup(path, fields)
         }
 
@@ -315,16 +331,24 @@ internal class FixtureSocial(
         return fixtureSuccess(message)
     }
 
-    private fun specialFollow(fields: Map<String, String>): JsonElement? {
-        val uid = fields["uid"]?.takeIf { writes.user(it) != null } ?: return null
-        special[uid] = fields["special"] == "1"
-        return fixtureSuccess()
+    private fun specialFollow(
+        fields: Map<String, String>,
+        enabled: Boolean,
+    ): JsonElement? {
+        val uid = fields["touid"]?.takeIf { writes.user(it) != null } ?: return null
+        special[uid] = enabled
+        return JsonObject(mapOf("ok" to JsonPrimitive(1), "result" to JsonPrimitive(true)))
+    }
+
+    fun clearSpecialFollow(uid: String) {
+        if (uid in special) special[uid] = false
     }
 
     fun decorateUser(user: JsonElement): JsonObject {
         val uid = userId(user)
         val specialField = special[uid]?.let { mapOf("special_follow" to JsonPrimitive(it)) }.orEmpty()
-        return JsonObject(relations.decorate(user) + specialField)
+        val blockField = if (uid != null && uid in blocked) mapOf("block" to JsonPrimitive(true)) else emptyMap()
+        return JsonObject(relations.decorate(user) + specialField + blockField)
     }
 
     private fun toggle(
@@ -362,6 +386,7 @@ internal class FixtureSocial(
         id: String,
         name: String,
     ) = fixtureObject(
+        "idstr" to id,
         "gid" to id,
         "name" to name,
         "type" to "20",
@@ -392,16 +417,27 @@ internal class FixtureSocial(
         }
     }
 
+    private fun userGroupList(uid: String?): JsonElement? {
+        val id = uid?.takeIf { writes.user(it) != null } ?: return null
+        val joined =
+            members.entries
+                .filter { (_, uids) -> id in uids }
+                .map { (groupId, _) ->
+                    val name = custom[groupId] ?: renamed[groupId] ?: fixtures.groups[groupId]?.name ?: groupId
+                    group(groupId, name)
+                }
+        return fixtureSuccess(JsonArray(joined))
+    }
+
     private fun mutateGroup(
         path: String,
         fields: Map<String, String>,
     ): JsonElement? =
         when (path) {
-            "/ajax/friendships/groups/create" -> createGroup(fields["name"])
-            "/ajax/friendships/groups/update" -> renameGroup(fields)
-            "/ajax/friendships/groups/destroy" -> deleteGroup(fields["list_id"])
-            "/ajax/friendships/groups/members/add", "/ajax/friendships/groups/members/destroy" ->
-                changeMember(fields, path.endsWith("add"))
+            "/ajax/profile/createGroup" -> createGroup(fields["name"])
+            "/ajax/profile/updateGroup" -> renameGroup(fields)
+            "/ajax/profile/destroyGroup" -> deleteGroup(fields["list_id"])
+            "/ajax/profile/setGroup" -> setGroupMembers(fields)
             else -> null
         }
 
@@ -435,12 +471,26 @@ internal class FixtureSocial(
         capability: (FeedGroup) -> Boolean?,
     ): Boolean = id !in deletedGroups && (id in custom || fixtures.groups[id]?.let(capability) == true)
 
-    private fun changeMember(
-        fields: Map<String, String>,
-        add: Boolean,
-    ): JsonElement? {
-        val set = members[fields["list_id"]] ?: return null
-        return toggle(fields["uid"], set, add)
+    private fun setGroupMembers(fields: Map<String, String>): JsonElement? {
+        val uids =
+            fields["uids"]
+                .orEmpty()
+                .split(',')
+                .filter(String::isNotBlank)
+        val targetIds =
+            fields["list_ids"]
+                .orEmpty()
+                .split(',')
+                .filter(String::isNotBlank)
+                .toSet()
+        val valid = uids.isNotEmpty() && uids.all { writes.user(it) != null } && targetIds.all { it in members }
+        if (!valid) return null
+        for ((groupId, set) in members) {
+            for (uid in uids) {
+                if (groupId in targetIds) set.add(uid) else set.remove(uid)
+            }
+        }
+        return fixtureSuccess(JsonObject(mapOf("result" to JsonPrimitive(true))))
     }
 
     private companion object {

@@ -52,19 +52,10 @@ interface TimelineRowsDao {
 
     @Query("SELECT * FROM FeedEntryEntity WHERE feedKey = :feedKey ORDER BY idLong DESC, statusId DESC")
     fun observeEntries(feedKey: String): Flow<List<FeedEntryEntity>>
-
-    @Query("DELETE FROM FeedEntryEntity WHERE feedKey = :feedKey AND statusId = :statusId")
-    suspend fun deleteEntry(
-        feedKey: String,
-        statusId: String,
-    )
 }
 
 @Dao
 interface FeedStateDao {
-    @Query("SELECT * FROM FeedGapEntity WHERE feedKey = :feedKey")
-    fun observeGaps(feedKey: String): Flow<List<FeedGapEntity>>
-
     @Query("DELETE FROM FeedGapEntity WHERE feedKey = :feedKey")
     suspend fun clearGaps(feedKey: String)
 
@@ -79,9 +70,6 @@ interface FeedStateDao {
 
     @Query("SELECT * FROM EmojiEntity")
     fun observeEmojis(): Flow<List<EmojiEntity>>
-
-    @Query("DELETE FROM EmojiEntity WHERE shortcode = :shortcode")
-    suspend fun deleteEmoji(shortcode: String)
 
     @Query("UPDATE FeedPreferenceEntity SET sortOrder = :sortOrder WHERE feedKey LIKE 'group:%'")
     suspend fun updateGroupSortOrder(sortOrder: String)

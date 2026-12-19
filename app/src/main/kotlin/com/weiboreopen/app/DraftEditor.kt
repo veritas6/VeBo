@@ -28,7 +28,6 @@ import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.util.UUID
 
-private const val SHARE_ID_CHARS = 8
 private const val MAX_TARGET_SUMMARY = 140
 
 internal class DraftEditor(
@@ -52,6 +51,8 @@ internal class DraftEditor(
         mode: ComposeMode,
         fresh: Boolean = false,
         draftId: String = mode.draftId,
+        initialText: String = "",
+        cursorAtStart: Boolean = false,
     ) {
         if (fresh && mode == ComposeMode.NewPost) {
             if (state.value == null) {
@@ -59,7 +60,7 @@ internal class DraftEditor(
                 mutable.value = newPostDraft()
             }
         } else {
-            openFromDraft(mode, draftId)
+            openFromDraft(mode, draftId, initialText, cursorAtStart)
         }
     }
 
@@ -108,6 +109,8 @@ internal class DraftEditor(
     private fun openFromDraft(
         mode: ComposeMode,
         id: String,
+        initialText: String = "",
+        cursorAtStart: Boolean = false,
     ) {
         if (state.value != null || loadJob?.isActive == true || id in deletingDrafts) return
         loadJob =
@@ -117,7 +120,13 @@ internal class DraftEditor(
                     if (id in deletingDrafts || state.value != null) return@withLock
                     val draft = composer.readDraft(id)
                     mutable.value =
-                        draft?.toComposeState(mode) ?: ComposeUiState(mode, draftId = id.takeIf { it != mode.draftId })
+                        draft?.toComposeState(mode)
+                            ?: ComposeUiState(
+                                mode = mode,
+                                text = initialText,
+                                draftId = id.takeIf { it != mode.draftId },
+                                initialCursorAtStart = cursorAtStart && initialText.isNotEmpty(),
+                            )
                 }
             }
     }
@@ -187,7 +196,7 @@ internal class DraftEditor(
                     .filter(String::isNotBlank)
                     .distinct()
                     .take(MAX_POST_IMAGES)
-            val draftId = "share:${shareId.take(SHARE_ID_CHARS)}"
+            val draftId = "share:$shareId"
             val initial =
                 ComposeUiState(
                     mode = ComposeMode.NewPost,
@@ -307,10 +316,26 @@ internal class DraftEditor(
 
 internal fun quickCommentDraftId(statusId: String): String = "quick-comment:$statusId"
 
+internal fun commentRepostDraftId(
+    statusId: String,
+    commentId: String,
+): String = "repost-comment:$statusId:$commentId"
+
 internal fun DraftEditor.openNewPost() = open(ComposeMode.NewPost, fresh = true)
 
 internal fun DraftEditor.openQuickComment(mode: ComposeMode.Comment) =
     open(mode, draftId = quickCommentDraftId(mode.statusId))
+
+internal fun DraftEditor.openCommentRepost(
+    mode: ComposeMode.Repost,
+    commentId: String,
+    initialText: String,
+) = open(
+    mode = mode,
+    draftId = commentRepostDraftId(mode.statusId, commentId),
+    initialText = initialText,
+    cursorAtStart = true,
+)
 
 internal suspend fun WeiboComposer.createCommentFromDraft(
     state: ComposeUiState,
@@ -396,4 +421,8 @@ internal val ComposeUiState.attachmentUris: List<String> get() = imageUris + lis
 
 internal val DraftPost.attachmentUris: List<String> get() = imageUris + listOfNotNull(videoUri)
 
-internal fun Status.targetSummary(): String = RichText.plainText(text, textIsRaw).take(MAX_TARGET_SUMMARY)
+internal fun Status.targetSummary(): String {
+    val plain = RichText.plainText(text, textIsRaw)
+    if (plain.codePointCount(0, plain.length) <= MAX_TARGET_SUMMARY) return plain
+    return plain.substring(0, plain.offsetByCodePoints(0, MAX_TARGET_SUMMARY))
+}

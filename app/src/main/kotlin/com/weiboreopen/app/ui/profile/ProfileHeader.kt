@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import com.weiboreopen.app.ProfileBlockConfirmDialog
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.LocalWeiboColors
 import com.weiboreopen.app.design.TactileCounter
@@ -52,6 +53,7 @@ import com.weiboreopen.app.design.pressScaleClickable
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.app.ui.components.VerifiedBadge
+import com.weiboreopen.app.ui.components.WeiboSingleLineText
 import com.weiboreopen.app.ui.components.currentAvatarShape
 import com.weiboreopen.app.ui.components.rememberAvatarRequest
 import com.weiboreopen.core.UserGender
@@ -141,13 +143,11 @@ private fun ProfileIdentityBlock(profile: UserProfileUi) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
+            WeiboSingleLineText(
                 profile.name,
-                Modifier.weight(1f, fill = false).semantics { heading() },
+                modifier = Modifier.weight(1f, fill = false).semantics { heading() },
                 style = WeiboTypography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             VerifiedBadge(profile.verified, verificationType = profile.verificationType)
             ProfileGenderIcon(profile.gender)
@@ -219,13 +219,7 @@ private fun ProfileMetaRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 SocialIcon(SocialGlyph.LocationPin, colors.textSecondary, Modifier.size(16.dp))
-                Text(
-                    location,
-                    style = WeiboTypography.bodySecondary,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                WeiboSingleLineText(location, style = WeiboTypography.bodySecondary, color = colors.textSecondary)
             }
         }
         Spacer(Modifier.weight(1f))
@@ -259,6 +253,20 @@ private fun ProfileStatistics(
 
 @Composable
 private fun ProfileHeaderAction(
+    profile: UserProfileUi,
+    state: ProfileUiState,
+    onAction: (ProfileAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (state.isBlocked) {
+        ProfileBlockedAction(profile, state.updatingBlock, onAction, modifier)
+    } else {
+        ProfileUnblockedActions(profile, state, onAction, modifier)
+    }
+}
+
+@Composable
+private fun ProfileUnblockedActions(
     profile: UserProfileUi,
     state: ProfileUiState,
     onAction: (ProfileAction) -> Unit,
@@ -304,6 +312,40 @@ private fun ProfileHeaderAction(
         } else {
             FollowingActionMenuButton(profile.id, state.isSpecialFollow, state.updatingFollow, onAction)
         }
+    }
+}
+
+@Composable
+private fun ProfileBlockedAction(
+    profile: UserProfileUi,
+    updatingBlock: Boolean,
+    onAction: (ProfileAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var confirmingUnblock by remember(profile.id) { mutableStateOf(false) }
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WeiboButton(
+            label = "解除黑名单",
+            onClick = { confirmingUnblock = true },
+            modifier = Modifier.heightIn(min = ProfileActionTouchTarget),
+            variant = WeiboButtonVariant.Tonal,
+            enabled = !updatingBlock,
+        )
+    }
+    if (confirmingUnblock) {
+        ProfileBlockConfirmDialog(
+            displayName = profile.name,
+            blocking = false,
+            onDismiss = { confirmingUnblock = false },
+            onConfirm = {
+                confirmingUnblock = false
+                onAction(ProfileAction.SetBlocked(profile.id, false))
+            },
+        )
     }
 }
 

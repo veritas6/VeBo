@@ -120,7 +120,7 @@ class MessageVisibleTextTest {
             ),
         )
         val result = runBlocking { workspace.repository.statusEditHistory("1005") }
-        val revisions = (result as WeiboResult.Success).value
+        val revisions = (result as WeiboResult.Success).value.revisions
         compose.setContent {
             MaterialTheme { EditHistoryDialog(revisions, false, {}) }
         }

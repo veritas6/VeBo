@@ -90,9 +90,17 @@ data class UserPage(
 
 @Immutable
 data class StatusEditRevision(
-    val version: Int,
+    val version: Int?,
     val text: String,
     val editedAt: Instant?,
+    val isVisibilityChange: Boolean = false,
+)
+
+@Immutable
+data class EditHistoryPage(
+    val revisions: List<StatusEditRevision>,
+    val nextPage: Int? = null,
+    val total: Int? = null,
 )
 
 @Immutable

@@ -34,13 +34,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
@@ -63,11 +63,14 @@ import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.design.tabCenter
 import com.weiboreopen.app.design.tabIndicator
 import com.weiboreopen.app.design.trailingFooterItem
+import com.weiboreopen.app.media.MediaGridGap
 import com.weiboreopen.app.rememberPreparedCards
 import com.weiboreopen.app.ui.components.CompactSearchField
+import com.weiboreopen.app.ui.components.PagingFeedback
 import com.weiboreopen.app.ui.components.SearchFieldStyle
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIconButton
+import com.weiboreopen.app.ui.components.WeiboSingleLineText
 import com.weiboreopen.core.PostMedia
 
 /** Pass the app's Weibo image loader so avatar requests use the media allowlist and Referer. */
@@ -147,12 +150,10 @@ private fun ProfileTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SocialIconButton(SocialGlyph.Back, onBack, tint = colors.textPrimary)
-            Text(
+            WeiboSingleLineText(
                 title,
                 style = WeiboTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.weight(1f))
             if (profileId != null) {
@@ -262,7 +263,7 @@ private fun rememberProfileCards(state: ProfileUiState): List<PreparedStatusCard
     var selected = emptyList<PreparedStatusCard>()
     state.visibleTabs.forEach { tab ->
         if (tab == ProfileTab.Media) return@forEach
-        val posts = state.copy(tab = tab).visibleTimeline.items
+        val posts = state.timeline(tab).items
         if (posts.isEmpty()) return@forEach
         val cards = key(tab) { rememberPreparedCards(posts) }
         if (tab == state.visibleTab) selected = cards
@@ -302,15 +303,13 @@ private fun ProfileTabs(
                     ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    WeiboSingleLineText(
                         option.label,
                         style =
                             WeiboTypography.labelMedium.copy(
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             ),
                         color = if (selected) colors.textPrimary else colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -329,8 +328,8 @@ private fun LazyListScope.albumRows(
     val rows = pictures.chunked(ALBUM_COLUMNS).mapIndexed { index, row -> index to row }
     items(rows, key = { "album:${it.first}" }, contentType = { "album-row" }) { (index, row) ->
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = MediaGridGap),
+            horizontalArrangement = Arrangement.spacedBy(MediaGridGap),
         ) {
             row.forEachIndexed { offset, picture ->
                 val pictureIndex = index * ALBUM_COLUMNS + offset
@@ -342,7 +341,7 @@ private fun LazyListScope.albumRows(
                         Modifier
                             .weight(1f)
                             .aspectRatio(1f)
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RectangleShape)
                             .background(LocalWeiboColors.current.surfaceElevated)
                             .clickable {
                                 onAction(
@@ -485,29 +484,9 @@ private fun SearchPageFooter(
     timeline: ProfileTimelineUiState,
     onAction: (ProfileAction) -> Unit,
 ) {
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = WeiboSpacing.minTouchTarget + WeiboSpacing.large * 2),
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            timeline.loading -> WeiboLoadingSkeleton(label = "正在搜索主页")
-            timeline.error != null ->
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = WeiboSpacing.large),
-                    horizontalArrangement = Arrangement.spacedBy(WeiboSpacing.small),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        timeline.error,
-                        Modifier.weight(1f),
-                        style = WeiboTypography.bodySecondary,
-                        color = LocalWeiboColors.current.textSecondary,
-                    )
-                    WeiboButton("重试", { onAction(ProfileAction.LoadMoreSearch) }, variant = WeiboButtonVariant.Tonal)
-                }
-            timeline.hasMore ->
-                WeiboButton("加载更多", { onAction(ProfileAction.LoadMoreSearch) }, variant = WeiboButtonVariant.Tonal)
-        }
+    val more = { onAction(ProfileAction.LoadMoreSearch) }
+    PagingFeedback(timeline.loading, timeline.error, more, loadingLabel = "正在搜索主页") {
+        if (timeline.hasMore) WeiboButton("加载更多", more, variant = WeiboButtonVariant.Tonal)
     }
 }
 

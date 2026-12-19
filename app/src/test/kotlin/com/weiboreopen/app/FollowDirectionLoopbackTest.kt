@@ -277,8 +277,8 @@ class FollowDirectionLoopbackTest {
             listOf(
                 "POST create $FOLLOW_TARGET",
                 "POST create $FOLLOW_TARGET",
-                "POST destroy $FOLLOW_TARGET",
-                "POST destroy $FOLLOW_TARGET",
+                "POST destory $FOLLOW_TARGET",
+                "POST destory $FOLLOW_TARGET",
             ),
             responses.writes.toList(),
         )
@@ -365,7 +365,7 @@ private class FollowResponses : Dispatcher() {
             "/ajax/statuses/mymblog" -> json("""{"ok":1,"data":{"list":[]}}""")
             "/ajax/search/all" -> json("""{"ok":1,"data":{"statuses":[]}}""")
             "/ajax/search/users" -> searchUsers(request)
-            "/ajax/friendships/create", "/ajax/friendships/destroy" -> write(request, path.substringAfterLast('/'))
+            "/ajax/friendships/create", "/ajax/friendships/destory" -> write(request, path.substringAfterLast('/'))
             else -> MockResponse().setResponseCode(404)
         }
 
@@ -374,7 +374,8 @@ private class FollowResponses : Dispatcher() {
         operation: String,
     ): MockResponse {
         val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
-        val id = body.getValue("friend_uid").jsonPrimitive.content
+        val idKey = if (operation == "create") "friend_uid" else "uid"
+        val id = body.getValue(idKey).jsonPrimitive.content
         writes += "${request.method} $operation $id"
         return when {
             id == REJECTED_AUTHOR -> {

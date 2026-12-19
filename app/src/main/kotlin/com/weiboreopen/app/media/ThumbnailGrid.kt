@@ -30,7 +30,6 @@ import androidx.compose.ui.util.lerp
 import coil3.memory.MemoryCache
 import com.weiboreopen.app.design.ScreenTransition
 
-private const val THUMBNAIL_RADIUS = 12f
 private const val CHROME_START = 0.5f
 
 // Each mounted grid owns its own indices, even if a quote or detail repeats the same URLs.
@@ -114,7 +113,7 @@ internal class ThumbnailTile(
             clip = lerp(bounds, destination, p),
             scale = lerp(crop, zoom * widthScale * drag.scale, p),
             translation = (bounds.center + shift - center) * (1f - p) + drag.offset * p,
-            cornerDp = lerp(THUMBNAIL_RADIUS, drag.cornerDp, p),
+            cornerDp = drag.cornerDp * p,
         )
     }
 }

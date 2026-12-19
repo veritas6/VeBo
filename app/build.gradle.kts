@@ -9,7 +9,7 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
-val appVersion = "0.2.2"
+val appVersion = "0.3.0"
 val numericVersion = appVersion.split('.').map(String::toInt)
 require(numericVersion.size == 3 && numericVersion.all { it in 0..999 })
 
@@ -30,6 +30,7 @@ android {
     buildFeatures.buildConfig = true
     packaging.jniLibs.useLegacyPackaging = false
     sourceSets.getByName("debug").assets.srcDir(rootProject.file("fixtures"))
+    sourceSets.getByName("test").kotlin.srcDir(rootProject.file("core/src/test/property-support"))
     buildTypes {
         val release = getByName("release")
         release.apply {

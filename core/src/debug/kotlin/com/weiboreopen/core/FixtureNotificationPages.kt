@@ -42,7 +42,7 @@ internal class FixtureNotificationPages(
         val category = Category.entries.find { it.path == path }
         return when {
             category != null -> readPage(category, params["max_id"], selected)
-            selected == "notification-source" -> sourceDetail(path, params["id"])
+            selected == "notification-source" -> sourceDetail(path, params)
             else -> null
         }
     }
@@ -131,12 +131,12 @@ internal class FixtureNotificationPages(
 
     private fun sourceDetail(
         path: String,
-        id: String?,
+        params: Map<String, String>,
     ): Response? =
         when {
-            path == "/ajax/statuses/show" && id == "8901" -> response(status(id, "text"))
-            path == "/ajax/statuses/show" && id == "8902" -> response(status(id, "text_raw"))
-            path == "/ajax/statuses/editHistory" && id == "8901" -> response(REVISIONS)
+            path == "/ajax/statuses/show" && params["id"] == "8901" -> response(status("8901", "text"))
+            path == "/ajax/statuses/show" && params["id"] == "8902" -> response(status("8902", "text_raw"))
+            path == "/ajax/statuses/editHistory" && params["mid"] == "8901" -> response(REVISIONS)
             else -> null
         }
 
@@ -199,8 +199,8 @@ internal class FixtureNotificationPages(
                 {"id":9003,"user":{"id":6003,"screen_name":"通知丙"},"text":"$RAW",
                 "status":{"id":8901,"text":"$RAW"}}],"max_id":"0"}}"""
         val REVISIONS =
-            """{"ok":1,"data":{"revisions":[
-                {"version":1,"text":"$RAW","edited_at":"Mon Nov 23 09:20:00 +0800 2026"},
-                {"version":2,"text_raw":"$RAW","edited_at":"Mon Nov 23 09:21:00 +0800 2026"}]}}"""
+            """{"ok":1,"statuses":[
+                {"version":1,"text":"$RAW","created_at":"Mon Nov 23 09:20:00 +0800 2026"},
+                {"version":2,"text_raw":"$RAW","created_at":"Mon Nov 23 09:21:00 +0800 2026"}],"total":2}"""
     }
 }

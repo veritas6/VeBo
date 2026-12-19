@@ -63,7 +63,7 @@ class NotificationPagesFixtureTest {
                     val status = requireNotNull(WeiboPayloads(server.origin).status(detail))
                     assertEquals(notice.targetText, RichText.plainText(status.text, status.textIsRaw))
                 }
-                val revisions = repository.statusEditHistory("8901").value()
+                val revisions = repository.statusEditHistory("8901").value().revisions
                 assertEquals(listOf(RENDERED, RAW), revisions.map(StatusEditRevision::text))
             }
         }

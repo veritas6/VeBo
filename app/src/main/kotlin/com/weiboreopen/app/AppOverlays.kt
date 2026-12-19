@@ -97,7 +97,7 @@ private fun StatusSheetOverlay(post: Status) {
         StatusMoreCapabilities(
             ownership = app.postOwnership(current),
             isFavorited = current.details.favorited == true,
-            isSpecialFollow = app.specialFollows[current.author.id] == true,
+            isSpecialFollow = app.isSpecialFollow(current.author.id, current.author.specialFollow),
             canGenerateLongImage = true,
             sourceLabel = current.sourceLabel,
             hasEditHistory = current.editCount > 0,

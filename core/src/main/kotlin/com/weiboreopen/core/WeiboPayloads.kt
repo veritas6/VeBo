@@ -17,7 +17,7 @@ private data class TimelinePayload(
     @SerialName("max_id") val maxId: JsonElement? = null,
     @SerialName("next_cursor") val nextCursor: JsonElement? = null,
 ) {
-    val cursor: String? get() = ((maxId ?: nextCursor) as? JsonPrimitive)?.contentOrNull?.takeUnless { it == "0" }
+    val cursor: String? get() = ((maxId ?: nextCursor) as? JsonPrimitive)?.contentOrNull.normalizedCursor()
 }
 
 const val WRITE_RESULT_UNCONFIRMED = "发送结果待确认，草稿已保留"
@@ -119,6 +119,20 @@ private fun Status.pinned(): Status {
     return copy(details = details.copy(isPinned = true, ads = signals))
 }
 
+private fun Status.withWrapperAdSignals(wrapper: Map<String, JsonElement>): Status {
+    val cur = details.ads
+    val merged =
+        cur.copy(
+            promotion = cur.promotion || wrapper["promotion"].fields.isNotEmpty() || wrapper.flag("promotion") == true,
+            type = cur.type ?: wrapper.text("mblogtype")?.toIntOrNull(),
+            state = cur.state ?: wrapper.text("ad_state")?.toIntOrNull(),
+            title = cur.title ?: (wrapper["title"].fields.text("text") ?: wrapper.text("title")),
+            paid = cur.paid || wrapper.flag("is_paid") == true,
+            marked = cur.marked || wrapper.flag("ad_marked") == true,
+        )
+    return if (merged == cur) this else copy(details = details.copy(ads = merged))
+}
+
 private fun Map<String, JsonElement>.hasPin(): Boolean =
     flag("isTop") == true ||
         flag("is_top") == true ||
@@ -137,14 +151,15 @@ private fun parseFeed(
 class WeiboPayloads(
     internal val loopbackOrigin: String? = null,
 ) {
-    private val postMedia = PostMediaPayloads(loopbackOrigin)
+    internal val postMedia = PostMediaPayloads(loopbackOrigin)
 
     fun feed(payload: JsonElement): FeedPage = parseFeed(payload, ::feedStatus)
 
     internal fun feedStatus(value: JsonElement): Status? {
         val fields = value.fields
         val wrapped = (fields["mblog"] as? JsonObject) ?: (fields["status"] as? JsonObject)
-        return status(wrapped ?: value, repostAllowed = true)
+        val post = status(wrapped ?: value, repostAllowed = true) ?: return null
+        return if (wrapped != null) post.withWrapperAdSignals(fields) else post
     }
 
     fun status(payload: JsonElement): Status? = feedStatus(payload.content ?: payload)
@@ -153,7 +168,7 @@ class WeiboPayloads(
         value: JsonElement?,
         inheritedUrlStruct: List<JsonElement> = emptyList(),
     ): Status? {
-        if (value == null) return null
+        if (value == null || value is JsonNull) return null
         return status(value, repostAllowed = false, inheritedUrlStruct = inheritedUrlStruct)
             ?: status(JsonObject(mapOf("deleted" to JsonPrimitive(true))), repostAllowed = false)
     }
@@ -169,13 +184,16 @@ class WeiboPayloads(
             fields.text("idstr") ?: fields.text("id") ?: fields.text("mid") ?: "deleted".takeIf { deleted }
                 ?: return null
         val text = fields.text("text_raw") ?: fields.text("text").orEmpty()
+        val htmlText = fields.text("text")
+        val anchors = parseHtmlAnchors(htmlText)
         val ownUrlStruct = (fields["url_struct"] ?: fields["urlStruct"]).rows
         val repost = if (repostAllowed) original(fields["retweeted_status"], ownUrlStruct) else null
-        val effectiveUrlStruct = mergeUrlStruct(ownUrlStruct, inheritedUrlStruct, text, fields.text("text"))
-        val excluded = repostOnlyShortUrls(ownUrlStruct, text, repost)
-        val media = postMedia.media(fields, null, effectiveUrlStruct, excluded)
+        val effectiveUrlStruct = mergeUrlStruct(ownUrlStruct, inheritedUrlStruct, text, htmlText, anchors)
+        val excluded = repostOnlyShortUrls(ownUrlStruct, text, htmlText, anchors, repost)
+        val hints = htmlMediaHints(fields, loopbackOrigin, anchors)
+        val media = postMedia.media(fields, null, effectiveUrlStruct, excluded, hints)
         val allCards =
-            (cards(effectiveUrlStruct) + htmlMediaHints(fields, loopbackOrigin).videoCards)
+            (cards(effectiveUrlStruct) + hints.videoCards)
                 .distinctBy { it.shortUrl ?: it.url }
         val mediaItems = media.items.map(ParsedMedium::media)
         val article = fields.articlePreview(loopbackOrigin, effectiveUrlStruct)
@@ -186,7 +204,7 @@ class WeiboPayloads(
             article = article,
             linkPreview = linkPreview,
             mblogId = fields.text("mblogid") ?: fields.text("bid") ?: id,
-            author = author(fields["user"]),
+            author = parseAuthor(fields["user"], loopbackOrigin),
             text = text,
             createdAt = parseCreatedAt(fields.text("created_at")),
             details = details(fields),
@@ -235,13 +253,21 @@ class WeiboPayloads(
     private fun repostOnlyShortUrls(
         ownUrlStruct: List<JsonElement>,
         text: String,
+        htmlText: String?,
+        anchors: List<ParsedHtmlAnchor>,
         repost: Status?,
     ): Set<String> {
-        val quoted = repost?.takeUnless { it.isDeleted } ?: return emptySet()
-        return ownUrlStruct
-            .mapNotNull { it.fields.text("short_url")?.mediaShortUrl() }
-            .filter { shortKey -> !text.contains(shortKey) && quoted.text.contains(shortKey) }
-            .toSet()
+        val quoted = repost?.takeUnless { it.isDeleted }
+        return if (quoted == null || ownUrlStruct.isEmpty()) {
+            emptySet()
+        } else {
+            val ownShortUrls = extractShortUrls(text, htmlText, anchors)
+            val quotedShortUrls = extractShortUrls(quoted.text, null, null)
+            ownUrlStruct
+                .mapNotNull { it.fields.text("short_url")?.mediaShortUrl() }
+                .filter { shortKey -> shortKey !in ownShortUrls && shortKey in quotedShortUrls }
+                .toSet()
+        }
     }
 
     private fun mergeUrlStruct(
@@ -249,14 +275,15 @@ class WeiboPayloads(
         inherited: List<JsonElement>,
         primaryText: String,
         htmlText: String?,
+        anchors: List<ParsedHtmlAnchor>,
     ): List<JsonElement> {
         if (inherited.isEmpty()) return own
         val existingShorts = own.mapNotNull { it.fields.text("short_url")?.mediaShortUrl() }.toSet()
+        val textShorts = extractShortUrls(primaryText, htmlText, anchors)
         val extra =
             inherited.filter { entry ->
                 val shortKey = entry.fields.text("short_url")?.mediaShortUrl() ?: return@filter false
-                shortKey !in existingShorts &&
-                    (primaryText.contains(shortKey) || htmlText?.contains(shortKey) == true)
+                shortKey !in existingShorts && shortKey in textShorts
             }
         return if (extra.isEmpty()) own else own + extra
     }
@@ -279,20 +306,6 @@ class WeiboPayloads(
         )
     }
 
-    private fun author(value: JsonElement?): Author {
-        val fields = value.fields
-        return Author(
-            fields.text("idstr") ?: fields.text("id").orEmpty(),
-            fields.text("screen_name") ?: fields.text("name") ?: "微博用户",
-            mediaUrl(fields.text("avatar_hd") ?: fields.text("profile_image_url"), loopbackOrigin),
-            verified = fields.flag("verified") == true,
-            verificationType = fields.text("verified_type")?.toIntOrNull(),
-            following = fields.flag("following"),
-            followMe = fields.flag("follow_me"),
-            verificationTypeExt = fields.text("verified_type_ext")?.toIntOrNull(),
-        )
-    }
-
     fun groups(payload: JsonElement): List<FeedGroup> = groupsOrNull(payload, loopbackOrigin != null).orEmpty()
 
     fun longText(payload: JsonElement): String? =
@@ -303,10 +316,9 @@ class WeiboPayloads(
         payload: JsonElement,
     ): Status {
         val fields = payload.content.fields
-        val media = postMedia.media(fields, post)
-        val cards =
-            cards(fields["url_struct"] ?: fields["urlStruct"]) +
-                htmlMediaHints(fields, loopbackOrigin).videoCards
+        val hints = htmlMediaHints(fields, loopbackOrigin)
+        val media = postMedia.media(fields, post, precomputedHints = hints)
+        val cards = cards(fields["url_struct"] ?: fields["urlStruct"]) + hints.videoCards
         val expanded = longText(payload)
         val expandedIsRaw = fields.text("longTextContent") == null && fields.text("text_raw") != null
         val mediaItems = media.items.map(ParsedMedium::media)
@@ -374,9 +386,9 @@ class WeiboPayloads(
         val data = payload.content.fields
         val status = (data["status"] ?: data["mblog"] ?: payload.content.takeIf { "mblogid" in data })?.let(::status)
         val comment =
-            (data["comment"] ?: payload.content.takeIf { "rootid" in data || "floor_number" in data })?.let(
-                ::comment,
-            )
+            (data["comment"] ?: payload.content.takeIf { "rootid" in data || "floor_number" in data })?.let {
+                parseComment(it, loopbackOrigin, postMedia)
+            }
         val id = data.createdId() ?: envelope.createdId() ?: status?.id.validCreatedId() ?: comment?.id.validCreatedId()
         val acknowledged = listOf(envelope, data).acknowledgesWrite()
         return if (acknowledged || id != null) {
@@ -386,47 +398,19 @@ class WeiboPayloads(
         }
     }
 
-    fun comments(payload: JsonElement): CommentPage {
-        val data = payload.content
-        val items = data.fields["comments"] ?: data.fields["list"] ?: data
-        return CommentPage(items.rows.mapNotNull(::comment), cursor(payload.fields) ?: cursor(data.fields))
-    }
-
-    private fun comment(value: JsonElement): Comment? {
-        val fields = value.fields
-        val id = fields.text("idstr") ?: fields.text("id") ?: return null
-        val replies = fields["comments"].rows.mapNotNull(::comment)
-        val replyUser = fields["reply_comment"].fields["user"].fields
-        val body = postMedia.commentBody(fields)
-        return Comment(
-            id = id,
-            author = author(fields["user"]),
-            text = body.text,
-            replies = replies,
-            createdAt = parseCreatedAt(fields.text("created_at")),
-            likesCount = fields.count("like_counts", "like_count"),
-            liked = fields.flag("liked") == true || fields.flag("like_status") == true,
-            floorNumber = fields.text("floor_number")?.toIntOrNull()?.takeIf { it > 0 },
-            regionName = fields.text("region_name"),
-            picUrl = body.pictures.firstOrNull(),
-            totalReplies = maxOf(replies.size, fields.count("total_number", "total_replies")),
-            isLikedByAuthor =
-                fields.flag("isLikedByMblogAuthor") == true || fields.flag("is_liked_by_mblog_author") == true,
-            replyToAuthor = replyUser.text("screen_name") ?: replyUser.text("name"),
-            textIsRaw = fields.text("text_raw") != null,
-            pictureUrls = body.pictures,
-        )
-    }
+    fun comments(payload: JsonElement): CommentPage =
+        parseCommentPage(payload, loopbackOrigin, postMedia, CommentMediaContext())
 
     fun emojis(payload: JsonElement): Map<String, Emoji> {
         val data = payload.content
         return emojiTree(data.fields["emoticon"] ?: data).associateBy(Emoji::shortcode)
     }
 
-    fun inlineEmojis(payload: JsonElement): Map<String, Emoji> =
-        emojiText(payload.content)
-            .flatMap { EmojiMarkup.emojis(it, loopbackOrigin) }
-            .associateBy(Emoji::shortcode)
+    fun inlineEmojis(payload: JsonElement): Map<String, Emoji> {
+        val out = LinkedHashMap<String, Emoji>()
+        collectInlineEmojis(payload.content, loopbackOrigin, out)
+        return out
+    }
 
     private fun emojiTree(
         value: JsonElement?,
@@ -444,6 +428,81 @@ class WeiboPayloads(
     }
 }
 
+fun WeiboPayloads.replies(
+    payload: JsonElement,
+    rootPictureUrls: List<String> = emptyList(),
+): CommentPage {
+    val data = payload.content
+    val embeddedRoot =
+        postMedia.directReferencePictures(payload.fields["rootComment"].fields) +
+            postMedia.directReferencePictures(data.fields["rootComment"].fields)
+    val knownRoot = rootPictureUrls.map { PostMedia.Picture(it, null, null) }
+    return parseCommentPage(
+        payload,
+        loopbackOrigin,
+        postMedia,
+        CommentMediaContext(isReply = true, parentPictures = knownRoot + embeddedRoot),
+    )
+}
+
+private fun parseCommentPage(
+    payload: JsonElement,
+    loopbackOrigin: String?,
+    postMedia: PostMediaPayloads,
+    context: CommentMediaContext,
+): CommentPage {
+    val data = payload.content
+    val items = data.fields["comments"] ?: data.fields["list"] ?: data
+    return CommentPage(
+        items.rows.mapNotNull { parseComment(it, loopbackOrigin, postMedia, context) },
+        cursor(payload.fields) ?: cursor(data.fields),
+    )
+}
+
+private fun parseComment(
+    value: JsonElement,
+    loopbackOrigin: String?,
+    postMedia: PostMediaPayloads,
+    context: CommentMediaContext = CommentMediaContext(),
+): Comment? {
+    val fields = value.fields
+    val id = fields.text("idstr") ?: fields.text("id") ?: return null
+    val body = postMedia.commentBody(fields, context)
+    val childContext =
+        CommentMediaContext(
+            isReply = true,
+            parentPictures = context.parentPictures + body.pictures.map { PostMedia.Picture(it, null, null) },
+        )
+    val replies = fields["comments"].rows.mapNotNull { parseComment(it, loopbackOrigin, postMedia, childContext) }
+    val replyUser = fields["reply_comment"].fields["user"].fields
+    return Comment(
+        id = id,
+        author = parseAuthor(fields["user"], loopbackOrigin),
+        text = body.text,
+        replies = replies,
+        createdAt = parseCreatedAt(fields.text("created_at")),
+        likesCount = fields.count("like_counts", "like_count"),
+        liked = fields.flag("liked") == true || fields.flag("like_status") == true,
+        floorNumber = fields.text("floor_number")?.toIntOrNull()?.takeIf { it > 0 },
+        regionName = fields.text("region_name"),
+        picUrl = body.pictures.firstOrNull(),
+        totalReplies = maxOf(replies.size, fields.count("total_number", "total_replies")),
+        isLikedByAuthor =
+            fields.flag("isLikedByMblogAuthor") == true || fields.flag("is_liked_by_mblog_author") == true,
+        replyToAuthor = replyUser.text("screen_name") ?: replyUser.text("name"),
+        textIsRaw = fields.text("text_raw") != null,
+        pictureUrls = body.pictures,
+    )
+}
+
+private fun parseAuthor(
+    value: JsonElement?,
+    loopbackOrigin: String?,
+): Author {
+    val fields = value.fields
+    return buildAuthor(fields.text("idstr") ?: fields.text("id").orEmpty(), fields, loopbackOrigin)
+}
+
 fun WeiboPayloads.likedPage(payload: JsonElement): FeedPage? {
     val data = payload.content.fields
     val items = (data["list"] as? JsonArray) ?: (data["statuses"] as? JsonArray)
@@ -452,8 +511,8 @@ fun WeiboPayloads.likedPage(payload: JsonElement): FeedPage? {
     return if (pagination.flag("has_more") == false) {
         FeedPage(posts, null)
     } else {
-        val nextCursor = pagination.text("next_cursor") ?: pagination.text("max_id")
-        FeedPage(posts, nextCursor?.takeUnless { it == "0" }, nextPage(pagination))
+        val nextCursor = (pagination.text("next_cursor") ?: pagination.text("max_id")).normalizedCursor()
+        FeedPage(posts, nextCursor, nextPage(pagination))
     }
 }
 

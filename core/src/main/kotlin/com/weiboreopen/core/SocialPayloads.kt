@@ -4,6 +4,11 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 
 internal class SocialPayloads(
     private val loopbackOrigin: String?,
@@ -178,23 +183,36 @@ internal class SocialPayloads(
         )
     }
 
-    fun users(payload: JsonElement): UserPage {
+    fun users(
+        payload: JsonElement,
+        currentPage: Int? = null,
+    ): UserPage {
         val data = payload.content
         val users =
             rows(data, "users", "user", "card_group", "list", "data")
                 .mapNotNull { DiscoveryPayloads.profile(it, loopbackOrigin) }
-        return UserPage(users, nextPage(data.fields) ?: nextPage(payload.fields))
+        val explicitNext = nextPage(data.fields) ?: nextPage(payload.fields)
+        val cursorNext =
+            if (explicitNext == null) {
+                cursorNextPage(currentPage, users.isNotEmpty(), listOf(data.fields, payload.fields))
+            } else {
+                null
+            }
+        return UserPage(users, explicitNext ?: cursorNext)
     }
 
-    fun revisions(payload: JsonElement): List<StatusEditRevision> =
-        rows(payload.content, "revisions", "statuses", "list").mapIndexed { index, item ->
-            val fields = item.fields
-            StatusEditRevision(
-                fields.text("version")?.toIntOrNull() ?: index + 1,
-                fields.visibleBodyText().orEmpty(),
-                parseCreatedAt(fields.text("edited_at") ?: fields.text("created_at")),
-            )
-        }
+    fun revisions(
+        payload: JsonElement,
+        currentPage: Int = 1,
+    ): EditHistoryPage? {
+        val entries = revisionRows(payload) ?: return null
+        val revisions = entries.map(::revisionEntry)
+        val total = revisionTotal(payload)
+        val explicitNext = nextPage(payload.content.fields) ?: nextPage(payload.fields)
+        val hasMoreByTotal = total != null && revisions.isNotEmpty() && revisions.size < total
+        val inferredNext = (currentPage + 1).takeIf { explicitNext == null && hasMoreByTotal }
+        return EditHistoryPage(revisions, explicitNext ?: inferredNext, total)
+    }
 
     fun mentions(payload: JsonElement): List<Author> =
         rows(payload.content, "users", "list", "suggestions").mapNotNull(::author)
@@ -202,16 +220,7 @@ internal class SocialPayloads(
     private fun author(value: JsonElement?): Author? {
         val fields = value.fields
         val id = fields.identifier() ?: fields.text("uid") ?: return null
-        return Author(
-            id,
-            fields.text("screen_name") ?: fields.text("name") ?: "微博用户",
-            mediaUrl(fields.text("avatar_hd") ?: fields.text("profile_image_url"), loopbackOrigin),
-            verified = fields.flag("verified") == true,
-            verificationType = fields.text("verified_type")?.toIntOrNull(),
-            following = fields.flag("following"),
-            followMe = fields.flag("follow_me"),
-            verificationTypeExt = fields.text("verified_type_ext")?.toIntOrNull(),
-        )
+        return buildAuthor(id, fields, loopbackOrigin)
     }
 }
 
@@ -279,3 +288,73 @@ private fun Map<String, JsonElement>.bodyText(): String = text("text_raw") ?: te
 
 private fun Map<String, JsonElement>.visibleBodyText(): String? =
     text("text_raw") ?: text("text")?.let(RichText::plainText)
+
+private fun cursorNextPage(
+    currentPage: Int?,
+    hasUsers: Boolean,
+    maps: List<Map<String, JsonElement>>,
+): Int? {
+    val page = currentPage?.takeIf { hasUsers && !hasExplicitNextPage(maps) } ?: return null
+    return if (hasNextCursor(maps)) page + 1 else null
+}
+
+private fun hasExplicitNextPage(maps: List<Map<String, JsonElement>>): Boolean =
+    maps.any { "next_page" in it || "nextPage" in it }
+
+private val revisionListKeys = listOf("statuses", "revisions", "list")
+
+private const val VISIBILITY_HISTORY_TYPE = 2
+
+private fun revisionEntry(item: JsonElement): StatusEditRevision {
+    val fields = item.fields
+    val isVisibilityChange = fields.text("history_type")?.toIntOrNull() == VISIBILITY_HISTORY_TYPE
+    val timeField =
+        if (isVisibilityChange) {
+            fields.text("modify_visible_at") ?: fields.text("edited_at") ?: fields.text("created_at")
+        } else {
+            fields.text("edited_at") ?: fields.text("created_at") ?: fields.text("edit_at")
+        }
+    return StatusEditRevision(
+        version = fields.text("version")?.toIntOrNull(),
+        text = fields.visibleBodyText().orEmpty(),
+        editedAt = parseRevisionTime(timeField),
+        isVisibilityChange = isVisibilityChange,
+    )
+}
+
+private val weiboZoneOffset = ZoneOffset.ofHours(8)
+private val revisionDateFormats =
+    listOf(
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"),
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"),
+    )
+
+private fun parseRevisionTime(raw: String?): Instant? {
+    val trimmed = raw?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    return parseCreatedAt(trimmed)
+        ?: revisionDateFormats.firstNotNullOfOrNull { formatter ->
+            try {
+                LocalDateTime.parse(trimmed, formatter).toInstant(weiboZoneOffset)
+            } catch (_: DateTimeParseException) {
+                null
+            }
+        }
+}
+
+private fun revisionRows(payload: JsonElement): JsonArray? =
+    revisionListKeys.firstNotNullOfOrNull { payload.fields[it] as? JsonArray }
+        ?: revisionListKeys.firstNotNullOfOrNull { payload.content.fields[it] as? JsonArray }
+        ?: (payload.content as? JsonArray)
+        ?: JsonArray(emptyList()).takeIf { revisionTotal(payload) == 0 }
+
+private fun revisionTotal(payload: JsonElement): Int? {
+    val root = payload.fields
+    val content = payload.content.fields
+    return root.text("total")?.toIntOrNull()
+        ?: content.text("total")?.toIntOrNull()
+        ?: root.text("total_number")?.toIntOrNull()
+        ?: content.text("total_number")?.toIntOrNull()
+}
+
+private fun hasNextCursor(maps: List<Map<String, JsonElement>>): Boolean =
+    maps.any { (it.text("next_cursor")?.toLongOrNull() ?: 0L) > 0L }

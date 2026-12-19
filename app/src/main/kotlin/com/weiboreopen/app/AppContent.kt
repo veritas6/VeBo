@@ -471,11 +471,12 @@ internal class DiscoveryState(
         updateFollowRow(uid, follow)
         scope.launch {
             try {
-                if (writeFollow(uid, follow).success) {
+                val result = writeFollow(uid, follow)
+                if (result.success) {
                     app.confirmRelationFollow(uid, follow)
                 } else if (revision == searchRevision) {
                     updateFollowRow(uid, before)
-                    app.notice("关注状态更新失败，请重试")
+                    app.notice(result.userFailureMessage("关注状态更新失败，请重试"))
                 }
             } finally {
                 pendingFollows.remove(uid)
@@ -515,14 +516,20 @@ private fun ProfilePane(
         if (canFetch) owner.ensureLoaded(app.publishedCount)
     }
     val topBarTitle = if (route == null) HomeTab.Profile.label else "用户主页"
-    val topBarActions: (@Composable () -> Unit)? = route?.let { { ProfileShareMenu(it.uid) } }
+    val profile = owner.state.profile
+    val profileId = profile?.id
+    val isBlocked = profileId != null && app.isUserBlocked(profileId, profile.isBlocked)
+    val updatingBlock = profileId != null && profileId in app.pendingBlocks
+    val topBarActions = profileTopBarActions(route, owner, isBlocked, updatingBlock)
     if (canFetch) {
-        val profileId = owner.state.profile?.id
         val uiState =
             owner.state.copy(
-                isSpecialFollow = profileId != null && app.specialFollows[profileId] == true,
+                isSpecialFollow =
+                    profileId != null && app.isSpecialFollow(profileId, profile.isSpecialFollow),
                 inProfileSearchQuery = owner.search.query,
                 inProfileSearch = owner.search.timeline,
+                isBlocked = isBlocked,
+                updatingBlock = updatingBlock,
             )
         key(app) {
             ProfileScreen(
@@ -542,6 +549,26 @@ private fun ProfilePane(
         }
     }
 }
+
+private fun profileTopBarActions(
+    route: AppPage.Profile?,
+    owner: ProfileState,
+    isBlocked: Boolean,
+    updatingBlock: Boolean,
+): (@Composable () -> Unit)? =
+    route?.let {
+        {
+            val profile = owner.state.profile
+            ProfileShareMenu(
+                uid = it.uid,
+                displayName = profile?.name,
+                canBlock = profile != null && !profile.isSelf,
+                isBlocked = isBlocked,
+                updatingBlock = updatingBlock,
+                onSetBlocked = { blocked -> owner.perform(ProfileAction.SetBlocked(it.uid, blocked)) },
+            )
+        }
+    }
 
 internal class ProfileState(
     private val app: AppWorkspace,
@@ -590,6 +617,7 @@ internal class ProfileState(
             is ProfileAction.OpenFollowers -> app.navigate(AppPage.Relations(action.userId, followers = true))
             ProfileAction.OpenGroupManager -> app.navigate(AppPage.GroupManager)
             is ProfileAction.ToggleSpecialFollow -> toggleSpecial(action.userId, action.enabled)
+            is ProfileAction.SetBlocked -> app.setUserBlocked(action.userId, state.profile?.name, action.blocked)
             is ProfileAction.SearchUserPosts -> {
                 if (state.profile?.id == action.userId) search.submit(action.userId, action.query)
             }
@@ -641,6 +669,9 @@ internal class ProfileState(
                     val isSelf = user.id == ownUid
                     if (isSelf) {
                         app.model.syncActiveAccountProfile(app.source, user.id, user.name, user.avatar)
+                    } else {
+                        app.syncObservedProfileSpecialFollow(user.id, user.following, user.specialFollow)
+                        app.syncObservedProfileBlock(user.id, user.blocked)
                     }
                     state.copy(profile = user.toUi(isSelf))
                 }
@@ -654,7 +685,7 @@ internal class ProfileState(
         page: Int,
     ) {
         val target = uid?.takeIf { tab != ProfileTab.Favorites || state.profile?.isSelf == true } ?: return
-        val previous = timeline(tab)
+        val previous = state.timeline(tab)
         if (previous.loading) return
         update(tab, previous.copy(loading = true, error = null))
         val refreshed =
@@ -686,16 +717,6 @@ internal class ProfileState(
         ProfileTab.Videos -> app.repository.userTimeline(target, page, feature = UserTimelineFilter.Videos)
     }
 
-    private fun timeline(tab: ProfileTab): ProfileTimelineUiState =
-        when (tab) {
-            ProfileTab.Posts -> state.posts
-            ProfileTab.Favorites -> state.favorites
-            ProfileTab.Media -> state.media
-            ProfileTab.Original -> state.original
-            ProfileTab.Videos -> state.videos
-            ProfileTab.Liked -> state.liked
-        }
-
     private fun update(
         tab: ProfileTab,
         timeline: ProfileTimelineUiState,
@@ -711,6 +732,43 @@ internal class ProfileState(
             }
     }
 
+    private fun updateProfile(
+        targetUid: String,
+        transform: (UserProfileUi) -> UserProfileUi,
+    ) {
+        val current = state.profile ?: return
+        if (current.id == targetUid) state = state.copy(profile = transform(current))
+    }
+
+    fun confirmedFollow(
+        targetUid: String,
+        following: Boolean,
+    ) {
+        updateProfile(targetUid) {
+            it.copy(isFollowing = following, isSpecialFollow = if (following) it.isSpecialFollow else false)
+        }
+    }
+
+    fun confirmedSpecialFollow(
+        targetUid: String,
+        enabled: Boolean,
+    ) {
+        updateProfile(targetUid) { it.copy(isSpecialFollow = enabled) }
+    }
+
+    fun confirmedBlock(
+        targetUid: String,
+        blocked: Boolean,
+    ) {
+        updateProfile(targetUid) {
+            it.copy(
+                isBlocked = blocked,
+                isFollowing = if (blocked) false else it.isFollowing,
+                isSpecialFollow = if (blocked) false else it.isSpecialFollow,
+            )
+        }
+    }
+
     private suspend fun follow(action: ProfileAction.SetFollowing) {
         val previous = state.profile ?: return
         if (state.updatingFollow) return
@@ -718,7 +776,7 @@ internal class ProfileState(
         val result = app.repository.setFollow(action.userId, action.following)
         if (!result.success) {
             state = state.copy(profile = previous)
-            app.notice("关注状态更新失败，请重试")
+            app.notice(result.userFailureMessage("关注状态更新失败，请重试"))
         } else {
             app.confirmRelationFollow(action.userId, action.following)
         }
@@ -729,15 +787,7 @@ internal class ProfileState(
         userId: String,
         enabled: Boolean,
     ) {
-        scope.launch {
-            val result = app.repository.setSpecialFollow(userId, enabled)
-            if (result.success) {
-                app.specialFollows[userId] = enabled
-                app.notice(if (enabled) "已设为特别关注" else "已取消特别关注")
-            } else {
-                app.notice("特别关注更新失败，请重试")
-            }
-        }
+        app.setSpecialFollow(userId, enabled)
     }
 }
 
@@ -797,4 +847,6 @@ internal fun UserProfile.toUi(isSelf: Boolean) =
         location = location,
         gender = gender,
         remark = remark,
+        isSpecialFollow = specialFollow,
+        isBlocked = blocked,
     )

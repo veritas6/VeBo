@@ -264,13 +264,7 @@ private fun NewspaperArticle(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                masthead,
-                color = colors.textSecondary,
-                style = label,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            WeiboSingleLineText(masthead, color = colors.textSecondary, style = label)
             HorizontalDivider(Modifier.weight(1f), thickness = 0.5.dp, color = colors.borderSubtle)
             Text("↗", color = colors.textSecondary, style = WeiboTypography.bodySecondary)
         }
@@ -426,12 +420,6 @@ private fun ArticleLabel(
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(R.drawable.ic_article), null, Modifier.size(12.dp), tint = color)
-        Text(
-            label,
-            color = color,
-            style = WeiboTypography.caption.copy(fontSize = 12.sp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        WeiboSingleLineText(label, color = color, style = WeiboTypography.caption.copy(fontSize = 12.sp))
     }
 }

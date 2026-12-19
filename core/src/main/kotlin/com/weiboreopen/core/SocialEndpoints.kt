@@ -1,5 +1,10 @@
 package com.weiboreopen.core
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
 interface WeiboSocialEndpoints : WeiboSocial
 
 internal class AjaxSocial(
@@ -184,8 +189,18 @@ private class AjaxStatusManagement(
             transport.get("attitudes/show", "id" to statusId, "page" to page.toString()).parse(social::users)
         }
 
-    override suspend fun statusEditHistory(statusId: String): WeiboResult<List<StatusEditRevision>> =
-        transport.get("statuses/editHistory", "id" to statusId).parse(social::revisions)
+    override suspend fun statusEditHistory(
+        statusId: String,
+        page: Int,
+    ): WeiboResult<EditHistoryPage> {
+        val requestedPage = page.coerceAtLeast(1)
+        return transport
+            .get(
+                "statuses/editHistory",
+                "mid" to statusId,
+                "page" to requestedPage.toString(),
+            ).parseRequired { social.revisions(it, requestedPage) }
+    }
 
     override suspend fun fastRepost(statusId: String): WeiboWriteResult =
         payloads.writeResult(transport.jsonPost("statuses/repost", "id" to statusId, "status" to "转发微博"))
@@ -308,52 +323,105 @@ private class AjaxSocialGraph(
     override suspend fun setSpecialFollow(
         uid: String,
         enabled: Boolean,
-    ): WeiboWriteResult =
-        payloads.writeResult(
-            transport.jsonPost(
-                "friendships/special",
-                "uid" to uid,
-                "special" to if (enabled) "1" else "0",
-            ),
-        )
+    ): WeiboWriteResult {
+        // Weibo's web API uses specialAdd / specialDestory with "touid" and checks ok > 0 && result.
+        val path = if (enabled) "friendships/specialAdd" else "friendships/specialDestory"
+        val response = transport.jsonPost(path, "touid" to uid)
+        return requireResultFlag(response, "特别关注更新未确认")
+    }
 
     override suspend fun setBlockUser(
         uid: String,
         blocked: Boolean,
     ): WeiboWriteResult =
-        payloads.writeResult(transport.jsonPost(if (blocked) "blocks/create" else "blocks/destroy", "uid" to uid))
+        payloads.writeResult(
+            if (blocked) {
+                // Weibo's web API represents full blocking by setting all three filter flags to 1.
+                transport.jsonPostPrimitives(
+                    "statuses/filterUser",
+                    "uid" to JsonPrimitive(uid),
+                    "status" to JsonPrimitive(1),
+                    "interact" to JsonPrimitive(1),
+                    "follow" to JsonPrimitive(1),
+                )
+            } else {
+                transport.jsonPost("statuses/deleteFilters", "uid" to uid)
+            },
+        )
 
     override suspend fun blockedUsers(page: Int): WeiboResult<UserPage> =
-        if (transport.online) {
-            transport.get("setting/getFilteredUsers", "page" to page.toString()).parse(social::users)
-        } else {
-            transport.get("blocks/blocking", "page" to page.toString()).parse(social::users)
-        }
+        transport.get("setting/getFilteredUsers", "page" to page.toString()).parse { social.users(it, page) }
 
     override suspend fun createFriendGroup(name: String): WeiboResult<FeedGroup> =
-        transport.jsonPost("friendships/groups/create", "name" to name).parseRequired(::group)
+        transport.jsonPost("profile/createGroup", "name" to name).parseRequired(::group)
 
     override suspend fun renameFriendGroup(
         groupId: String,
         name: String,
     ): WeiboWriteResult =
-        payloads.writeResult(transport.jsonPost("friendships/groups/update", "list_id" to groupId, "name" to name))
+        payloads.writeResult(transport.jsonPost("profile/updateGroup", "list_id" to groupId, "name" to name))
 
     override suspend fun deleteFriendGroup(groupId: String): WeiboWriteResult =
-        payloads.writeResult(transport.jsonPost("friendships/groups/destroy", "list_id" to groupId))
+        payloads.writeResult(transport.jsonPost("profile/destroyGroup", "list_id" to groupId))
 
     override suspend fun updateGroupMember(
         groupId: String,
         uid: String,
         add: Boolean,
-    ): WeiboWriteResult =
-        payloads.writeResult(
-            transport.jsonPost(
-                if (add) "friendships/groups/members/add" else "friendships/groups/members/destroy",
-                "list_id" to groupId,
-                "uid" to uid,
-            ),
-        )
+    ): WeiboWriteResult {
+        // Weibo's profile/setGroup replaces the full group set for a user; read current groups first.
+        val current = transport.get("profile/getGroupList", "uid" to uid)
+        val originIds =
+            if (current is ApiResult.Success) {
+                groupMembershipIds(current.payload)
+            } else {
+                return payloads.writeResult(current)
+            }
+        return if (originIds == null) {
+            WeiboWriteResult(false, reason = "分组信息读取异常")
+        } else {
+            val targetIds = if (add) (originIds + groupId).distinct() else originIds.filterNot { it == groupId }
+            val fields =
+                buildList {
+                    add("uids" to uid)
+                    if (targetIds.isNotEmpty()) add("list_ids" to targetIds.joinToString(","))
+                    if (originIds.isNotEmpty()) add("origin_list_ids" to originIds.joinToString(","))
+                }
+            requireResultFlag(transport.jsonPost("profile/setGroup", fields), "分组成员更新未确认")
+        }
+    }
+
+    private fun requireResultFlag(
+        response: ApiResult,
+        unconfirmedReason: String,
+    ): WeiboWriteResult {
+        val base = payloads.writeResult(response)
+        if (!base.success || response !is ApiResult.Success) return base
+        val nodes = listOf(response.payload.fields, response.payload.content.fields)
+        return if (nodes.acknowledgesWrite() && nodes.any { it.flag("result") == true }) {
+            base
+        } else {
+            WeiboWriteResult(false, reason = unconfirmedReason)
+        }
+    }
+}
+
+private fun groupMembershipIds(payload: JsonElement): List<String>? {
+    val envelope = payload.fields
+    val content = payload.content
+    val rejected = envelope.rejectsWrite() || (content is JsonObject && content.rejectsWrite())
+    val entries =
+        when {
+            rejected -> null
+            content is JsonArray -> content
+            content is JsonObject -> (content["lists"] as? JsonArray) ?: (content["groups"] as? JsonArray)
+            else -> null
+        } ?: return null
+    return entries
+        .mapComplete { entry ->
+            val fields = entry.fields
+            (fields.text("idstr") ?: fields.text("gid") ?: fields.text("list_id") ?: fields.text("id")).validCreatedId()
+        }?.distinct()
 }
 
 private const val DISCOVER_HOT_GROUP_ID = "102803"

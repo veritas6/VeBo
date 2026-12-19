@@ -161,10 +161,11 @@ internal class RelationListOwner(
         if (!pendingFollows.add(uid)) return
         app.scope.launch {
             try {
-                if (app.repository.setFollow(uid, follow).success) {
+                val result = app.repository.setFollow(uid, follow)
+                if (result.success) {
                     app.confirmRelationFollow(uid, follow)
                 } else {
-                    app.notice("关注状态更新失败，请重试")
+                    app.notice(result.userFailureMessage("关注状态更新失败，请重试"))
                 }
             } finally {
                 pendingFollows.remove(uid)

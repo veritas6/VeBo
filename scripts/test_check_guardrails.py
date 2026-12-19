@@ -93,6 +93,90 @@ class PaletteGuardrailTest(unittest.TestCase):
         for sample in (good_helper, good_dynamic, good_conditional_more):
             self.assertEqual([], list(check_guardrails.kotlin_errors(path, sample)))
 
+    def test_invalid_weibo_friendship_routes_are_blocked(self):
+        path = Path('core/src/main/AjaxEndpoints.kt')
+        for bad in (
+            'transport.jsonPost("friendships/destroy", "uid" to uid)',
+            'val route = "/ajax/friendships/destroy"',
+            'transport.jsonPost("friendships/special", "uid" to uid)',
+            'val route = "/ajax/friendships/special"',
+        ):
+            errors = list(check_guardrails.kotlin_errors(path, bad))
+            self.assertTrue(
+                any('friendships/destory' in message for _, message in errors),
+                f'expected guardrail error for: {bad}',
+            )
+        for good in (
+            'transport.jsonPost("friendships/create", "friend_uid" to uid)',
+            'transport.jsonPost("friendships/destory", "uid" to uid)',
+            'transport.jsonPost("friendships/specialAdd", "touid" to uid)',
+            'transport.jsonPost("friendships/specialDestory", "touid" to uid)',
+        ):
+            self.assertEqual([], list(check_guardrails.kotlin_errors(path, good)))
+
+    def test_invalid_weibo_group_and_block_routes_are_blocked(self):
+        path = Path('core/src/main/SocialEndpoints.kt')
+        for bad in (
+            'transport.jsonPost("friendships/groups/create", "name" to name)',
+            'transport.jsonPost("friendships/groups/update", "list_id" to id)',
+            'transport.jsonPost("friendships/groups/destroy", "list_id" to id)',
+            'val route = "/ajax/friendships/groups/members/add"',
+            'val route = "/ajax/friendships/groups/members/destroy"',
+            'transport.jsonPost("blocks/create", "uid" to uid)',
+            'transport.jsonPost("blocks/destroy", "uid" to uid)',
+            'transport.get("blocks/blocking", "page" to "1")',
+        ):
+            errors = list(check_guardrails.kotlin_errors(path, bad))
+            self.assertTrue(
+                any('profile/(createGroup' in message for _, message in errors),
+                f'expected guardrail error for: {bad}',
+            )
+        for good in (
+            'transport.jsonPost("profile/createGroup", "name" to name)',
+            'transport.jsonPost("profile/updateGroup", "list_id" to id, "name" to name)',
+            'transport.jsonPost("profile/destroyGroup", "list_id" to id)',
+            'transport.jsonPost("profile/setGroup", "uids" to uid)',
+            'transport.get("profile/getGroupList", "uid" to uid)',
+            'transport.jsonPostPrimitives("statuses/filterUser", "uid" to JsonPrimitive(uid))',
+            'transport.jsonPost("statuses/deleteFilters", "uid" to uid)',
+            'transport.get("setting/getFilteredUsers", "page" to "1")',
+        ):
+            self.assertEqual([], list(check_guardrails.kotlin_errors(path, good)))
+
+    def test_edit_history_requires_mid_and_page_not_id(self):
+        path = Path('core/src/main/SocialEndpoints.kt')
+        for bad in (
+            'transport.get("statuses/editHistory", "id" to statusId)',
+            'transport.get("statuses/editHistory", "mid" to statusId)',
+            'transport.get("statuses/editHistory", "id" to statusId, "page" to "1")',
+        ):
+            errors = list(check_guardrails.kotlin_errors(path, bad))
+            self.assertTrue(
+                any('statuses/editHistory must send "mid" and "page"' in message for _, message in errors),
+                f'expected guardrail error for: {bad}',
+            )
+        good = 'transport.get("statuses/editHistory", "mid" to statusId, "page" to page.toString())'
+        self.assertEqual([], list(check_guardrails.kotlin_errors(path, good)))
+
+    def test_search_html_parser_forbids_throwing_number_conversions(self):
+        path = Path('core/src/main/SearchHtmlParser.kt')
+        for bad in ('val secs = raw.toLong()', 'val hour = raw.toInt()'):
+            errors = list(check_guardrails.kotlin_errors(path, bad))
+            self.assertTrue(
+                any('toLongOrNull()/toIntOrNull()' in message for _, message in errors),
+                f'expected guardrail error for: {bad}',
+            )
+        good = 'val secs = raw.toLongOrNull() ?: return null; val hour = raw.toIntOrNull() ?: return null'
+        self.assertEqual([], list(check_guardrails.kotlin_errors(path, good)))
+
+    def test_draft_editor_forbids_truncated_share_uuid_key(self):
+        path = Path('app/src/main/DraftEditor.kt')
+        bad = 'val id = "share:${share.id.take(8)}"'
+        errors = list(check_guardrails.kotlin_errors(path, bad))
+        self.assertTrue(any('full shareId' in message for _, message in errors))
+        good = 'val id = "share:${share.id}"'
+        self.assertEqual([], list(check_guardrails.kotlin_errors(path, good)))
+
 
 class CredentialScanTest(unittest.TestCase):
     def test_scan_skips_build_outputs_but_checks_source_tests_and_docs(self):

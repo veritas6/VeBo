@@ -32,13 +32,15 @@ internal class FixtureProfileWriteFaults(
         val path: String,
     ) {
         Follow("follow", "/ajax/friendships/create"),
-        Special("special-follow", "/ajax/friendships/special"),
+        Special("special-follow", "/ajax/friendships/specialAdd"),
         Repost("repost", "/ajax/statuses/repost"),
         ;
 
         fun matches(candidate: String): Boolean =
-            path == candidate || (this == Follow && candidate == "/ajax/friendships/destroy")
+            path == candidate ||
+                (this == Follow && candidate == "/ajax/friendships/destory") ||
+                (this == Special && candidate == "/ajax/friendships/specialDestory")
 
-        fun label(candidate: String): String = if (candidate == "/ajax/friendships/destroy") "unfollow" else kind
+        fun label(candidate: String): String = if (candidate == "/ajax/friendships/destory") "unfollow" else kind
     }
 }

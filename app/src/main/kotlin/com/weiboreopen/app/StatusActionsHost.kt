@@ -16,6 +16,7 @@ import com.weiboreopen.core.PostVisibility
 import com.weiboreopen.core.RichText
 import com.weiboreopen.core.Status
 import com.weiboreopen.core.WRITE_RESULT_UNCONFIRMED
+import com.weiboreopen.core.WeiboResult
 import com.weiboreopen.core.WeiboWriteResult
 import com.weiboreopen.core.engine.MuteRuleType
 import kotlinx.coroutines.Dispatchers
@@ -61,9 +62,10 @@ internal fun WeiboWriteResult.userFailureMessage(fallback: String): String =
 internal fun Context.copyPlainText(
     label: String,
     text: String,
-) {
-    val manager = getSystemService(ClipboardManager::class.java) ?: return
+): Boolean {
+    val manager = getSystemService(ClipboardManager::class.java) ?: return false
     manager.setPrimaryClip(ClipData.newPlainText(label, text))
+    return true
 }
 
 internal fun AppWorkspace.postOwnership(post: Status): StatusOwnership {
@@ -107,11 +109,7 @@ internal fun AppWorkspace.handleStatusShareAction(
     shareSheetPost = null
     moreSheetPost = null
     when (action) {
-        StatusShareAction.CopyText ->
-            readFullPostText(post) { plain ->
-                context.copyPlainText("status", plain)
-                notice("已复制全文")
-            }
+        StatusShareAction.CopyText -> copyPostText(post)
         StatusShareAction.CopyLink -> {
             val link = post.webPermalink()
             if (link == null) {
@@ -134,11 +132,7 @@ private fun AppWorkspace.handleShareMoreAction(
     action: StatusMoreAction,
 ): Boolean {
     when (action) {
-        StatusMoreAction.CopyText ->
-            readFullPostText(post) { plain ->
-                context.copyPlainText("status", plain)
-                notice("已复制全文")
-            }
+        StatusMoreAction.CopyText -> copyPostText(post)
         StatusMoreAction.ShareSystem -> shareSheetPost = post
         StatusMoreAction.SaveLongImage -> exportLongImage(post, item, darkTheme)
         StatusMoreAction.FastRepost -> runFastRepost(post.id)
@@ -152,25 +146,31 @@ private fun AppWorkspace.handleShareMoreAction(
     return true
 }
 
+internal suspend fun AppWorkspace.resolveFullPost(post: Status): Status? {
+    if (!post.details.isLongText || post.details.isLongTextExpanded) return post
+    val full =
+        (repository.detail(post.mblogId) as? WeiboResult.Success)
+            ?.value
+            ?.takeIf { it.details.isLongTextExpanded || !it.details.isLongText }
+    if (full == null) notice("暂时无法获取全文，请重试")
+    return full
+}
+
+private fun AppWorkspace.copyPostText(post: Status) {
+    readFullPostText(post) { plain ->
+        context.copyPlainText("status", plain)
+        notice("已复制全文")
+    }
+}
+
 private fun AppWorkspace.readFullPostText(
     post: Status,
     use: (String) -> Unit,
 ) {
     scope.launch {
-        val full =
-            if (post.details.isLongText && !post.details.isLongTextExpanded) {
-                (repository.detail(post.mblogId) as? com.weiboreopen.core.WeiboResult.Success)
-                    ?.value
-                    ?.takeIf { it.details.isLongTextExpanded || !it.details.isLongText }
-            } else {
-                post
-            }
-        if (full == null) {
-            notice("暂时无法获取全文，请重试")
-        } else {
-            val plain = withContext(Dispatchers.Default) { RichText.plainText(full.text, full.textIsRaw) }
-            use(plain)
-        }
+        val full = resolveFullPost(post) ?: return@launch
+        val plain = withContext(Dispatchers.Default) { RichText.plainText(full.text, full.textIsRaw) }
+        use(plain)
     }
 }
 
@@ -181,7 +181,7 @@ private fun AppWorkspace.handleManageMoreAction(
     val requiredOwnership = action.requiredOwnership()
     if (requiredOwnership != null && postOwnership(post) != requiredOwnership) return
     when (action) {
-        StatusMoreAction.ToggleSpecialFollow -> toggleSpecialFollow(post.author.id)
+        StatusMoreAction.ToggleSpecialFollow -> toggleSpecialFollow(post.author.id, post.author.specialFollow)
         is StatusMoreAction.ChangeVisibility -> updateVisibility(post.id, action.visibility)
         StatusMoreAction.DeleteOwnPost -> deleteOwnStatus(post.id)
         StatusMoreAction.HidePost -> requestRemoval(post, StatusRemoval.Hide)
@@ -207,18 +207,12 @@ private fun AppWorkspace.runFastRepost(statusId: String) {
     }
 }
 
-private fun AppWorkspace.toggleSpecialFollow(uid: String) {
+private fun AppWorkspace.toggleSpecialFollow(
+    uid: String,
+    observedSpecialFollow: Boolean?,
+) {
     if (uid.isBlank()) return
-    scope.launch {
-        val target = specialFollows[uid] != true
-        val result = repository.setSpecialFollow(uid, target)
-        if (result.success) {
-            specialFollows[uid] = target
-            notice(if (target) "已设为特别关注" else "已取消特别关注")
-        } else {
-            notice(result.userFailureMessage("特别关注更新失败，请重试"))
-        }
-    }
+    setSpecialFollow(uid, !isSpecialFollow(uid, observedSpecialFollow))
 }
 
 private fun AppWorkspace.updateVisibility(
@@ -250,12 +244,7 @@ private fun AppWorkspace.deleteOwnStatus(statusId: String) {
 }
 
 private fun AppWorkspace.blockAuthor(post: Status) {
-    val uid = post.author.id
-    if (uid.isBlank()) return
-    scope.launch {
-        val result = repository.setBlockUser(uid, blocked = true)
-        addRule(MuteRuleType.BLOCKED_USER, uid)
+    setUserBlocked(post.author.id, post.author.name, blocked = true) {
         hidePostLocally(post.id)
-        notice(if (result.success) "已拉黑 @${post.author.name}" else "已在本地屏蔽 @${post.author.name}")
     }
 }

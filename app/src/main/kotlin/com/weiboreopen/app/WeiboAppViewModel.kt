@@ -84,7 +84,16 @@ internal data class M0State(
     val palette: WeiboPalette = WeiboPalette.Blue,
     val ready: Boolean = false,
     val accounts: List<AccountSummary> = emptyList(),
-)
+) {
+    fun resetProbes(keepPostsAndCount: Boolean = false): M0State =
+        copy(
+            readResults = emptyList(),
+            writeResults = emptyList(),
+            videos = emptyList(),
+            posts = if (keepPostsAndCount) posts else emptyList(),
+            captureCount = if (keepPostsAndCount) captureCount else 0,
+        )
+}
 
 internal class AppSource(
     val api: WeiboAjaxClient,
@@ -670,9 +679,7 @@ internal class WeiboAppViewModel(
         }
         report = null
         player.pause()
-        mutable.update {
-            it.copy(readResults = emptyList(), writeResults = emptyList(), videos = emptyList())
-        }
+        mutable.update { it.resetProbes(keepPostsAndCount = true) }
         val origin = if (current.online) null else local?.origin
         val result =
             ProbeRunner(client(), WeiboPayloads(origin)) { mutable.appendProbe(it, write = false) }.read(statusId)
@@ -712,15 +719,7 @@ internal class WeiboAppViewModel(
         report = null
         player.pause()
         val origin = if (state.value.online) null else local?.origin
-        mutable.update {
-            it.copy(
-                readResults = emptyList(),
-                writeResults = emptyList(),
-                posts = emptyList(),
-                videos = emptyList(),
-                captureCount = 0,
-            )
-        }
+        mutable.update { it.resetProbes() }
         ProbeRunner(client(), WeiboPayloads(origin)) { result ->
             mutable.appendProbe(result, write = false)
         }.readChannel()

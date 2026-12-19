@@ -228,7 +228,13 @@ internal class AjaxWrites(
     override suspend fun setFollow(
         uid: String,
         follow: Boolean,
-    ): ApiResult = transport.jsonPost(if (follow) "friendships/create" else "friendships/destroy", "friend_uid" to uid)
+    ): ApiResult =
+        if (follow) {
+            transport.jsonPost("friendships/create", "friend_uid" to uid)
+        } else {
+            // Weibo's web API spells unfollow as "destory" and expects "uid".
+            transport.jsonPost("friendships/destory", "uid" to uid)
+        }
 
     override suspend fun createComment(
         statusId: String,

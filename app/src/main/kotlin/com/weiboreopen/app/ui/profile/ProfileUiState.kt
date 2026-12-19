@@ -25,6 +25,8 @@ data class UserProfileUi(
     val location: String? = null,
     val gender: UserGender = UserGender.Unknown,
     val remark: String? = null,
+    val isSpecialFollow: Boolean? = null,
+    val isBlocked: Boolean? = null,
 ) {
     internal val relationshipLabel: String?
         get() =
@@ -87,20 +89,23 @@ data class ProfileUiState(
     val inProfileSearchQuery: String = "",
     val inProfileSearch: ProfileTimelineUiState = ProfileTimelineUiState(),
     val details: ProfileDetailsUiState = ProfileDetailsUiState(),
+    val isBlocked: Boolean = false,
+    val updatingBlock: Boolean = false,
 ) {
     val visibleTabs: List<ProfileTab> get() = if (profile?.isSelf == true) SelfProfileTabs else PublicProfileTabs
     val visibleTab: ProfileTab get() = if (tab in visibleTabs) tab else ProfileTab.Posts
 
-    val visibleTimeline: ProfileTimelineUiState
-        get() =
-            when (visibleTab) {
-                ProfileTab.Posts -> posts
-                ProfileTab.Favorites -> favorites
-                ProfileTab.Media -> media
-                ProfileTab.Original -> original
-                ProfileTab.Videos -> videos
-                ProfileTab.Liked -> liked
-            }
+    val visibleTimeline: ProfileTimelineUiState get() = timeline(visibleTab)
+
+    internal fun timeline(tab: ProfileTab): ProfileTimelineUiState =
+        when (tab) {
+            ProfileTab.Posts -> posts
+            ProfileTab.Favorites -> favorites
+            ProfileTab.Media -> media
+            ProfileTab.Original -> original
+            ProfileTab.Videos -> videos
+            ProfileTab.Liked -> liked
+        }
 }
 
 sealed interface ProfileAction {
@@ -138,6 +143,11 @@ sealed interface ProfileAction {
     data class ToggleSpecialFollow(
         val userId: String,
         val enabled: Boolean,
+    ) : ProfileAction
+
+    data class SetBlocked(
+        val userId: String,
+        val blocked: Boolean,
     ) : ProfileAction
 
     data class SearchUserPosts(

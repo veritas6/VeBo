@@ -58,6 +58,14 @@ internal fun WeiboSheetDragHandle(modifier: Modifier = Modifier) {
     }
 }
 
+enum class WeiboButtonVariant {
+    Primary,
+    Tonal,
+    Ghost,
+    Danger,
+    DangerGhost,
+}
+
 @Composable
 fun WeiboButton(
     label: String,

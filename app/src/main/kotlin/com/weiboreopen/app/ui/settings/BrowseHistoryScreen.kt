@@ -44,6 +44,7 @@ import com.weiboreopen.app.ui.components.AuthorAvatar
 import com.weiboreopen.app.ui.components.SocialGlyph
 import com.weiboreopen.app.ui.components.SocialIcon
 import com.weiboreopen.app.ui.components.VerifiedBadge
+import com.weiboreopen.app.ui.components.WeiboSingleLineText
 import com.weiboreopen.core.BrowseHistoryItem
 import com.weiboreopen.core.RichText
 import com.weiboreopen.core.Status
@@ -137,13 +138,11 @@ private fun BrowseHistoryMetaStrip(
         Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterEnd) {
             SocialIcon(SocialGlyph.History, colors.textTertiary, Modifier.size(13.dp))
         }
-        Text(
+        WeiboSingleLineText(
             "浏览于 ${viewedTime(viewedAtMs)}",
-            Modifier.weight(1f),
+            modifier = Modifier.weight(1f),
             style = WeiboTypography.tabularCaption,
             color = colors.textTertiary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         Box(
             Modifier
@@ -187,13 +186,11 @@ internal fun BrowseHistoryFallbackCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
+                    WeiboSingleLineText(
                         status.author.name,
-                        Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f, fill = false),
                         style = WeiboTypography.bodyPrimary.copy(fontWeight = FontWeight.Bold),
                         color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     VerifiedBadge(status.author.verified, verificationType = status.author.verificationType)
                 }

@@ -193,6 +193,49 @@ def kotlin_errors(path, source):
                 and path.name not in {'WeiboSurfacePrimitives.kt', 'FullScreenImageViewer.kt', 'MultiVideoPlayerOverlay.kt'}
                 and 'test' not in path.parts):
             yield line, 'raw DropdownMenu is banned in V2; use WeiboDropdownMenu for consistent surface and radius'
+        if re.match(r'^"(?:/ajax/)?friendships/(?:destroy|special)"$', token):
+            yield (
+                line,
+                'invalid Weibo friendship route; use friendships/destory (uid) '
+                'or friendships/specialAdd and friendships/specialDestory (touid)',
+            )
+        if re.match(
+            r'^"(?:/ajax/)?(?:friendships/groups/(?:create|update|destroy|members/add|members/destroy)'
+            r'|blocks/(?:create|destroy|blocking))"$',
+            token,
+        ):
+            yield (
+                line,
+                'invalid Weibo group/block route; use profile/(createGroup|updateGroup|destroyGroup|setGroup|getGroupList) '
+                'and statuses/(filterUser|deleteFilters) or setting/getFilteredUsers',
+            )
+        if tail[:3] == ['get', '(', '"statuses/editHistory"'] and 'test' not in path.parts:
+            call_tokens = tokens[index + 2:closing(tokens, index + 1)]
+            if '"id"' in call_tokens or '"mid"' not in call_tokens or '"page"' not in call_tokens:
+                yield (
+                    line,
+                    'statuses/editHistory must send "mid" and "page" query parameters, not "id"',
+                )
+        if (
+            path.name == 'SearchHtmlParser.kt'
+            and 'test' not in path.parts
+            and tail[:3] in (['.', 'toLong', '('], ['.', 'toInt', '('])
+            and (index == 0 or tokens[index - 1] != ')')
+        ):
+            yield (
+                line,
+                'SearchHtmlParser must use toLongOrNull()/toIntOrNull() so untrusted HTML numbers never throw',
+            )
+        if (
+            path.name == 'DraftEditor.kt'
+            and 'test' not in path.parts
+            and token.startswith('"share:')
+            and '.take(' in token
+        ):
+            yield (
+                line,
+                'share draft key must use full shareId (never truncate UUID with .take(...))',
+            )
 
 
 def main():

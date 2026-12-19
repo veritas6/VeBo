@@ -108,7 +108,14 @@ internal class DiscoveryRepository(
         withContext(Dispatchers.IO) {
             profileRequests.withLock {
                 val before = profiles.value[uid]
-                if (before != null) profiles.update { it + (uid to before.copy(following = follow)) }
+                if (before != null) {
+                    val updated =
+                        before.copy(
+                            following = follow,
+                            specialFollow = if (follow) before.specialFollow else false,
+                        )
+                    profiles.update { it + (uid to updated) }
+                }
                 var confirmed = false
                 try {
                     val result = payloads.writeResult(api.setFollow(uid, follow))

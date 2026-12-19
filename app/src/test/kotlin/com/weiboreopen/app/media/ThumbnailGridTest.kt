@@ -72,7 +72,7 @@ class ThumbnailGridTest {
         assertEquals(0.5f, open.first().scale)
         assertEquals(Rect(0f, 300f, 400f, 500f), open.last().clip)
         assertEquals(1f, open.last().scale)
-        assertEquals(listOf(12f, 6f, 0f), open.map { it.cornerDp })
+        assertEquals(listOf(0f, 0f, 0f), open.map { it.cornerDp })
         assertEquals(Rect(5f, 165f, 255f, 315f), open[1].clip)
         assertEquals(open.reversed(), listOf(1f, .5f, 0f).map { picture.frame(size, 2f, it) })
     }

@@ -39,14 +39,16 @@ data class MessagesUiState(
 
     val notifications: MessageListState<NotificationItem>
         get() {
-            val list =
-                when (activeCategory) {
-                    MessageCategory.Comments -> comments
-                    MessageCategory.Mentions -> mentions
-                    MessageCategory.Likes -> likes
-                    MessageCategory.DirectMessages -> MessageListState()
-                }
+            val list = rawNotifications(activeCategory)
             return list.copy(items = list.items.filter { (it.targetStatusId in mutedStatusIds) == showMutedMessages })
+        }
+
+    internal fun rawNotifications(category: MessageCategory): MessageListState<NotificationItem> =
+        when (category) {
+            MessageCategory.Comments -> comments
+            MessageCategory.Mentions -> mentions
+            MessageCategory.Likes -> likes
+            MessageCategory.DirectMessages -> MessageListState()
         }
 
     fun filtered(query: String): MessagesUiState {

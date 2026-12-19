@@ -37,11 +37,7 @@ internal fun AppWorkspace.exportLongImage(
     val mediaMode = model.readerPreferences.value.mediaReading.pictures.longImageMediaMode
     scope.launch {
         notice("正在生成长图…")
-        val full = resolveFullPostForLongImage(post)
-        if (full == null) {
-            notice("暂时无法获取全文，请重试")
-            return@launch
-        }
+        val full = resolveFullPost(post) ?: return@launch
         val png =
             try {
                 withContext(Dispatchers.Default) {
@@ -60,15 +56,6 @@ internal fun AppWorkspace.exportLongImage(
         }
     }
 }
-
-private suspend fun AppWorkspace.resolveFullPostForLongImage(post: Status): Status? =
-    if (post.details.isLongText && !post.details.isLongTextExpanded) {
-        (repository.detail(post.mblogId) as? com.weiboreopen.core.WeiboResult.Success)
-            ?.value
-            ?.takeIf { it.details.isLongTextExpanded || !it.details.isLongText }
-    } else {
-        post
-    }
 
 private suspend fun AppWorkspace.renderFullPostLongImage(
     full: Status,

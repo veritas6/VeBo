@@ -88,7 +88,7 @@ private const val TWO_COLUMN_FOUR_COUNT = 4
 private const val GRID_THREE_COLUMNS = 3
 private const val SINGLE_TILE_WIDTH_RATIO = 16
 private const val SINGLE_TILE_HEIGHT_RATIO = 10
-private const val GRID_TILE_GAP = 12
+private const val GRID_TILE_GAP = 6 // 2 dp at the 1080 px export's 3× scale.
 private const val EXPANDED_IMAGE_GAP = 16
 
 fun computeImageTileRects(
@@ -262,7 +262,9 @@ private class ExportArticle(
         canvas: Canvas,
         left: Int,
     ) {
-        cover?.let { canvas.drawCenterCroppedTile(tile, it, left, Paint(Paint.FILTER_BITMAP_FLAG)) }
+        cover?.let {
+            canvas.drawCenterCroppedTile(tile, it, left, Paint(Paint.FILTER_BITMAP_FLAG), rounded = true)
+        }
         canvas.drawLayout(caption, left, captionTop)
     }
 }
@@ -277,7 +279,8 @@ private class ExportLayout(
     quoteImages: List<Bitmap>,
     covers: ArticleCovers,
 ) {
-    private val imageGap = if (mediaMode == LongImageMediaMode.Expanded) EXPANDED_IMAGE_GAP else GRID_TILE_GAP
+    val expanded = mediaMode == LongImageMediaMode.Expanded
+    private val imageGap = if (expanded) EXPANDED_IMAGE_GAP else GRID_TILE_GAP
     val author = textLayout(document.authorName, CONTENT_WIDTH, AUTHOR_SIZE, palette.primary, AUTHOR_LINES, true)
     val meta = textLayout(document.metaLine, CONTENT_WIDTH, META_SIZE, palette.secondary, META_LINES)
     val footer =
@@ -393,7 +396,7 @@ private fun drawExport(
     canvas.drawLayout(layout.author, MARGIN, MARGIN)
     canvas.drawLayout(layout.meta, MARGIN, layout.metaTop)
     canvas.drawLayout(layout.body, MARGIN, layout.bodyTop)
-    canvas.drawExportImages(layout.tiles, images, offsetLeft = MARGIN)
+    canvas.drawExportImages(layout.tiles, images, MARGIN, layout.expanded)
     layout.article?.draw(canvas, MARGIN)
     layout.quote?.let { quote ->
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.quoteSurface }
@@ -408,7 +411,7 @@ private fun drawExport(
         )
         canvas.drawLayout(quote, MARGIN + QUOTE_PADDING, layout.quoteTop + QUOTE_PADDING)
         layout.quoteArticle?.draw(canvas, MARGIN + QUOTE_PADDING)
-        canvas.drawExportImages(layout.quoteTiles, quoteImages, offsetLeft = MARGIN + QUOTE_PADDING)
+        canvas.drawExportImages(layout.quoteTiles, quoteImages, MARGIN + QUOTE_PADDING, layout.expanded)
     }
     val footer = layout.footer ?: return
     val divider = Paint().apply { color = palette.border }
@@ -426,13 +429,14 @@ private fun Canvas.drawExportImages(
     tiles: List<TileRect>,
     images: List<Bitmap>,
     offsetLeft: Int,
+    expanded: Boolean,
 ) {
     val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     tiles.zip(images).forEach { (tile, image) ->
         if (tile.centerCrop) {
-            drawCenterCroppedTile(tile, image, offsetLeft, paint)
+            drawCenterCroppedTile(tile, image, offsetLeft, paint, rounded = false)
         } else {
-            drawFittedTile(tile, image, offsetLeft, paint)
+            drawFittedTile(tile, image, offsetLeft, paint, rounded = expanded)
         }
     }
 }
@@ -442,6 +446,7 @@ private fun Canvas.drawCenterCroppedTile(
     image: Bitmap,
     offsetLeft: Int,
     paint: Paint,
+    rounded: Boolean,
 ) {
     val dst = Rect(offsetLeft + tile.left, tile.top, offsetLeft + tile.right, tile.bottom)
     val dstAspect = dst.width().toFloat() / dst.height().coerceAtLeast(1)
@@ -456,7 +461,7 @@ private fun Canvas.drawCenterCroppedTile(
             val top = (image.height - cropH) / 2
             Rect(0, top, image.width, top + cropH)
         }
-    drawRoundedBitmap(image, src, dst, paint)
+    drawTileBitmap(image, src, dst, paint, rounded)
 }
 
 private fun Canvas.drawFittedTile(
@@ -464,6 +469,7 @@ private fun Canvas.drawFittedTile(
     image: Bitmap,
     offsetLeft: Int,
     paint: Paint,
+    rounded: Boolean,
 ) {
     val scale =
         minOf(
@@ -474,15 +480,17 @@ private fun Canvas.drawFittedTile(
     val height = (image.height * scale).roundToInt().coerceAtLeast(1)
     val left = offsetLeft + tile.left + (tile.right - tile.left - width) / 2
     val imageTop = tile.top + (tile.bottom - tile.top - height) / 2
-    drawRoundedBitmap(image, null, Rect(left, imageTop, left + width, imageTop + height), paint)
+    drawTileBitmap(image, null, Rect(left, imageTop, left + width, imageTop + height), paint, rounded)
 }
 
-private fun Canvas.drawRoundedBitmap(
+private fun Canvas.drawTileBitmap(
     image: Bitmap,
     src: Rect?,
     dst: Rect,
     paint: Paint,
+    rounded: Boolean,
 ) {
+    if (!rounded) return drawBitmap(image, src, dst, paint)
     val clip = Path().apply { addRoundRect(RectF(dst), TILE_RADIUS, TILE_RADIUS, Path.Direction.CW) }
     save()
     clipPath(clip)

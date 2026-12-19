@@ -31,7 +31,7 @@ VeBo 是一款非官方的 Android 微博客户端。想补读一天的动态时
 
 从 [GitHub Releases](https://github.com/veritas6/VeBo/releases/latest) 下载通用 APK。已安装带更新功能的 0.1.0 体验版时，可在「设置 → 关于与帮助 → 检查更新」中下载，再由 Android 确认安装。首次更新可能需要允许 VeBo 安装应用。
 
-支持 Android 13 及以上的 `arm64-v8a` 和 `x86_64` 设备。应用 ID 为 `com.weiboreopen.app`，覆盖安装需要签名一致。0.2.2 使用经过压缩优化的 Release 构建，沿用 0.1.0 体验版的调试签名。自行构建的 APK 通常使用不同的签名。遇到签名冲突时请先保留原应用，卸载会清除本地数据。
+支持 Android 13 及以上的 `arm64-v8a` 和 `x86_64` 设备。应用 ID 为 `com.weiboreopen.app`，覆盖安装需要签名一致。0.3.0 使用经过压缩优化的 Release 构建，沿用 0.1.0 体验版的调试签名。自行构建的 APK 通常使用不同的签名。遇到签名冲突时请先保留原应用，卸载会清除本地数据。
 
 准备 JDK 21、Android SDK Platform 36、Build Tools 35.0.0 和 Python 3.11 或更高版本。将 `ANDROID_HOME` 指向 SDK 目录，确保 `python` 可用。首次构建需要联网下载依赖。
 

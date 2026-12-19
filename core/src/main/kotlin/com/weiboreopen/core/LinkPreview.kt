@@ -128,22 +128,20 @@ internal fun validWebUrl(
     raw: String?,
     loopbackOrigin: String? = null,
 ): HttpUrl? {
-    val trimmed = raw?.trim().orEmpty()
-    val normalized = if (trimmed.startsWith("//")) "https:$trimmed" else trimmed
-    val parsed = normalized.takeIf(String::isNotEmpty)?.toHttpUrlOrNull() ?: return null
-    val hasCredentials = parsed.username.isNotEmpty() || parsed.password.isNotEmpty()
-    val allowedScheme = parsed.scheme in setOf("http", "https")
+    val parsed = httpCandidate(raw)?.toHttpUrlOrNull() ?: return null
+    val blocked = parsed.username.isNotEmpty() || parsed.password.isNotEmpty()
     return when {
-        !allowedScheme || hasCredentials -> null
+        blocked -> null
         parsed.matchesLoopbackOrigin(loopbackOrigin) -> parsed
         parsed.port != HttpUrl.defaultPort(parsed.scheme) || parsed.host.isForbiddenExternalHost() -> null
+        parsed.isHttps -> parsed
         else -> parsed.newBuilder().scheme("https").build()
     }
 }
 
 private fun HttpUrl.matchesLoopbackOrigin(loopbackOrigin: String?): Boolean {
-    val loopback = loopbackOrigin?.toHttpUrlOrNull() ?: return false
-    return host in setOf("127.0.0.1", "10.0.2.2") &&
+    val loopback = parseLoopbackOrigin(loopbackOrigin) ?: return false
+    return (host == "127.0.0.1" || host == "10.0.2.2") &&
         host == loopback.host &&
         scheme == loopback.scheme &&
         port == loopback.port
@@ -169,8 +167,18 @@ internal fun Map<String, JsonElement>.linkPreview(
 ): LinkPreview? {
     val page = this["page_info"].fields
     val links = (urlStructEntries ?: (this["url_struct"] ?: this["urlStruct"]).rows).map { it.fields }
-    return pageLinkPreview(page, links, origin)
-        ?: urlStructLinkPreview(links, origin, excludedShortCodes, hasVideo || page.isExcludedCard())
+    val fromPage = pageLinkPreview(page, links, origin)
+    val fromLinks =
+        if (fromPage?.kind == LinkPreviewKind.ExternalArticle) {
+            null
+        } else {
+            urlStructLinkPreview(links, origin, excludedShortCodes, hasVideo || page.isExcludedCard())
+        }
+    return when {
+        fromPage?.kind == LinkPreviewKind.ExternalArticle -> fromPage
+        fromLinks?.kind == LinkPreviewKind.ExternalArticle -> fromLinks
+        else -> fromPage ?: fromLinks
+    }
 }
 
 private fun pageLinkPreview(
@@ -282,6 +290,7 @@ private fun Map<String, JsonElement>.urlStructKind(suppressWebpage: Boolean): Li
         types.any { it in externalArticleTypes } -> LinkPreviewKind.ExternalArticle
         suppressWebpage -> null
         types.any { it in webpageTypes } || urlType == WEIBO_LINK_URL_TYPE -> LinkPreviewKind.Webpage
+        types.isEmpty() && urlType == null -> LinkPreviewKind.Webpage
         else -> null
     }
 }
@@ -432,7 +441,17 @@ private fun inlineLinkLabel(rawTitle: String): String {
     return when {
         clean.isEmpty() || validWebUrl(clean) != null -> "网页链接"
         clean in genericLinkTitles -> "网页链接"
-        clean.length > MAX_INLINE_LABEL_CHARS -> clean.take(MAX_INLINE_LABEL_CHARS) + "…"
-        else -> clean
+        else -> truncateCodePoints(clean, MAX_INLINE_LABEL_CHARS)
     }
 }
+
+internal fun truncateCodePoints(
+    text: String,
+    maxCodePoints: Int,
+    ellipsis: String = "…",
+): String =
+    if (text.length <= maxCodePoints || text.codePointCount(0, text.length) <= maxCodePoints) {
+        text
+    } else {
+        text.substring(0, text.offsetByCodePoints(0, maxCodePoints)) + ellipsis
+    }
