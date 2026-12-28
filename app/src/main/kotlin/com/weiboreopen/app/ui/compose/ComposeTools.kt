@@ -42,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -435,7 +434,7 @@ private fun ComposeImageThumbnail(
     Box(
         Modifier
             .fillMaxSize()
-            .clip(RectangleShape)
+            .clip(WeiboRadius.thumbnailShape)
             .background(colors.surfaceElevated),
     ) {
         AsyncImage(uri, "已选图片 $position", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

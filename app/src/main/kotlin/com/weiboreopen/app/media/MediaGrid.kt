@@ -34,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -48,6 +47,7 @@ import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.LocalWeiboColors
+import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.logFixtureImage
 import com.weiboreopen.app.observedFixtureImage
 import com.weiboreopen.core.PostMedia
@@ -164,8 +164,8 @@ private fun MediaGridTile(
                 .aspectRatio(aspect)
                 .then(admission.modifier)
                 .thumbnailBounds(thumbnail)
-                .clip(RectangleShape)
-                .border(0.5.dp, LocalWeiboColors.current.borderSubtle, RectangleShape)
+                .clip(WeiboRadius.thumbnailShape)
+                .border(0.5.dp, LocalWeiboColors.current.borderSubtle, WeiboRadius.thumbnailShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .clickable(onClickLabel = tile.actionLabel, role = Role.Button, onClick = onClick),
     ) {

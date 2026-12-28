@@ -179,10 +179,10 @@ class PipelineBenchmarkTest {
         }
         val elapsedNs = System.nanoTime() - start
         val allocBytes = (currentThreadAllocatedBytes() - allocBefore).coerceAtLeast(0L)
-        assertEquals(LOOPBACK_ITERS * FIVE_STEPS, totalSuccesses)
+        assertEquals(LOOPBACK_ITERS * FOUR_OPERATIONS, totalSuccesses)
         assertEquals(LOOPBACK_ITERS * FIVE_STEPS, totalServerRequests)
         return BenchResult(
-            name = "loopback_5step_replay(req=$totalServerRequests,ok=$totalSuccesses/$totalServerRequests)",
+            name = "loopback_5step_replay(req=$totalServerRequests,operations=$totalSuccesses)",
             iterations = LOOPBACK_ITERS,
             totalMs = elapsedNs / NANOS_PER_MS,
             avgMs = (elapsedNs / NANOS_PER_MS) / LOOPBACK_ITERS,
@@ -205,27 +205,29 @@ class PipelineBenchmarkTest {
             val localPayloads = WeiboPayloads(server.origin)
             val interactions = PostInteractions(api, localPayloads) { _, _, _ -> }
             val repo =
-                TimelineRepository(api, localPayloads, BenchTimelineCache(), MutableStateFlow(rules), interactions)
+                TimelineRepository(
+                    api,
+                    localPayloads,
+                    BenchTimelineCache(),
+                    MutableStateFlow(rules),
+                    interactions,
+                    batchPolicy = TimelineBatchPolicy(paceMs = 0),
+                )
             val r1 = repo.refresh("friends")
             val r2 = repo.loadMore("friends")
             val r3 = repo.loadMore("friends")
             repo.setFeedPreferences("friends", FeedPreferences(FeedSortOrder.OldestFirst))
             repo.saveReadAnchor(FeedReadAnchor("friends", "1005", 19, 123L))
             val r4 = repo.refresh("friends")
-            val gap =
-                repo
-                    .observeFeed("friends")
-                    .first()
-                    .entries
-                    .filterIsInstance<TimelineEntry.Gap>()
-                    .first()
-            val r5 = repo.fillGap("friends", gap.gap.gapId)
             val finalFeed = repo.observeFeed("friends").first()
+            assertTrue(finalFeed.entries.none { it is TimelineEntry.Gap })
+            assertTrue(finalFeed.entries.any { it is TimelineEntry.Post && it.status.id == "1010" })
             val spansTotal =
                 finalFeed.entries.filterIsInstance<TimelineEntry.Post>().sumOf { entry ->
                     RichText.parse(entry.status.displayText, emojiMap, entry.status.textIsRaw).size
                 }
-            val ok = listOf(r1, r2, r3, r4, r5).count { it is WeiboResult.Success }
+            val ok =
+                listOf(r1, r2, r3, r4).count { it is WeiboResult.Success && it.value.continuationFailure == null }
             val postIds = finalFeed.entries.filterIsInstance<TimelineEntry.Post>().joinToString(",") { it.status.id }
             val fp =
                 "${finalFeed.entries.size}|${finalFeed.adBlockedCount}|${finalFeed.anchorIndex}|$spansTotal|$postIds"
@@ -450,6 +452,7 @@ class PipelineBenchmarkTest {
         const val BENCH_ITERS = 30
         const val FILTER_BENCH_ITERS = 200
         const val LOOPBACK_ITERS = 6
+        const val FOUR_OPERATIONS = 4
         const val FIVE_STEPS = 5
         const val COMMENT_REPEAT = 10
         const val TOPIC_BUCKETS = 10

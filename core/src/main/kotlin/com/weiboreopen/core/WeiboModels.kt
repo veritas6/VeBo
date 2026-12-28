@@ -155,6 +155,7 @@ data class FeedPage(
     val posts: List<Status>,
     val nextCursor: String?,
     val nextPage: Int? = null,
+    val continuationFailure: WeiboResult.Failure? = null,
 ) {
     val visiblePosts: List<Status> get() =
         posts.filterNot {

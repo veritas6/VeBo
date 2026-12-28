@@ -55,21 +55,15 @@ class WeiboRepositoryTest {
                 assertEquals(1, cached.adBlockedCount)
                 assertEquals("1005", cached.postIds()[requireNotNull(cached.anchorIndex)])
                 assertEquals(19, cached.anchor?.anchorOffsetPx)
-                reopened.refresh(feed)
-                val gap =
-                    reopened
-                        .observeFeed(feed)
-                        .first()
-                        .entries
-                        .filterIsInstance<TimelineEntry.Gap>()
-                        .single()
-                        .gap
-                assertEquals("1014", gap.nextCursor)
-                reopened.fillGap(feed, gap.gapId)
+                val refresh = reopened.refresh(feed) as WeiboResult.Success
+                assertTrue(refresh.value.posts.any { it.id == "1010" })
+                assertNull(refresh.value.continuationFailure)
                 val filled = reopened.observeFeed(feed).first()
                 assertTrue(filled.entries.none { it is TimelineEntry.Gap })
                 assertTrue("1010" in filled.postIds())
                 assertNull(filled.nextCursor)
+                assertEquals("1005", filled.postIds()[requireNotNull(filled.anchorIndex)])
+                assertEquals(19, filled.anchor?.anchorOffsetPx)
             }
         }
 
@@ -231,19 +225,6 @@ class WeiboRepositoryTest {
             }
         }
     }
-
-    private fun timeline(
-        origin: String,
-        cache: TimelineCache,
-    ): TimelineRepository {
-        val api = WeiboAjaxClient(origin, allowLoopback = true)
-        val payloads = WeiboPayloads(origin)
-        val interactions = PostInteractions(api, payloads) { _, _, _ -> }
-        return TimelineRepository(api, payloads, cache, MutableStateFlow(emptyList()), interactions)
-    }
-
-    private fun RepositoryFeed.postIds(): List<String> =
-        entries.filterIsInstance<TimelineEntry.Post>().map { it.status.id }
 }
 
 internal fun openFixtures(): LoopbackFixtureServer {
@@ -254,14 +235,214 @@ internal fun openFixtures(): LoopbackFixtureServer {
 internal val MockWebServer.localOrigin: String get() = "http://127.0.0.1:$port"
 
 private class MemoryTimelineCache : TimelineCache {
+    var writes = 0
+        private set
+
     private val snapshots = MutableStateFlow(emptyMap<String, FeedSnapshot>())
 
     override fun observe(feedKey: String) = snapshots.map { it[feedKey] ?: FeedSnapshot() }
 
     override suspend fun read(feedKey: String): FeedSnapshot = snapshots.value[feedKey] ?: FeedSnapshot()
 
+    suspend fun gaps(feedKey: String = "home") = read(feedKey).timeline.gaps
+
     override suspend fun update(
         feedKey: String,
         transform: (FeedSnapshot) -> FeedSnapshot,
-    ) = snapshots.update { it + (feedKey to transform(it[feedKey] ?: FeedSnapshot())) }
+    ) {
+        writes++
+        snapshots.update { it + (feedKey to transform(it[feedKey] ?: FeedSnapshot())) }
+    }
 }
+
+class TimelineBatchTest {
+    @Test
+    fun coldStartStopsAtOnePageThenBothOrdersCommitOnlyOnceThroughOverlap() =
+        runBlocking {
+            for (order in FeedSortOrder.entries) {
+                MockWebServer().use { server ->
+                    server.enqueue(page(10 downTo 9, "tail"))
+                    server.enqueue(page(16 downTo 15, "a"))
+                    server.enqueue(page(15 downTo 13, "b"))
+                    server.enqueue(page(12 downTo 10, "old"))
+                    val cache = MemoryTimelineCache()
+                    val repo = timeline(server.localOrigin, cache)
+                    repo.setFeedPreferences("home", FeedPreferences(order))
+                    repo.refresh("home")
+                    assertEquals(1, server.requestCount)
+                    val before = cache.writes
+                    val result = repo.refresh("home") as WeiboResult.Success
+                    assertEquals((16 downTo 10).map(Int::toString), result.value.posts.map(Status::id))
+                    assertEquals(4, server.requestCount)
+                    assertEquals(before + 1, cache.writes)
+                    val feed = repo.observeFeed("home").first()
+                    assertEquals("tail", feed.nextCursor)
+                    assertTrue(feed.entries.none { it is TimelineEntry.Gap })
+                    val ids = (9..16).map(Int::toString)
+                    assertEquals(if (order == FeedSortOrder.OldestFirst) ids else ids.reversed(), feed.postIds())
+                }
+            }
+        }
+
+    @Test
+    fun refreshAndManualTapEachStopAtFiveHundredWithoutSkippingSplitPage() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.enqueue(page(1..1, "tail"))
+                server.enqueue(page(1010 downTo 712, "split"))
+                server.enqueue(page(712 downTo 410, "next"))
+                server.enqueue(page(712 downTo 410, "next"))
+                server.enqueue(page(409 downTo 11, "last"))
+                server.enqueue(page(10 downTo 1, "0"))
+                val cache = MemoryTimelineCache()
+                val repo = timeline(server.localOrigin, cache)
+                repo.refresh("home")
+                repo.refresh("home")
+                val first = cache.read("home").timeline
+                assertEquals(501, first.posts.size)
+                val gap = first.gaps.single()
+                assertEquals("511", gap.upperStatusId)
+                assertEquals("split", gap.nextCursor)
+                repo.fillGap("home", gap.gapId)
+                val second = cache.read("home").timeline
+                assertEquals(1001, second.posts.size)
+                assertEquals("11", second.gaps.single().upperStatusId)
+                repo.fillGap("home", gap.gapId)
+                val final = cache.read("home").timeline
+                assertEquals((1010 downTo 1).map(Int::toString), final.posts.map(Status::id))
+                assertTrue(final.gaps.isEmpty())
+                assertEquals("tail", final.nextCursor)
+                assertEquals(4, cache.writes)
+                assertEquals(6, server.requestCount)
+                val cursors = List(6) { server.takeRequest().requestUrl?.queryParameter("max_id") }
+                assertEquals(listOf(null, null, "split", "split", "next", "last"), cursors)
+            }
+        }
+
+    @Test
+    fun partialRefreshAndManualFailureKeepSuccessfulPostsAndRetryTheFailedCursor() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.enqueue(page(1..1, "tail"))
+                server.enqueue(page(7 downTo 6, "a"))
+                server.enqueue(MockResponse().setResponseCode(503))
+                server.enqueue(page(5 downTo 4, "b"))
+                server.enqueue(MockResponse().setResponseCode(503))
+                server.enqueue(page(3 downTo 1, "0"))
+                val cache = MemoryTimelineCache()
+                val repo = timeline(server.localOrigin, cache)
+                repo.refresh("home")
+                val partial = repo.refresh("home") as WeiboResult.Success
+                assertEquals(503, requireNotNull(partial.value.continuationFailure).result.status)
+                val gap = cache.gaps().single()
+                assertEquals("a", gap.nextCursor)
+                val manual = repo.fillGap("home", gap.gapId) as WeiboResult.Success
+                assertEquals(503, requireNotNull(manual.value.continuationFailure).result.status)
+                val saved = cache.read("home").timeline
+                assertEquals(listOf("7", "6", "5", "4", "1"), saved.posts.map(Status::id))
+                assertEquals("b", saved.gaps.single().nextCursor)
+                repo.fillGap("home", gap.gapId)
+                assertTrue(cache.gaps().isEmpty())
+                assertEquals(4, cache.writes)
+                val cursors = List(6) { server.takeRequest().requestUrl?.queryParameter("max_id") }
+                assertEquals(listOf(null, null, "a", "a", "b", "b"), cursors)
+            }
+        }
+
+    @Test
+    fun applyingPrefetchUsesSelectedGroupAndStopsImmediatelyOnSessionChallenge() =
+        runBlocking {
+            for (code in listOf(401, 403, 414)) {
+                MockWebServer().use { server ->
+                    server.enqueue(page(1..1, "tail"))
+                    server.enqueue(page(9 downTo 8, "a"))
+                    server.enqueue(MockResponse().setResponseCode(code))
+                    val cache = MemoryTimelineCache()
+                    val repo = timeline(server.localOrigin, cache)
+                    val group = FeedGroup("demo", "测试组")
+                    repo.refresh("group:demo", group)
+                    val prefetch = repo.peekLatestPage(group) as WeiboResult.Success
+                    assertEquals(1, cache.writes)
+                    val result = repo.applyRefreshPage("group:demo", prefetch.value, group) as WeiboResult.Success
+                    assertTrue(result.value.continuationFailure?.result is ApiResult.SessionChallenge)
+                    assertEquals(3, server.requestCount)
+                    repeat(3) { assertEquals("demo", server.takeRequest().requestUrl?.queryParameter("list_id")) }
+                    assertEquals("a", cache.gaps("group:demo").single().nextCursor)
+                    assertEquals(2, cache.writes)
+                }
+            }
+        }
+
+    @Test
+    fun pageLimitStopsEmptyPagesAndManualFailureDoesNotEraseTheGap() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.enqueue(page(1..1, "tail"))
+                server.enqueue(page(4..4, "a"))
+                server.enqueue(page(IntRange.EMPTY, "b"))
+                server.enqueue(page(IntRange.EMPTY, "c"))
+                server.enqueue(MockResponse().setResponseCode(503))
+                val cache = MemoryTimelineCache()
+                val repo = timeline(server.localOrigin, cache, TimelineBatchPolicy(maxPages = 2, paceMs = 0))
+                repo.refresh("home")
+                val result = repo.refresh("home") as WeiboResult.Success
+                assertTrue(result.value.continuationFailure != null)
+                assertEquals(3, server.requestCount)
+                val gap = cache.gaps().single()
+                assertEquals("b", gap.nextCursor)
+                assertTrue(repo.fillGap("home", gap.gapId) is WeiboResult.Failure)
+                assertEquals(gap, cache.gaps().single())
+                assertEquals(5, server.requestCount)
+                assertEquals(2, cache.writes)
+            }
+        }
+
+    @Test
+    fun stalledAndExhaustedCursorsStopWithoutAnUnusableGap() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.enqueue(MockResponse().setResponseCode(503))
+                server.enqueue(page(1..1, "tail"))
+                server.enqueue(page(4..4, "a"))
+                server.enqueue(page(4..4, "b"))
+                server.enqueue(page(4..4, "a"))
+                server.enqueue(page(9..9, "0"))
+                val cache = MemoryTimelineCache()
+                val repo = timeline(server.localOrigin, cache)
+                assertTrue(repo.refresh("home") is WeiboResult.Failure)
+                assertEquals(0, cache.writes)
+                repeat(3) { repo.refresh("home") }
+                assertEquals(6, server.requestCount)
+                assertTrue(cache.gaps().isEmpty())
+                assertEquals(3, cache.writes)
+            }
+        }
+
+    private fun page(
+        ids: IntProgression,
+        cursor: String,
+    ): MockResponse {
+        val rows = ids.joinToString(",") { """{"id":$it,"text":"样本$it"}""" }
+        return MockResponse().setBody("""{"ok":1,"data":{"statuses":[$rows],"max_id":"$cursor"}}""")
+    }
+}
+
+private fun timeline(
+    origin: String,
+    cache: TimelineCache,
+    policy: TimelineBatchPolicy = TimelineBatchPolicy(paceMs = 0),
+): TimelineRepository {
+    val api = WeiboAjaxClient(origin, allowLoopback = true)
+    val payloads = WeiboPayloads(origin)
+    val interactions = PostInteractions(api, payloads) { _, _, _ -> }
+    return TimelineRepository(
+        api,
+        payloads,
+        cache,
+        MutableStateFlow(emptyList()),
+        interactions,
+        batchPolicy = policy,
+    )
+}
+
+private fun RepositoryFeed.postIds(): List<String> = entries.filterIsInstance<TimelineEntry.Post>().map { it.status.id }

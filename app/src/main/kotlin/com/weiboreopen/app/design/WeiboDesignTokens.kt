@@ -163,6 +163,8 @@ object WeiboSpacing {
 }
 
 object WeiboRadius {
+    val thumbnail = 3.dp
+    val thumbnailShape = RoundedCornerShape(thumbnail)
     val media = 8.dp
     val control = 10.dp
     val panel = 12.dp

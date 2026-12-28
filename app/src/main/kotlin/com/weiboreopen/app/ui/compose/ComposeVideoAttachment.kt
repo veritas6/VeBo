@@ -21,13 +21,13 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.weiboreopen.app.design.LocalWeiboColors
+import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.design.WeiboSpacing
 import com.weiboreopen.app.design.WeiboTypography
 import com.weiboreopen.app.ui.components.SocialGlyph
@@ -108,7 +108,7 @@ private fun DraftVideoThumbnail(
 ) {
     val colors = LocalWeiboColors.current
     Box(
-        modifier.clip(RectangleShape).background(colors.surfaceElevated),
+        modifier.clip(WeiboRadius.thumbnailShape).background(colors.surfaceElevated),
         contentAlignment = Alignment.Center,
     ) {
         val frame = preview?.frame

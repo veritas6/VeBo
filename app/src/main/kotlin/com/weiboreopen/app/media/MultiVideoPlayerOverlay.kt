@@ -41,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -61,6 +60,7 @@ import coil3.compose.AsyncImage
 import com.weiboreopen.app.LocalPipDiagnostics
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.SyncDialogSystemBars
+import com.weiboreopen.app.design.WeiboRadius
 import com.weiboreopen.app.design.findActivity
 import com.weiboreopen.app.design.rememberScreenTransition
 import com.weiboreopen.app.ui.components.SocialGlyph
@@ -567,7 +567,7 @@ private fun VideoClipList(state: VideoOverlayState) {
                         .size(
                             64.dp,
                             44.dp,
-                        ).clip(RectangleShape)
+                        ).clip(WeiboRadius.thumbnailShape)
                         .background(MediaControlsBackground),
                 contentScale = ContentScale.Crop,
             )

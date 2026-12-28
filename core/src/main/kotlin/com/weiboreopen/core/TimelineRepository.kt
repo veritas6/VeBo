@@ -7,6 +7,7 @@ import com.weiboreopen.core.engine.MuteRule
 import com.weiboreopen.core.engine.ReverseTimelineEngine
 import com.weiboreopen.core.engine.ReverseTimelineState
 import com.weiboreopen.core.engine.TimelineEntry
+import com.weiboreopen.core.engine.TimelineGap
 import com.weiboreopen.core.engine.canonicalStatusId
 import com.weiboreopen.core.engine.compareIds
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +58,8 @@ interface WeiboTimeline {
     suspend fun applyRefreshPage(
         feedKey: String,
         page: FeedPage,
-    )
+        group: FeedGroup? = null,
+    ): WeiboResult<FeedPage>
 
     suspend fun loadMore(
         feedKey: String,
@@ -124,6 +126,7 @@ internal class TimelineRepository(
     private val rules: Flow<List<MuteRule>>,
     private val interactions: PostInteractions,
     private val rememberEmojis: suspend (kotlinx.serialization.json.JsonElement) -> Unit = {},
+    private val batchPolicy: TimelineBatchPolicy = TimelineBatchPolicy(),
 ) : WeiboTimeline {
     private val feedRequests = Mutex()
     private val hidden = MutableStateFlow(emptySet<String>())
@@ -175,11 +178,7 @@ internal class TimelineRepository(
     ): WeiboResult<FeedPage> =
         withContext(Dispatchers.IO) {
             feedRequests.withLock {
-                fetch(group, null).also { result ->
-                    if (result is WeiboResult.Success) {
-                        commitRefreshPage(feedKey, result.value)
-                    }
-                }
+                refreshBatch(feedKey, group, fetch(group, null))
             }
         }
 
@@ -191,10 +190,28 @@ internal class TimelineRepository(
     override suspend fun applyRefreshPage(
         feedKey: String,
         page: FeedPage,
-    ) {
+        group: FeedGroup?,
+    ): WeiboResult<FeedPage> =
         withContext(Dispatchers.IO) {
-            feedRequests.withLock { commitRefreshPage(feedKey, page) }
+            feedRequests.withLock { refreshBatch(feedKey, group, WeiboResult.Success(page)) }
         }
+
+    private suspend fun refreshBatch(
+        feedKey: String,
+        group: FeedGroup?,
+        first: WeiboResult<FeedPage>,
+    ): WeiboResult<FeedPage> {
+        if (first is WeiboResult.Failure) return first
+        val cached = cache.read(feedKey).timeline.posts
+        val boundary = cached.maxWithOrNull { a, b -> compareIds(a.id, b.id) }?.id
+        val result =
+            if (boundary == null) {
+                first
+            } else {
+                batchPolicy.collect(cached, boundary, null, first) { fetch(group, it) }
+            }
+        if (result is WeiboResult.Success) commitRefreshPage(feedKey, result.value)
+        return result
     }
 
     private suspend fun commitRefreshPage(
@@ -257,30 +274,36 @@ internal class TimelineRepository(
     ): WeiboResult<FeedPage> =
         withContext(Dispatchers.IO) {
             feedRequests.withLock {
-                val gap =
-                    cache
-                        .read(feedKey)
-                        .timeline.gaps
-                        .firstOrNull { it.gapId == gapId } ?: return@withLock emptyFeed
+                val timeline = cache.read(feedKey).timeline
+                val gap = timeline.gaps.firstOrNull { it.gapId == gapId } ?: return@withLock emptyFeed
                 loadingGaps.update { it + gapId }
                 try {
-                    fetch(group, gap.nextCursor ?: gap.upperStatusId).also { result ->
-                        if (result is WeiboResult.Success) {
-                            cache.update(feedKey) { snapshot ->
-                                val page = result.value
-                                val merged =
-                                    ReverseTimelineEngine(
-                                        feedKey,
-                                    ).mergeGapFillPage(snapshot.timeline, gapId, page.posts, page.nextCursor)
-                                snapshot.copy(timeline = merged)
-                            }
-                        }
-                    }
+                    fillBatch(timeline.posts, gap, group)
                 } finally {
                     loadingGaps.update { it - gapId }
                 }
             }
         }
+
+    private suspend fun fillBatch(
+        cached: List<Status>,
+        gap: TimelineGap,
+        group: FeedGroup?,
+    ): WeiboResult<FeedPage> {
+        val cursor = gap.nextCursor ?: gap.upperStatusId
+        val result =
+            batchPolicy.collect(cached, gap.lowerStatusId, cursor, fetch(group, cursor)) { fetch(group, it) }
+        if (result is WeiboResult.Success) {
+            cache.update(gap.feedKey) { snapshot ->
+                val page = result.value
+                val merged =
+                    ReverseTimelineEngine(gap.feedKey)
+                        .mergeGapFillPage(snapshot.timeline, gap.gapId, page.posts, page.nextCursor)
+                snapshot.copy(timeline = merged)
+            }
+        }
+        return result
+    }
 
     override suspend fun setFeedPreferences(
         feedKey: String,

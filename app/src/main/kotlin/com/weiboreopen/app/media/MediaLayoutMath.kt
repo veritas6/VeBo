@@ -11,7 +11,6 @@ private const val MAXIMUM_SINGLE_ASPECT = 2f
 private const val LONG_PICTURE_MAX_ASPECT = 1f / 2.5f
 private const val CENTER = 0.5f
 private const val LARGE_GRID_COLUMNS = 3
-private const val TWO_BY_TWO_COUNT = 4
 
 internal data class GridLayout(
     val columns: Int,
@@ -62,7 +61,6 @@ internal fun mediaGridLayout(
         when (count) {
             0 -> return GridLayout(0, 0, 1f)
             1 -> 1
-            2, TWO_BY_TWO_COUNT -> 2
             else -> LARGE_GRID_COLUMNS
         }
     val aspect = if (count == 1) (singleAspect ?: 1f).coerceIn(MINIMUM_SINGLE_ASPECT, MAXIMUM_SINGLE_ASPECT) else 1f

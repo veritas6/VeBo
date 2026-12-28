@@ -24,9 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val TWO_COLUMN_DECODE_PX = 512
 private const val THREE_COLUMN_DECODE_PX = 360
-private const val TWO_BY_TWO_COUNT = 4
 
 internal fun AppWorkspace.exportLongImage(
     post: Status,
@@ -121,7 +119,6 @@ private suspend fun AppWorkspace.loadLongImageBitmaps(
         when {
             mode == LongImageMediaMode.Expanded -> contentWidth to LONG_IMAGE_EXPANDED_MAX_HEIGHT
             pictures.size == 1 -> contentWidth to LONG_IMAGE_SINGLE_MAX_HEIGHT
-            pictures.size == 2 || pictures.size == TWO_BY_TWO_COUNT -> TWO_COLUMN_DECODE_PX to TWO_COLUMN_DECODE_PX
             else -> THREE_COLUMN_DECODE_PX to THREE_COLUMN_DECODE_PX
         }
     return pictures.mapNotNull { picture ->

@@ -104,7 +104,7 @@ VeBo 保持克制的**三模块单向依赖结构**，不引入闭源 `.so` 动�
 从 [GitHub Releases](https://github.com/veritas6/VeBo/releases/latest) 下载通用 APK。已安装带更新功能的 0.1.0 及以上版本时，可在「设置 → 关于与帮助 → 检查更新」中下载，验证校验和后交由 Android 系统确认安装（首次更新可能需要授权 VeBo 作为安装来源）。
 
 - 支持 Android 13 及以上的 `arm64-v8a` 和 `x86_64` 设备。
-- 应用 ID 为 `com.weiboreopen.app`，覆盖安装需要签名一致。0.3.0 使用经过压缩优化的 Release 构建，沿用 0.1.0 体验版的调试签名；自行构建的 APK 通常签名不同，遇到签名冲突时请先保留原应用（卸载会清除本地数据）。
+- 应用 ID 为 `com.weiboreopen.app`，覆盖安装需要签名一致。正式版使用经过压缩优化的 Release 构建，沿用 0.1.0 体验版的调试签名；自行构建的 APK 通常签名不同，遇到签名冲突时请先保留原应用（卸载会清除本地数据）。
 
 ### 从源码构建
 准备 JDK 21、Android SDK Platform 36、Build Tools 35.0.0 和 Python 3.11 或更高版本。将 `ANDROID_HOME` 指向 SDK 目录，并确保 `python` 可用（首次构建需要联网下载依赖）：

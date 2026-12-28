@@ -34,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -341,7 +340,7 @@ private fun LazyListScope.albumRows(
                         Modifier
                             .weight(1f)
                             .aspectRatio(1f)
-                            .clip(RectangleShape)
+                            .clip(WeiboRadius.thumbnailShape)
                             .background(LocalWeiboColors.current.surfaceElevated)
                             .clickable {
                                 onAction(

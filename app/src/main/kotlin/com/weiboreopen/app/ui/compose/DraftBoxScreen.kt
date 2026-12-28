@@ -25,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -200,7 +199,7 @@ private fun DraftAttachmentPreview(draft: DraftPost) {
             AsyncImage(
                 model = photo,
                 contentDescription = null,
-                modifier = size.clip(RectangleShape).background(LocalWeiboColors.current.surfaceElevated),
+                modifier = size.clip(WeiboRadius.thumbnailShape).background(LocalWeiboColors.current.surfaceElevated),
                 contentScale = ContentScale.Crop,
             )
     }

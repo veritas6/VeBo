@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import coil3.memory.MemoryCache
 import com.weiboreopen.app.design.ScreenTransition
+import com.weiboreopen.app.design.WeiboRadius
 
 private const val CHROME_START = 0.5f
 
@@ -113,7 +114,7 @@ internal class ThumbnailTile(
             clip = lerp(bounds, destination, p),
             scale = lerp(crop, zoom * widthScale * drag.scale, p),
             translation = (bounds.center + shift - center) * (1f - p) + drag.offset * p,
-            cornerDp = drag.cornerDp * p,
+            cornerDp = lerp(WeiboRadius.thumbnail.value, drag.cornerDp, p),
         )
     }
 }

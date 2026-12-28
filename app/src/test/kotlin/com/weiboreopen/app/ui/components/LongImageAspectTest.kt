@@ -90,6 +90,30 @@ class LongImageAspectTest {
     }
 
     @Test
+    fun singleAndCroppedThumbnailsHaveNinePixelRoundedCorners() {
+        val source = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        try {
+            for (count in listOf(1, 2, 4)) {
+                val doc = LongImageDocument("作者", "今天", "正文")
+                val png = renderStatusLongImagePng(doc, false, List(count) { source })
+                val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
+                try {
+                    val left = (bitmap.width - LONG_IMAGE_CONTENT_WIDTH) / 2
+                    val top = (0 until bitmap.height).first { bitmap.getPixel(left + 10, it) == Color.RED }
+                    assertTrue(bitmap.getPixel(left, top) != Color.RED)
+                    assertTrue(bitmap.getPixel(left + 1, top + 1) != Color.RED)
+                    assertTrue(bitmap.getPixel(left + 3, top + 3) == Color.RED)
+                    assertTrue(bitmap.getPixel(left, top + 10) == Color.RED)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        } finally {
+            source.recycle()
+        }
+    }
+
+    @Test
     fun quoteImagesRenderInsideQuoteCard() {
         val quoteImg = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.MAGENTA) }
         try {

@@ -23,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -151,7 +150,7 @@ private fun CommentPictures(
                 contentDescription = "查看评论图片 ${index + 1}",
                 modifier =
                     bounds
-                        .clip(RectangleShape)
+                        .clip(WeiboRadius.thumbnailShape)
                         .background(colors.surfaceElevated)
                         .clickable(role = Role.Button) { interactions.actions.onOpenImage(item, index) },
                 colorFilter = filter,

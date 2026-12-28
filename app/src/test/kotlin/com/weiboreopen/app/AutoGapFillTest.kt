@@ -5,10 +5,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import com.weiboreopen.core.FeedEntryEntity
 import com.weiboreopen.core.FeedGapEntity
 import com.weiboreopen.core.FeedPreferenceEntity
@@ -74,7 +77,7 @@ class AutoGapFillTest {
     }
 
     @Test
-    fun visibleMultiPageGapAutoFillsAndClosesWithoutManualTap() {
+    fun visibleGapWaitsForTapThenClosesAcrossMultiplePages() {
         val gapRequests = AtomicInteger(0)
         MockWebServer().use { server ->
             server.dispatcher =
@@ -89,11 +92,11 @@ class AutoGapFillTest {
                                 )
                             path == "/ajax/feed/friendstimeline" && maxId == "109" -> {
                                 gapRequests.incrementAndGet()
-                                MockResponse().setBody(feedJson(listOf(108 to "自动补齐页一", 105 to "自动补齐页二"), "104"))
+                                MockResponse().setBody(feedJson(listOf(108 to "手动补齐页一", 105 to "手动补齐页二"), "104"))
                             }
                             path == "/ajax/feed/friendstimeline" && maxId == "104" -> {
                                 gapRequests.incrementAndGet()
-                                MockResponse().setBody(feedJson(listOf(102 to "自动补齐衔接", 100 to "旧底边界"), "99"))
+                                MockResponse().setBody(feedJson(listOf(102 to "手动补齐衔接", 100 to "旧底边界"), "99"))
                             }
                             else -> MockResponse().setBody("""{"ok":1,"data":{"statuses":[]}}""")
                         }
@@ -102,72 +105,70 @@ class AutoGapFillTest {
             server.start()
             seedGap(upper = "110", lower = "100", cursor = "109")
             mountTimeline(server)
+            awaitGap()
+            assertEquals(0, gapRequests.get())
+            compose.onNodeWithText("点击补充剩余微博").performClick()
             compose.waitUntil(8_000) {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
-                compose.onAllNodes(hasText("自动补齐衔接")).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(hasText("手动补齐衔接")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.waitUntil(8_000) {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
                 runBlocking { room.feed().readGaps(HOME_FEED).isEmpty() }
             }
             assertEquals(2, gapRequests.get())
-            compose.onNodeWithText("中间还有未读微博 · 点此补齐").assertDoesNotExist()
+            compose.onNodeWithText("点击补充剩余微博").assertDoesNotExist()
         }
     }
 
     @Test
-    fun hugeGapPausesAfterBurstCapAndManualTapContinues() {
+    fun scrollingToGapDoesNotStartRequests() {
         val gapRequests = AtomicInteger(0)
         MockWebServer().use { server ->
             server.dispatcher =
                 object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse {
-                        val path = request.requestUrl?.encodedPath.orEmpty()
-                        val maxId = request.requestUrl?.queryParameter("max_id")?.toIntOrNull()
-                        return when {
-                            path == "/ajax/feed/allGroups" ->
-                                MockResponse().setBody(
-                                    """{"ok":1,"data":{"groups":[]}}""",
-                                )
-                            path == "/ajax/feed/friendstimeline" && maxId != null -> {
-                                gapRequests.incrementAndGet()
-                                val next = maxId - 10
-                                if (next <= 100) {
-                                    MockResponse().setBody(feedJson(listOf(100 to "旧底边界"), "99"))
-                                } else {
-                                    MockResponse().setBody(
-                                        feedJson(listOf(next to "大断层样本$next"), (next - 1).toString()),
-                                    )
-                                }
-                            }
-                            else -> MockResponse().setBody("""{"ok":1,"data":{"statuses":[]}}""")
-                        }
+                        if (request.requestUrl?.queryParameter("max_id") != null) gapRequests.incrementAndGet()
+                        return MockResponse().setBody("""{"ok":1,"data":{"statuses":[],"groups":[]}}""")
                     }
                 }
             server.start()
-            seedGap(upper = "200", lower = "100", cursor = "199")
+            seedGap("200", "100", "199", FeedSortOrder.NewestFirst)
+            runBlocking {
+                val ids = 201L..220L
+                room.feed().putStatuses(ids.map { StatusEntity(it.toString(), "新帖$it", it) })
+                room.feed().putEntries(ids.map { FeedEntryEntity(HOME_FEED, it.toString(), it) })
+            }
             mountTimeline(server)
             compose.waitUntil(8_000) {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
-                gapRequests.get() == 5 &&
-                    compose.onAllNodes(hasText("中间还有未读微博 · 点此补齐")).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(hasText("新帖220")).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.waitForIdle()
-            assertEquals(5, gapRequests.get())
+            compose.onNodeWithText("点击补充剩余微博").assertDoesNotExist()
+            compose
+                .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+                .performScrollToIndex(21)
+            awaitGap()
+            assertEquals(0, gapRequests.get())
             assertTrue(runBlocking { room.feed().readGaps(HOME_FEED).isNotEmpty() })
-            compose.onNodeWithText("中间还有未读微博 · 点此补齐").assertExists().performClick()
-            compose.waitUntil(8_000) {
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
-                runBlocking { room.feed().readGaps(HOME_FEED).isEmpty() }
-            }
-            assertTrue(gapRequests.get() > 5)
         }
+    }
+
+    private fun awaitGap() {
+        compose.waitUntil(8_000) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            compose.onAllNodes(hasText("点击补充剩余微博")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("点击补充剩余微博").assertExists()
     }
 
     private fun seedGap(
         upper: String,
         lower: String,
         cursor: String,
+        order: FeedSortOrder = FeedSortOrder.OldestFirst,
     ) = runBlocking {
         val dao = room.feed()
         dao.putStatuses(
@@ -186,7 +187,7 @@ class AutoGapFillTest {
         room.feedState().putPreference(
             FeedPreferenceEntity(
                 feedKey = HOME_FEED,
-                sortOrder = FeedSortOrder.OldestFirst.name,
+                sortOrder = order.name,
                 filterAds = true,
                 nextCursor = null,
                 paginationInitialized = true,

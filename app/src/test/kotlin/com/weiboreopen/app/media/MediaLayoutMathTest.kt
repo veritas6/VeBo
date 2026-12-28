@@ -43,14 +43,14 @@ class MediaLayoutMathTest {
     }
 
     @Test
-    fun fourAndNinePicturesFormSquareGrids() {
-        assertEquals(GridLayout(2, 2, 1f), mediaGridLayout(4))
+    fun fourPicturesWrapAfterThirdAndNineFillThreeRows() {
+        assertEquals(GridLayout(3, 2, 1f), mediaGridLayout(4))
         assertEquals(GridLayout(3, 3, 1f), mediaGridLayout(9))
     }
 
     @Test
     fun incompleteRowsKeepTheSameColumnWidths() {
-        assertEquals(GridLayout(2, 1, 1f), mediaGridLayout(2))
+        assertEquals(GridLayout(3, 1, 1f), mediaGridLayout(2))
         assertEquals(GridLayout(3, 1, 1f), mediaGridLayout(3))
         assertEquals(GridLayout(3, 2, 1f), mediaGridLayout(5))
         assertEquals(GridLayout(3, 2, 1f), mediaGridLayout(6))

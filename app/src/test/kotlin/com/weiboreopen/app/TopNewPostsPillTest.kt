@@ -72,7 +72,12 @@ class TopNewPostsPillTest {
     }
 
     @Test
-    fun topPillIsHiddenWithoutNewerPostsAndAppliesPrefetchedPostsWithoutExtraRequest() {
+    fun topPillReusesOverlappingPrefetchWithoutExtraRequest() = verifyPill(acrossPages = false)
+
+    @Test
+    fun pillReusesPrefetchAndCountsAllNewPostsThroughOverlap() = verifyPill(acrossPages = true)
+
+    private fun verifyPill(acrossPages: Boolean) {
         val timelineCalls = AtomicInteger(0)
         val publishNewer = AtomicBoolean(false)
         val fakeClock = AtomicLong(1_000L)
@@ -85,13 +90,8 @@ class TopNewPostsPillTest {
                             "/ajax/feed/allGroups" -> MockResponse().setBody("""{"ok":1,"data":{"groups":[]}}""")
                             "/ajax/feed/friendstimeline" -> {
                                 timelineCalls.incrementAndGet()
-                                val items =
-                                    if (publishNewer.get()) {
-                                        listOf(104 to "最新动态二", 103 to "最新动态一", 102 to "原有最新")
-                                    } else {
-                                        listOf(102 to "原有最新", 101 to "原有次新")
-                                    }
-                                MockResponse().setBody(feedJson(items))
+                                val cursor = request.requestUrl?.queryParameter("max_id")
+                                MockResponse().setBody(responsePage(publishNewer.get(), acrossPages, cursor))
                             }
                             else -> MockResponse().setBody("""{"ok":1,"data":{"statuses":[]}}""")
                         }
@@ -133,9 +133,25 @@ class TopNewPostsPillTest {
                 compose.onAllNodes(hasText("最新动态二")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("加载最新的2条微博").assertDoesNotExist()
-            assertEquals(callsBeforeApply, timelineCalls.get())
+            assertEquals(callsBeforeApply + if (acrossPages) 1 else 0, timelineCalls.get())
+            if (acrossPages) {
+                compose.onNodeWithText("已更新 3 条新微博").assertExists()
+                runBlocking { assertEquals(5, room.feed().readFeed(HOME_FEED).size) }
+            }
         }
     }
+
+    private fun responsePage(
+        newer: Boolean,
+        acrossPages: Boolean,
+        cursor: String?,
+    ): String =
+        when {
+            !newer -> feedJson(listOf(102 to "原有最新", 101 to "原有次新"))
+            !acrossPages -> feedJson(listOf(104 to "最新动态二", 103 to "最新动态一", 102 to "原有最新"))
+            cursor == "104" -> feedJson(listOf(103 to "补充动态", 102 to "原有最新"))
+            else -> feedJson(listOf(105 to "最新动态二", 104 to "最新动态一"), "104")
+        }
 
     private fun seedTimeline(order: FeedSortOrder) =
         runBlocking {
@@ -184,11 +200,14 @@ class TopNewPostsPillTest {
         }
     }
 
-    private fun feedJson(posts: List<Pair<Int, String>>): String {
+    private fun feedJson(
+        posts: List<Pair<Int, String>>,
+        cursor: String = "0",
+    ): String {
         val items =
             posts.joinToString(",") { (id, text) ->
                 """{"id":"$id","idstr":"$id","text":"$text","user":{"id":"1","screen_name":"测试用户"}}"""
             }
-        return """{"ok":1,"data":{"statuses":[$items]}}"""
+        return """{"ok":1,"data":{"statuses":[$items],"max_id":"$cursor"}}"""
     }
 }

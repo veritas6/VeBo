@@ -88,9 +88,6 @@ import kotlinx.coroutines.launch
 
 internal const val HOME_FEED = "home"
 private const val ANCHOR_SETTLE_MS = 350L
-private const val GAP_FILL_BURST_PAGES = 5
-private const val GAP_FILL_PACE_MS = 250L
-private const val GAP_LOOKAHEAD_ITEMS = 2
 private const val NEW_POST_CHECK_COOLDOWN_MS = 60_000L
 private const val NEW_POST_IDLE_RECHECK_MS = 180_000L
 internal const val ALL_FOLLOWED_LABEL = "全部关注"
@@ -304,7 +301,11 @@ private fun TimelineBody(
         TimelinePill(
             message = requests.refreshBanner,
             count = pendingCount,
-            onClick = { requests.topNewPosts.apply(requests) },
+            onClick = {
+                requests.topNewPosts.pending?.let { ready ->
+                    requests.refresh(userTriggered = true, currentTopId = newestStatusId(batch?.data), pending = ready)
+                }
+            },
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
         )
     }
@@ -377,7 +378,6 @@ private class TimelineRequests(
     var fillingGapId by mutableStateOf<String?>(null)
         private set
     val topNewPosts = TopNewPostsMonitor(app, scope, feedKey, group, checkPolicy)
-    private val pausedAutoGaps = mutableSetOf<String>()
     private var bannerToken = 0
 
     fun loadInitial(feed: RepositoryFeed) {
@@ -395,22 +395,23 @@ private class TimelineRequests(
     fun refresh(
         userTriggered: Boolean = false,
         currentTopId: String? = null,
+        pending: PendingNewPosts? = null,
     ) = request(
         refresh = true,
-        onSuccess = { result ->
-            if (userTriggered && result is WeiboResult.Success) {
-                val posts = (result.value as? com.weiboreopen.core.FeedPage)?.visiblePosts.orEmpty()
-                val newestAfter = posts.firstOrNull()?.id
-                val noNew = newestAfter == null || (currentTopId != null && newestAfter == currentTopId)
-                if (noNew) {
-                    showRefreshBanner("已是最新内容")
-                } else if (currentTopId != null) {
-                    val fresh = posts.indexOfFirst { it.id == currentTopId }.takeIf { it > 0 } ?: posts.size
-                    showRefreshBanner("已更新 $fresh 条新微博")
-                }
+        onSuccess = { page ->
+            if (pending != null) topNewPosts.reveal(pending)
+            if (userTriggered && currentTopId != null) {
+                val fresh = page.visiblePosts.count { compareStatusIds(it.id, currentTopId) > 0 }
+                showRefreshBanner(if (fresh == 0) "已是最新内容" else "已更新 $fresh 条新微博")
             }
         },
-    ) { repository.refresh(feedKey, group) }
+    ) {
+        if (pending == null) {
+            repository.refresh(feedKey, group)
+        } else {
+            repository.applyRefreshPage(feedKey, pending.page, group)
+        }
+    }
 
     private fun showRefreshBanner(text: String) {
         val token = ++bannerToken
@@ -430,19 +431,17 @@ private class TimelineRequests(
         if (list != null) olderAnchor.capture(list)
     }
 
-    fun fill(
-        gapId: String,
-        automatic: Boolean = false,
-    ) {
+    fun fill(gapId: String) {
         if (!enabled || loadingMore || refreshing) return
-        if (automatic && gapId in pausedAutoGaps) return
-        if (!automatic) pausedAutoGaps.remove(gapId)
         cancelOrderPosition()
         loadingMore = true
         fillingGapId = gapId
         scope.launch {
             try {
-                fillGapBurst(gapId, automatic)
+                when (val outcome = repository.fillGap(feedKey, gapId, group)) {
+                    is WeiboResult.Failure -> app.notice("暂时无法补齐，请重试")
+                    is WeiboResult.Success -> reportPartialFailure(outcome.value)
+                }
             } finally {
                 fillingGapId = null
                 loadingMore = false
@@ -450,40 +449,9 @@ private class TimelineRequests(
         }
     }
 
-    private suspend fun fillGapBurst(
-        gapId: String,
-        automatic: Boolean,
-    ) {
-        var attempt = 0
-        var active = true
-        while (active && attempt < GAP_FILL_BURST_PAGES) {
-            val outcome = repository.fillGap(feedKey, gapId, group)
-            if (outcome is WeiboResult.Failure) {
-                pausedAutoGaps.add(gapId)
-                if (!automatic) app.notice("暂时无法补齐，请重试")
-                active = false
-            } else {
-                val remaining =
-                    repository
-                        .observeFeed(feedKey)
-                        .first()
-                        .entries
-                        .any { it is TimelineEntry.Gap && it.gap.gapId == gapId }
-                if (!remaining) {
-                    pausedAutoGaps.remove(gapId)
-                    active = false
-                } else if (attempt == GAP_FILL_BURST_PAGES - 1) {
-                    pausedAutoGaps.add(gapId)
-                    active = false
-                } else {
-                    delay(GAP_FILL_PACE_MS)
-                }
-            }
-            attempt++
-        }
+    private fun reportPartialFailure(page: FeedPage) {
+        if (page.continuationFailure != null) app.notice("部分微博未能加载，点击断层可继续补充")
     }
-
-    internal val pausedGaps: Set<String> get() = pausedAutoGaps
 
     var orderAnchor by mutableStateOf<Pair<FeedSortOrder, OrderSwitchAnchor>?>(null)
         private set
@@ -538,10 +506,10 @@ private class TimelineRequests(
 
     private fun request(
         refresh: Boolean,
-        onSuccess: ((WeiboResult<*>) -> Unit)? = null,
-        operation: suspend () -> WeiboResult<*>,
+        onSuccess: ((FeedPage) -> Unit)? = null,
+        operation: suspend () -> WeiboResult<FeedPage>,
     ) {
-        if (!enabled || (if (refresh) refreshing else loadingMore)) return
+        if (!enabled || fillingGapId != null || (if (refresh) refreshing else loadingMore)) return
         cancelOrderPosition()
         if (refresh) {
             refreshing = true
@@ -564,9 +532,10 @@ private class TimelineRequests(
                     } else {
                         app.notice("暂时无法更新，请重试")
                     }
-                } else {
+                } else if (outcome is WeiboResult.Success) {
                     if (refresh) topNewPosts.markFresh()
-                    onSuccess?.invoke(outcome)
+                    reportPartialFailure(outcome.value)
+                    onSuccess?.invoke(outcome.value)
                 }
             } finally {
                 if (refresh) refreshing = false else loadingMore = false
@@ -587,7 +556,6 @@ private class TopNewPostsMonitor(
     var revealNewestId by mutableStateOf<String?>(null)
         private set
     private var checking = false
-    private var applying = false
     private var lastCheckElapsedMs = policy.nowMs()
 
     fun markFresh() {
@@ -603,7 +571,7 @@ private class TopNewPostsMonitor(
     ) {
         val currentNewestId = newestStatusId(snapshot) ?: return
         val now = policy.nowMs()
-        val blocked = !canCheck || checking || applying || pending != null
+        val blocked = !canCheck || checking || pending != null
         if (blocked || now - lastCheckElapsedMs < policy.cooldownMs) return
         checking = true
         lastCheckElapsedMs = now
@@ -633,21 +601,8 @@ private class TopNewPostsMonitor(
         }
     }
 
-    fun apply(requests: TimelineRequests) {
-        val ready = pending ?: return
-        if (applying || requests.refreshing) return
-        applying = true
-        pending = null
-        lastCheckElapsedMs = policy.nowMs()
-        requests.cancelOrderPosition()
-        scope.launch {
-            try {
-                app.repository.applyRefreshPage(feedKey, ready.page)
-                revealNewestId = ready.newestPostId
-            } finally {
-                applying = false
-            }
-        }
+    fun reveal(ready: PendingNewPosts) {
+        revealNewestId = ready.newestPostId
     }
 
     fun clearReveal() {
@@ -795,7 +750,6 @@ private fun ObserveFeedRequests(
 ) {
     if (!LocalHomePageActive.current) return
     ObserveOlderEdge(list, feed, requests, restored)
-    ObserveVisibleGaps(list, entries, feed.preferences.sortOrder == FeedSortOrder.OldestFirst, requests, restored)
     ObserveTopNewPosts(list, feed, entries, filter, requests, restored)
 }
 
@@ -966,54 +920,6 @@ private fun ObserveOlderEdge(
                 requests.more(list)
             }
         }
-    }
-}
-
-@Composable
-private fun ObserveVisibleGaps(
-    list: LazyListState,
-    entries: List<TimelineEntry>,
-    reverse: Boolean,
-    requests: TimelineRequests,
-    restored: Boolean,
-) {
-    val latestEntries by rememberUpdatedState(entries)
-    val latestReverse by rememberUpdatedState(reverse)
-    val ready by rememberUpdatedState(restored)
-    LaunchedEffect(list, requests) {
-        snapshotFlow {
-            if (ready && requests.isIdleForPaging) {
-                nearestGapForAutoFill(list, latestEntries, latestReverse, requests.pausedGaps)
-            } else {
-                null
-            }
-        }.collectLatest { gapId ->
-            if (gapId != null) requests.fill(gapId, automatic = true)
-        }
-    }
-}
-
-private fun nearestGapForAutoFill(
-    list: LazyListState,
-    entries: List<TimelineEntry>,
-    reverse: Boolean,
-    pausedGaps: Set<String>,
-): String? {
-    val visible = list.layoutInfo.visibleItemsInfo
-    val prefix = if (reverse) 1 else 0
-    val range =
-        visible.takeIf { it.isNotEmpty() && entries.isNotEmpty() }?.let { items ->
-            val minIdx = (items.minOf { it.index } - prefix - GAP_LOOKAHEAD_ITEMS).coerceAtLeast(0)
-            val maxIdx = (items.maxOf { it.index } - prefix + GAP_LOOKAHEAD_ITEMS).coerceAtMost(entries.lastIndex)
-            (minIdx..maxIdx).takeIf { minIdx <= maxIdx }
-        }
-    return range?.let { bounds ->
-        entries
-            .subList(bounds.first, bounds.last + 1)
-            .filterIsInstance<TimelineEntry.Gap>()
-            .map { it.gap }
-            .firstOrNull { !it.isLoading && it.gapId !in pausedGaps }
-            ?.gapId
     }
 }
 
@@ -1347,7 +1253,7 @@ private fun TimelineEntryItem(
         is TimelineEntry.Gap ->
             Column(Modifier.fillMaxWidth()) {
                 WeiboGapFillBanner(
-                    label = "中间还有未读微博 · 点此补齐",
+                    label = "点击补充剩余微博",
                     loading = entry.gap.isLoading || requests.fillingGapId == entry.gap.gapId,
                     onClick = { requests.fill(entry.gap.gapId) },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),

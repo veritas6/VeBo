@@ -546,7 +546,7 @@ private fun StatusQuoteBlock(
 ) {
     if (quote == null) return
     val colors = LocalWeiboColors.current
-    val shape = RoundedCornerShape(12.dp)
+    val shape = WeiboRadius.thumbnailShape
     val open = actions.onOpenRepostDetail ?: actions.onOpenDetail
     val click =
         if (quote is StatusQuote.Visible) {

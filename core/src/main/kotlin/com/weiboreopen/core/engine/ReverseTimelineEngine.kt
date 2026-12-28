@@ -71,15 +71,16 @@ class ReverseTimelineEngine(
             } else {
                 existingGaps
             }
-        // When every incoming ID is newer, the page cannot overlap the cache.
+        // An exhausted or stalled cursor cannot offer a useful continuation.
+        val resumable = oldestIncoming?.takeIf { incomingNextCursor != null }
         val newGap =
-            if (oldestIncoming != null && newestCached != null && compareIds(oldestIncoming, newestCached) > 0) {
+            if (resumable != null && newestCached != null && compareIds(resumable, newestCached) > 0) {
                 TimelineGap(
-                    "$feedKey:$oldestIncoming:$newestCached",
+                    "$feedKey:$resumable:$newestCached",
                     feedKey,
-                    oldestIncoming,
+                    resumable,
                     newestCached,
-                    nextCursor = incomingNextCursor ?: oldestIncoming,
+                    nextCursor = incomingNextCursor,
                 )
             } else {
                 null
@@ -280,7 +281,7 @@ private fun mergeSortedDescending(
         }
     }
 
-private fun sortedPosts(posts: List<Status>): List<Status> {
+internal fun sortedPosts(posts: List<Status>): List<Status> {
     if (posts.size <= 1 || isStrictlyDescending(posts)) return posts
     val seenLongs = HashSet<Long>(posts.size)
     val seenStrings = HashSet<String>()
