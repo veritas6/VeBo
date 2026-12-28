@@ -90,7 +90,7 @@ class LongImageAspectTest {
     }
 
     @Test
-    fun singleAndCroppedThumbnailsHaveNinePixelRoundedCorners() {
+    fun singleAndCroppedThumbnailsHaveTwelvePixelRoundedCorners() {
         val source = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         try {
             for (count in listOf(1, 2, 4)) {
@@ -99,11 +99,12 @@ class LongImageAspectTest {
                 val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
                 try {
                     val left = (bitmap.width - LONG_IMAGE_CONTENT_WIDTH) / 2
-                    val top = (0 until bitmap.height).first { bitmap.getPixel(left + 10, it) == Color.RED }
+                    val top = (0 until bitmap.height).first { bitmap.getPixel(left + 12, it) == Color.RED }
                     assertTrue(bitmap.getPixel(left, top) != Color.RED)
                     assertTrue(bitmap.getPixel(left + 1, top + 1) != Color.RED)
-                    assertTrue(bitmap.getPixel(left + 3, top + 3) == Color.RED)
-                    assertTrue(bitmap.getPixel(left, top + 10) == Color.RED)
+                    assertTrue(bitmap.getPixel(left + 1, top + 5) != Color.RED)
+                    assertTrue(bitmap.getPixel(left + 4, top + 4) == Color.RED)
+                    assertTrue(bitmap.getPixel(left, top + 12) == Color.RED)
                 } finally {
                     bitmap.recycle()
                 }
@@ -125,6 +126,11 @@ class LongImageAspectTest {
             try {
                 assertTrue(quoted.height > plain.height)
                 assertTrue("quote image color missing", containsColor(quoted, Color.MAGENTA))
+                val left = (quoted.width - LONG_IMAGE_CONTENT_WIDTH) / 2
+                val center = quoted.width / 2
+                val top = (0 until quoted.height).first { quoted.getPixel(center, it) != Color.WHITE }
+                assertTrue(quoted.getPixel(left + 4, top + 4) == Color.WHITE)
+                assertTrue(quoted.getPixel(left + 7, top + 7) == quoted.getPixel(center, top))
             } finally {
                 plain.recycle()
                 quoted.recycle()
