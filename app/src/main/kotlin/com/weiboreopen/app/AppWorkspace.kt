@@ -356,12 +356,18 @@ internal class AppWorkspace(
         refreshGroups()
     }
 
+    private val groupsLoad = LoadSlot()
+
     suspend fun refreshGroups() {
-        if (groupLoading) return
-        groupLoading = true
-        groupError = null
-        try {
-            when (val result = repository.groups()) {
+        groupsLoad.run(
+            fetch = {
+                groupLoading = true
+                groupError = null
+                repository.groups()
+            },
+            finish = { groupLoading = false },
+        ) { result ->
+            when (result) {
                 is WeiboResult.Success -> {
                     sourceGroups = visibleTimelineGroups(result.value)
                     retainAvailableGroup()
@@ -369,8 +375,6 @@ internal class AppWorkspace(
                 is WeiboResult.Failure -> groupError = "暂时无法读取微博分组"
             }
             loadedGroups = true
-        } finally {
-            groupLoading = false
         }
     }
 
@@ -605,9 +609,9 @@ internal class AppWorkspace(
     ) {
         scope.launch {
             val key = post.id to action
+            val previous = displayedStatus(post)
             if (!engagementWrites.add(key)) return@launch
             try {
-                val previous = displayedStatus(post)
                 val like = action == StatusAction.Like
                 val enabled = if (like) previous.details.liked != true else previous.details.favorited != true
                 localChanges[post.id] = previous.toggle(action, enabled)
@@ -636,9 +640,21 @@ internal class AppWorkspace(
 
     fun displayedStatus(post: Status): Status {
         val overlay = localChanges[post.id] ?: return post
+
+        fun changed(action: StatusAction): Boolean {
+            val key = post.id to action
+            return key in engagementWrites || key in confirmedEngagement
+        }
+
+        val likeChanged = changed(StatusAction.Like)
+        val favoriteChanged = changed(StatusAction.Favorite)
         return post.copy(
-            details = post.details.copy(liked = overlay.details.liked, favorited = overlay.details.favorited),
-            attitudesCount = overlay.attitudesCount,
+            details =
+                post.details.copy(
+                    liked = if (likeChanged) overlay.details.liked else post.details.liked,
+                    favorited = if (favoriteChanged) overlay.details.favorited else post.details.favorited,
+                ),
+            attitudesCount = if (likeChanged) overlay.attitudesCount else post.attitudesCount,
         )
     }
 

@@ -4,7 +4,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -99,7 +98,7 @@ class MessageCacheSwrTest {
                 }
             }
         }
-        awaitText(raw)
+        compose.awaitText(raw)
         compose.onNodeWithText("微博短链接").assertDoesNotExist()
     }
 
@@ -120,7 +119,7 @@ class MessageCacheSwrTest {
                 }
             }
         }
-        awaitText("缓存私信预览")
+        compose.awaitText("缓存私信预览")
         compose.runOnIdle {
             assertEquals(0, server.requestCount)
             active.value = true
@@ -131,7 +130,7 @@ class MessageCacheSwrTest {
             assertEquals(0, server.requestCount)
             owner.perform(MessagesAction.Refresh(MessageCategory.DirectMessages))
         }
-        awaitText("最新私信预览")
+        compose.awaitText("最新私信预览")
     }
 
     @Test
@@ -147,17 +146,17 @@ class MessageCacheSwrTest {
             }
         }
         // Cached DM thread renders immediately while network is still held (no blank screen).
-        awaitText("缓存私信预览")
+        compose.awaitText("缓存私信预览")
         // Switching to Comments renders cached comment immediately before network completes.
         compose.onNodeWithText("评论").performClick()
-        awaitText("缓存评论正文")
+        compose.awaitText("缓存评论正文")
         compose.runOnIdle {
             assertEquals(0, server.requestCount)
             workspace.messagePage.perform(MessagesAction.Refresh(MessageCategory.Comments))
         }
         // Release network and confirm fresh data seamlessly replaces stale cache.
         gate.countDown()
-        awaitText("最新评论正文")
+        compose.awaitText("最新评论正文")
         compose.onNodeWithText("最新评论正文").assertExists()
     }
 
@@ -172,9 +171,9 @@ class MessageCacheSwrTest {
                 }
             }
         }
-        awaitText("缓存私信预览")
+        compose.awaitText("缓存私信预览")
         compose.onNodeWithText("评论").performClick()
-        awaitText("缓存评论正文")
+        compose.awaitText("缓存评论正文")
         compose.runOnIdle {
             assertEquals(0, server.requestCount)
             workspace.messagePage.perform(MessagesAction.Refresh(MessageCategory.Comments))
@@ -206,16 +205,16 @@ class MessageCacheSwrTest {
                 }
             }
         }
-        awaitText("缓存私信预览")
+        compose.awaitText("缓存私信预览")
         compose.onNodeWithText("评论").performClick()
-        awaitText("缓存评论正文")
+        compose.awaitText("缓存评论正文")
         compose.runOnIdle { workspace.resetMessageTabNavigation() }
         // Back on overview with cached DM threads still intact and zero blank screen.
-        awaitText("缓存私信预览")
+        compose.awaitText("缓存私信预览")
         compose.onNodeWithText("缓存评论正文").assertDoesNotExist()
         // Switching back to Comments still shows cached comments immediately.
         compose.onNodeWithText("评论").performClick()
-        awaitText("缓存评论正文")
+        compose.awaitText("缓存评论正文")
     }
 
     private fun seedCache() {
@@ -248,10 +247,6 @@ class MessageCacheSwrTest {
                 ),
             )
         }
-    }
-
-    private fun awaitText(text: String) {
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun respond(request: RecordedRequest): MockResponse {

@@ -140,7 +140,7 @@ class ImageViewerSelectionTest {
         awaitCloseButton()
         compose.onRoot().performTouchInput { click(center) }
         awaitCloseDismissed()
-        awaitText("微博正文")
+        compose.awaitText("微博正文", substring = true, timeoutMillis = 8_000)
     }
 
     @Test
@@ -167,7 +167,7 @@ class ImageViewerSelectionTest {
         awaitCloseButton()
         compose.onRoot().performTouchInput { swipeUp(startY = centerY, endY = height * 0.2f, durationMillis = 700) }
         awaitCloseDismissed()
-        awaitText("微博正文")
+        compose.awaitText("微博正文", substring = true, timeoutMillis = 8_000)
     }
 
     @Test
@@ -191,7 +191,7 @@ class ImageViewerSelectionTest {
         assertEquals(initial, image.fetchSemanticsNode().boundsInRoot)
         compose.onRoot().performTouchInput { swipeDown(startY = centerY, endY = height * 0.8f, durationMillis = 1000) }
         awaitCloseDismissed()
-        awaitText("微博正文")
+        compose.awaitText("微博正文", substring = true, timeoutMillis = 8_000)
     }
 
     @Test
@@ -206,7 +206,7 @@ class ImageViewerSelectionTest {
         compose.onRoot().performTouchInput { doubleClick(center) }
         compose.onRoot().performTouchInput { swipeDown(startY = centerY, endY = height * 0.8f, durationMillis = 1000) }
         awaitCloseDismissed()
-        awaitText("微博正文")
+        compose.awaitText("微博正文", substring = true, timeoutMillis = 8_000)
     }
 
     @Test
@@ -284,7 +284,7 @@ class ImageViewerSelectionTest {
         val input = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText))
         input.performTextReplacement("AVC")
         input.performImeAction()
-        awaitText(BODY)
+        compose.awaitText(BODY, substring = true, timeoutMillis = 8_000)
         val resultBody =
             compose.onNode(
                 SemanticsMatcher("open result body") {
@@ -299,8 +299,8 @@ class ImageViewerSelectionTest {
                 .indexOf("AVC")
         check(avcOffset >= 0) { "Result body is missing AVC text" }
         resultBody.performTouchInput { click(resultLayout.getBoundingBox(avcOffset).center) }
-        awaitText("微博正文")
-        awaitText(BODY)
+        compose.awaitText("微博正文", substring = true, timeoutMillis = 8_000)
+        compose.awaitText(BODY, substring = true, timeoutMillis = 8_000)
     }
 
     private fun body(): SemanticsNodeInteraction {
@@ -347,12 +347,6 @@ class ImageViewerSelectionTest {
                 ?.text
                 ?.toString()
                 .orEmpty()
-        }
-    }
-
-    private fun awaitText(label: String) {
-        compose.waitUntil(8_000) {
-            compose.onAllNodes(hasText(label, substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
     }
 

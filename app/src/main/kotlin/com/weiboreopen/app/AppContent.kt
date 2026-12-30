@@ -284,6 +284,10 @@ internal class DiscoveryState(
 ) {
     var state by mutableStateOf(DiscoverUiState())
         private set
+    private val topicsLoad = LoadSlot()
+    private val feedLoad = LoadSlot()
+    private val postsLoad = LoadSlot()
+    private val usersLoad = LoadSlot()
     private var searchJob: Job? = null
     private var userSearchJob: Job? = null
     private var searchRevision = 0L
@@ -376,31 +380,43 @@ internal class DiscoveryState(
     }
 
     suspend fun hot() {
-        if (state.hotLoading) return
-        state = state.copy(hotLoading = true, hotError = null)
-        state =
-            when (val result = app.repository.hotSearch()) {
-                is WeiboResult.Success ->
-                    state.copy(
-                        hotTopics =
-                            result.value.map {
-                                HotTopicRow.fromHeat(it.rank, it.word, it.rawNum, it.labelName)
-                            },
-                    )
-                is WeiboResult.Failure -> state.copy(hotError = "暂时无法读取热搜")
-            }.copy(hotLoading = false)
+        topicsLoad.run(
+            fetch = {
+                state = state.copy(hotLoading = true, hotError = null)
+                app.repository.hotSearch()
+            },
+            finish = { state = state.copy(hotLoading = false) },
+        ) { result ->
+            state =
+                when (result) {
+                    is WeiboResult.Success ->
+                        state.copy(
+                            hotTopics =
+                                result.value.map {
+                                    HotTopicRow.fromHeat(it.rank, it.word, it.rawNum, it.labelName)
+                                },
+                        )
+                    is WeiboResult.Failure -> state.copy(hotError = "暂时无法读取热搜")
+                }
+        }
     }
 
     suspend fun hotFeed() {
-        if (state.hotFeedLoading) return
-        state = state.copy(hotFeedAttempted = true, hotFeedLoading = true, hotFeedError = null)
-        state =
-            when (val result = app.repository.hotFeed()) {
-                is WeiboResult.Success -> {
-                    state.copy(hotFeed = result.value.visiblePosts)
+        feedLoad.run(
+            fetch = {
+                state = state.copy(hotFeedAttempted = true, hotFeedLoading = true, hotFeedError = null)
+                app.repository.hotFeed()
+            },
+            finish = { state = state.copy(hotFeedLoading = false) },
+        ) { result ->
+            state =
+                when (result) {
+                    is WeiboResult.Success -> {
+                        state.copy(hotFeed = result.value.visiblePosts)
+                    }
+                    is WeiboResult.Failure -> state.copy(hotFeedError = "暂时无法读取热门动态")
                 }
-                is WeiboResult.Failure -> state.copy(hotFeedError = "暂时无法读取热门动态")
-            }.copy(hotFeedLoading = false)
+        }
     }
 
     fun search(query: String) {
@@ -430,9 +446,13 @@ internal class DiscoveryState(
     private fun searchPosts(query: String) {
         state = state.copy(searching = true, searchError = null)
         searchJob =
-            scope.launch {
+            postsLoad.launchIn(
+                scope,
+                fetch = { app.repository.search(query) },
+                finish = { state = state.copy(searching = false) },
+            ) { result ->
                 state =
-                    when (val result = app.repository.search(query)) {
+                    when (result) {
                         is WeiboResult.Success -> state.copy(searchResults = result.value.visiblePosts)
                         is WeiboResult.Failure ->
                             state.copy(
@@ -440,16 +460,20 @@ internal class DiscoveryState(
                                 searchNeedsVerification =
                                     state.searchNeedsVerification || result.result is ApiResult.SessionChallenge,
                             )
-                    }.copy(searching = false)
+                    }
             }
     }
 
     private fun searchUsers(query: String) {
         state = state.copy(usersSearching = true, usersError = null)
         userSearchJob =
-            scope.launch {
+            usersLoad.launchIn(
+                scope,
+                fetch = { app.repository.searchUsers(query) },
+                finish = { state = state.copy(usersSearching = false) },
+            ) { result ->
                 state =
-                    when (val result = app.repository.searchUsers(query)) {
+                    when (result) {
                         is WeiboResult.Success -> state.copy(userResults = result.value.users)
                         is WeiboResult.Failure ->
                             state.copy(
@@ -457,7 +481,7 @@ internal class DiscoveryState(
                                 searchNeedsVerification =
                                     state.searchNeedsVerification || result.result is ApiResult.SessionChallenge,
                             )
-                    }.copy(usersSearching = false)
+                    }
             }
     }
 
@@ -523,7 +547,7 @@ private fun ProfilePane(
     val topBarActions = profileTopBarActions(route, owner, isBlocked, updatingBlock)
     if (canFetch) {
         val uiState =
-            owner.state.copy(
+            owner.renderedState().copy(
                 isSpecialFollow =
                     profileId != null && app.isSpecialFollow(profileId, profile.isSpecialFollow),
                 inProfileSearchQuery = owner.search.query,
@@ -578,8 +602,22 @@ internal class ProfileState(
 ) {
     var state by mutableStateOf(ProfileUiState(tab = ProfileTab.Posts, profileLoading = true))
         private set
-    private val next = mutableMapOf<ProfileTab, Int>()
+    private val pages = ProfileTab.entries.associateWith { PageState() }
+    private val pageLoads = ProfileTab.entries.associateWith { LoadSlot() }
     private var uid: String? = null
+
+    fun renderedState(): ProfileUiState {
+        val self = state.profile?.isSelf == true
+
+        fun project(tab: ProfileTab): ProfileTimelineUiState {
+            val timeline = state.timeline(tab)
+            val action = tab.viewerAction(self) ?: return timeline
+            return timeline.copy(items = app.collectionRows(timeline.items, action))
+        }
+
+        return state.copy(favorites = project(ProfileTab.Favorites), liked = project(ProfileTab.Liked))
+    }
+
     val search = ProfileSearchPager(scope, app.repository::searchUserStatuses)
 
     private var loadedAt: Int? = null
@@ -597,11 +635,12 @@ internal class ProfileState(
             ProfileAction.RetryProfile -> scope.launch { load() }
             is ProfileAction.SelectTab -> {
                 state = state.copy(tab = action.tab)
-                if (action.tab !in next) scope.launch { loadPage(action.tab, 1) }
+                if (!pages.getValue(action.tab).loaded) scope.launch { loadPage(action.tab, 1) }
             }
             is ProfileAction.LoadMore ->
-                next[action.tab]?.takeIf { it > 0 }?.let { page -> scope.launch { loadPage(action.tab, page) } }
-            is ProfileAction.RetryTimeline -> scope.launch { loadPage(action.tab, next[action.tab] ?: 1) }
+                pages.getValue(action.tab).loadMorePage()?.let { page -> scope.launch { loadPage(action.tab, page) } }
+            is ProfileAction.RetryTimeline ->
+                pages.getValue(action.tab).failedPage?.let { page -> scope.launch { loadPage(action.tab, page) } }
             is ProfileAction.SetFollowing -> scope.launch { follow(action) }
             ProfileAction.OpenDetails -> openDetails()
             ProfileAction.DismissDetails -> state = state.copy(details = state.details.copy(open = false))
@@ -639,69 +678,90 @@ internal class ProfileState(
         val current = state.details
         val shouldFetch = target != null && (force || (!current.loaded && !current.loading))
         if (!shouldFetch) return
-        state = state.copy(details = current.copy(loading = true, error = null))
-        val result = app.repository.userProfileDetail(requireNotNull(target))
-        state = state.withProfileDetailResult(target, result)
+        val id = requireNotNull(target)
+        detailsLoad.run(
+            fetch = {
+                state = state.copy(details = current.copy(loading = true, error = null))
+                app.repository.userProfileDetail(id)
+            },
+            finish = { state = state.copy(details = state.details.copy(loading = false)) },
+            replace = force,
+        ) { result -> state = state.withProfileDetailResult(id, result) }
     }
 
+    private val headerLoad = LoadSlot()
+    private val detailsLoad = LoadSlot()
+
     private suspend fun load() {
-        state = state.copy(profileLoading = true, profileError = null, details = ProfileDetailsUiState())
-        val target =
-            requestedUid
-                ?: app.ownUid
-                ?: if (online) (app.source.api.currentUserId() as? WeiboResult.Success)?.value else FIXTURE_PROFILE_UID
-        uid = target
-        val result = target?.let { app.repository.userProfile(it) }
-        state =
-            when (result) {
-                is WeiboResult.Success -> {
-                    val user = result.value
-                    val ownUid =
-                        if (requestedUid == null) {
-                            target
-                        } else {
-                            app.ownUid ?: if (online) {
-                                (app.source.api.currentUserId() as? WeiboResult.Success)?.value
-                            } else {
-                                FIXTURE_PROFILE_UID
-                            }
-                        }
-                    val isSelf = user.id == ownUid
-                    if (isSelf) {
-                        app.model.syncActiveAccountProfile(app.source, user.id, user.name, user.avatar)
-                    } else {
-                        app.syncObservedProfileSpecialFollow(user.id, user.following, user.specialFollow)
-                        app.syncObservedProfileBlock(user.id, user.blocked)
-                    }
-                    state.copy(profile = user.toUi(isSelf))
+        var refreshTimeline = false
+        headerLoad.run(
+            fetch = {
+                state = state.copy(profileLoading = true, profileError = null, details = ProfileDetailsUiState())
+                val target = requestedUid ?: resolveOwnUid()
+                val result = target?.let { app.repository.userProfile(it) }
+                val user = (result as? WeiboResult.Success)?.value
+                val self = if (requestedUid == null || user == null) target else resolveOwnUid()
+                Triple(target, user, self)
+            },
+            finish = { state = state.copy(profileLoading = false) },
+            replace = true,
+        ) { (target, user, self) ->
+            uid = target
+            if (user == null) {
+                state = state.copy(profileError = "暂时无法读取个人主页")
+            } else {
+                val isSelf = user.id == self
+                if (isSelf) {
+                    app.model.syncActiveAccountProfile(app.source, user.id, user.name, user.avatar)
+                } else {
+                    app.syncObservedProfileSpecialFollow(user.id, user.following, user.specialFollow)
+                    app.syncObservedProfileBlock(user.id, user.blocked)
                 }
-                else -> state.copy(profileError = "暂时无法读取个人主页")
-            }.copy(profileLoading = false)
-        if (state.profile != null) loadPage(state.visibleTab, 1)
+                state = state.copy(profile = user.toUi(isSelf))
+            }
+            refreshTimeline = state.profile != null
+        }
+        if (refreshTimeline) loadPage(state.visibleTab, 1)
+    }
+
+    private suspend fun resolveOwnUid(): String? {
+        app.ownUid?.let { return it }
+        return if (online) (app.source.api.currentUserId() as? WeiboResult.Success)?.value else FIXTURE_PROFILE_UID
     }
 
     private suspend fun loadPage(
         tab: ProfileTab,
         page: Int,
     ) {
-        val target = uid?.takeIf { tab != ProfileTab.Favorites || state.profile?.isSelf == true } ?: return
+        val target = uid?.takeIf { tab in state.visibleTabs } ?: return
         val previous = state.timeline(tab)
-        if (previous.loading) return
-        update(tab, previous.copy(loading = true, error = null))
-        val refreshed =
-            when (val result = fetchTabPage(tab, target, page)) {
+        val pager = pages.getValue(tab)
+        pageLoads.getValue(tab).run(
+            fetch = {
+                update(tab, previous.copy(loading = true, error = null))
+                fetchTabPage(tab, target, page)
+            },
+            finish = { update(tab, state.timeline(tab).copy(loading = false)) },
+            replace = page == 1,
+        ) { result ->
+            when (result) {
                 is WeiboResult.Success -> {
                     val items = result.value.visiblePosts.filter { tab != ProfileTab.Media || it.media.isNotEmpty() }
-                    val more = result.value.nextPage ?: (page + 1).takeIf { result.value.nextCursor != null }
-                    next[tab] = more ?: 0
-                    ProfileTimelineUiState(
-                        items = if (page == 1) items else (previous.items + items).distinctBy { it.id },
-                        hasMore = more != null,
+                    pager.onSuccess(page, result.value)
+                    update(
+                        tab,
+                        ProfileTimelineUiState(
+                            items = if (page == 1) items else (previous.items + items).distinctBy { it.id },
+                            hasMore = pager.nextPage != null,
+                        ),
                     )
                 }
-                is WeiboResult.Failure -> previous.copy(loading = false, error = "暂时无法读取微博")
+                is WeiboResult.Failure -> {
+                    pager.onFailure(page)
+                    update(tab, previous.copy(loading = false, error = "暂时无法读取微博"))
+                }
             }
-        update(tab, refreshed)
+        }
     }
 
     private suspend fun fetchTabPage(

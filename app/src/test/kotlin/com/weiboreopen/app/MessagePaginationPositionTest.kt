@@ -117,14 +117,14 @@ class MessagePaginationPositionTest {
             compose.onNodeWithText("赞").performClick()
             release.countDown()
             compose.waitUntil(5_000) { startup.isCompleted }
-            awaitText(row(LIKES, 1))
+            compose.awaitText(row(LIKES, 1), onTimeout = ::recordTimeout)
             tapFooter("加载更多")
-            awaitText("重试")
+            compose.awaitText("重试", onTimeout = ::recordTimeout)
             assertEquals(listOf(null, nextCursor(LIKES)), cursors(LIKES))
             tapFooter("重试")
-            awaitText(row(LIKES, 3))
+            compose.awaitText(row(LIKES, 3), onTimeout = ::recordTimeout)
             compose.runOnIdle { owner.perform(MessagesAction.Refresh(MessageCategory.Likes)) }
-            awaitText("加载更多")
+            compose.awaitText("加载更多", onTimeout = ::recordTimeout)
             assertEquals(listOf(null, nextCursor(LIKES), nextCursor(LIKES), null), cursors(LIKES))
         } finally {
             release.countDown()
@@ -137,9 +137,9 @@ class MessagePaginationPositionTest {
         failFirstPage = true
         failAppend = false
         openCategory("评论")
-        awaitText("重试")
+        compose.awaitText("重试", onTimeout = ::recordTimeout)
         compose.onNodeWithText("重试").performClick()
-        awaitText(row(COMMENTS, 1))
+        compose.awaitText(row(COMMENTS, 1), onTimeout = ::recordTimeout)
         assertEquals(listOf(null, null), cursors(COMMENTS))
         compose.onNodeWithText("加载更多").assertExists()
     }
@@ -148,7 +148,7 @@ class MessagePaginationPositionTest {
     fun duplicateNotificationIdsRenderOnceAndKeepOriginalTargets() {
         duplicateFirst = true
         openCategory("评论")
-        awaitText("重复通知甲")
+        compose.awaitText("重复通知甲", onTimeout = ::recordTimeout)
         compose.onNodeWithText("重复通知甲").assertExists()
         compose.onNodeWithText("重复通知乙").assertExists()
         compose.onNodeWithText("甲原博").performClick()
@@ -164,27 +164,27 @@ class MessagePaginationPositionTest {
         path: String,
     ) {
         openCategory(label)
-        awaitText(row(path, 1))
+        compose.awaitText(row(path, 1), onTimeout = ::recordTimeout)
         tapFooter("加载更多")
-        awaitText("重试")
+        compose.awaitText("重试", onTimeout = ::recordTimeout)
         assertEquals(listOf(null, nextCursor(path)), cursors(path))
         compose.onNodeWithText(row(path, 1)).assertExists()
         compose.onNodeWithText(row(path, 2)).assertExists()
         compose.onNodeWithContentDescription("返回").performClick()
         val (otherLabel, otherPath) = if (path == COMMENTS) "@我的" to MENTIONS else "评论" to COMMENTS
         compose.onNodeWithText(otherLabel).performClick()
-        awaitText(row(otherPath, 1))
+        compose.awaitText(row(otherPath, 1), onTimeout = ::recordTimeout)
         compose.onNodeWithText(row(path, 1)).assertDoesNotExist()
         compose.onNodeWithText(row(path, 2)).assertDoesNotExist()
         compose.onNodeWithText("重试").assertDoesNotExist()
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText(label).performClick()
-        awaitText("重试")
+        compose.awaitText("重试", onTimeout = ::recordTimeout)
         compose.onNodeWithText(row(otherPath, 1)).assertDoesNotExist()
         tapFooter("重试")
         compose.waitUntil(5_000) { cursors(path).size == 3 }
         assertEquals(listOf(null, nextCursor(path), nextCursor(path)), cursors(path))
-        awaitText(row(path, 3))
+        compose.awaitText(row(path, 3), onTimeout = ::recordTimeout)
         compose.onNodeWithText(row(path, 1)).assertExists()
         compose.onNodeWithText(row(path, 2)).assertExists()
         compose.onNodeWithText("加载更多").assertDoesNotExist()
@@ -199,7 +199,7 @@ class MessagePaginationPositionTest {
                 }
             }
         }
-        awaitText(label)
+        compose.awaitText(label, onTimeout = ::recordTimeout)
         trace.record("click category=$label")
         compose.onNodeWithText(label).performClick()
     }
@@ -210,15 +210,13 @@ class MessagePaginationPositionTest {
         compose.onNodeWithText(label).performClick()
     }
 
-    private fun awaitText(label: String) {
-        try {
-            compose.waitUntil(5_000) { compose.onAllNodes(hasText(label)).fetchSemanticsNodes().isNotEmpty() }
-        } catch (failure: ComposeTimeoutException) {
-            val detail = runCatching { notificationSnapshot(label) }
-            detail.exceptionOrNull()?.let(failure::addSuppressed)
-            failure.addSuppressed(AssertionError("${trace.describe()}\n${detail.getOrNull()}"))
-            throw failure
-        }
+    private fun recordTimeout(
+        label: String,
+        failure: ComposeTimeoutException,
+    ) {
+        val detail = runCatching { notificationSnapshot(label) }
+        detail.exceptionOrNull()?.let(failure::addSuppressed)
+        failure.addSuppressed(AssertionError("${trace.describe()}\n${detail.getOrNull()}"))
     }
 
     private fun notificationSnapshot(expected: String): String {

@@ -51,13 +51,13 @@ class LikedReadDiagnosticTest {
                 server.enqueue(MockResponse().setBody("""{"ok":1,"data":{"favorites":[]}}"""))
                 mount(workspace)
                 try {
-                    awaitText("还没有收藏的微博。")
+                    compose.awaitText("还没有收藏的微博。", beforePoll = ::flushUiUpdates)
                 } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
                     throw AssertionError("requests=${server.requestCount} ${compose.onRoot().printToString()}", failure)
                 }
                 server.enqueue(MockResponse().setBody("""{"ok":1,"data":{"uid":"fixture-name"}}"""))
                 compose.onNodeWithText("赞过").performClick()
-                awaitText("暂时无法读取点赞记录")
+                compose.awaitText("暂时无法读取点赞记录", beforePoll = ::flushUiUpdates)
                 assertEquals(2, server.requestCount)
 
                 server.enqueue(MockResponse().setBody("""{"ok":1,"data":{"uid":6005}}"""))
@@ -67,7 +67,7 @@ class LikedReadDiagnosticTest {
                     flushUiUpdates()
                     server.requestCount >= 4 && compose.onAllNodesWithText("重试").fetchSemanticsNodes().isNotEmpty()
                 }
-                awaitText("暂时无法读取点赞记录")
+                compose.awaitText("暂时无法读取点赞记录", beforePoll = ::flushUiUpdates)
                 assertEquals(4, server.requestCount)
                 assertEquals(
                     listOf(
@@ -108,12 +108,5 @@ class LikedReadDiagnosticTest {
         shadowOf(Looper.getMainLooper()).idle()
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeByFrame()
-    }
-
-    private fun awaitText(label: String) {
-        compose.waitUntil(5_000) {
-            flushUiUpdates()
-            compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
-        }
     }
 }

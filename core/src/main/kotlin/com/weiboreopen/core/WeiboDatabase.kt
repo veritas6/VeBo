@@ -1,7 +1,6 @@
 package com.weiboreopen.core
 
 import android.content.Context
-import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Database
 import androidx.room.Entity
@@ -89,32 +88,6 @@ data class SearchHistoryEntity(
     @PrimaryKey val query: String,
     val searchedAtMs: Long,
 )
-
-@Immutable
-sealed interface GapState {
-    val gap: FeedGapEntity
-
-    data class Available(
-        override val gap: FeedGapEntity,
-    ) : GapState
-
-    data class Loading(
-        override val gap: FeedGapEntity,
-    ) : GapState
-
-    data class Failed(
-        override val gap: FeedGapEntity,
-    ) : GapState
-
-    fun start(): Loading? = if (this is Loading) null else Loading(gap)
-
-    fun finish(filled: Boolean): GapState? =
-        when {
-            this !is Loading -> this
-            filled -> null
-            else -> Failed(gap)
-        }
-}
 
 interface HistoryDaos {
     fun browseHistory(): BrowseHistoryDao

@@ -16,6 +16,11 @@ import java.net.HttpURLConnection.HTTP_UNAUTHORIZED
 
 private const val MAX_CAUSE_DEPTH = 16
 
+data class PlaybackUrls(
+    val video: String,
+    val audio: String? = null,
+)
+
 internal class VideoUrlRecovery {
     private var attempted = false
     private var allowSameUrlRetry = false
@@ -37,11 +42,20 @@ internal class VideoUrlRecovery {
         return true
     }
 
+    fun accepts(
+        fresh: PlaybackUrls,
+        expired: PlaybackUrls?,
+    ): Boolean =
+        fresh.video.isNotBlank() &&
+            fresh.audio?.isBlank() != true &&
+            (expired?.audio == null) == (fresh.audio == null) &&
+            (fresh != expired || allowSameUrlRetry && fresh.audio == null)
+
     fun replacement(
         urls: List<String>,
         index: Int,
         expiredUrl: String?,
-    ): String? = urls.getOrNull(index)?.takeUnless { it.isBlank() || (!allowSameUrlRetry && it == expiredUrl) }
+    ): String? = urls.getOrNull(index)?.takeUnless { !accepts(PlaybackUrls(it), expiredUrl?.let(::PlaybackUrls)) }
 }
 
 internal val signingParameters = setOf("expires", "ssig", "kid")

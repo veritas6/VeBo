@@ -56,6 +56,8 @@ internal class TimelineTextState(
         return accepted
     }
 
+    private val fullTextLoad = LoadSlot()
+
     suspend fun toggle(
         post: Status,
         load: suspend () -> Status?,
@@ -65,14 +67,17 @@ internal class TimelineTextState(
             expanded = !expanded
             return
         }
-        loading = true
-        failed = false
-        try {
-            fullText = post.acceptFullText(load())
+        fullTextLoad.run(
+            fetch = {
+                loading = true
+                failed = false
+                load()
+            },
+            finish = { loading = false },
+        ) { result ->
+            fullText = post.acceptFullText(result)
             failed = fullText == null
             expanded = !failed
-        } finally {
-            loading = false
         }
     }
 }

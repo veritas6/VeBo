@@ -72,6 +72,7 @@ import com.weiboreopen.core.PostMedia
 import com.weiboreopen.core.SingleExoPlayerManager
 import com.weiboreopen.core.isMediaPlaybackDenied
 import com.weiboreopen.core.isMediaVerificationRequired
+import com.weiboreopen.core.rendition
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -786,7 +787,7 @@ private class VideoOverlayState(
     private val playClip: ((Int, Playback) -> Unit)?,
     defaultMuted: Boolean,
     private val resume: VideoResume?,
-    private val refreshClip: suspend (Int) -> PostMedia.Video?,
+    private val refreshClip: suspend (PostMedia.Video) -> PostMedia.Video?,
     private val selectVariant: (List<Playback>) -> Playback?,
 ) {
     private val clips = videos.toMutableList()
@@ -884,11 +885,12 @@ private class VideoOverlayState(
             return
         }
         val clipIndex = index
-        val audio = qualities.audioFor(source)
+        val original = clip
+        val audio = qualities.audioTrack(source)
         pairedAudio = audio != null
         val start =
             if (audio != null) {
-                { manager.playWithAudio(source.url, audio) }
+                { manager.startPaired(source, audio) { refreshClip(original) } }
             } else {
                 playClip?.let { play -> { play(clipIndex, source) } }
             }
@@ -897,7 +899,7 @@ private class VideoOverlayState(
             position,
             autoPlay,
             start = start,
-            refreshUrl = { refreshClip(clipIndex)?.let { replacementVariant(it, source)?.url } },
+            refreshUrl = { refreshClip(original)?.let { replacementVariant(it, source)?.url } },
         )
         if (playback.ownsPlayback) {
             player.setPlaybackSpeed(if (speedBoostActive) 2f else speed)
@@ -952,7 +954,7 @@ private class VideoOverlayState(
     suspend fun refresh() {
         val failedIndex = index
         val updated =
-            runCatching { refreshClip(failedIndex) }.getOrElse { failure ->
+            runCatching { refreshClip(clip) }.getOrElse { failure ->
                 if (failure is CancellationException) throw failure
                 null
             }
@@ -974,7 +976,7 @@ private class VideoOverlayState(
         updated: PostMedia.Video,
         prior: Playback?,
     ): Playback? =
-        updated.variants.firstOrNull { it.quality == prior?.quality && it.height == prior?.height }
+        prior?.let(updated::rendition)
             ?: selectVariant(updated.variants)
 
     fun readProgress(

@@ -253,6 +253,7 @@ internal class MessagesStateOwner(
         private set
     private val stateLock = Any()
     private val mutations = app.source.messageMutations
+    private val notificationLoads = MessageCategory.entries.associateWith { LoadSlot() }
     private val cursors = mutableMapOf<MessageCategory, String?>()
     private val loaded = mutableSetOf<MessageCategory>()
     private val failedAppend = mutableMapOf<MessageCategory, Boolean>()
@@ -480,34 +481,45 @@ internal class MessagesStateOwner(
                 latest.rawNotifications(category).copy(loading = true, appending = append, error = null),
             )
         }
-        val updated =
-            when (val result = app.repository.notifications(category, cursor)) {
+        notificationLoads.getValue(category).run(
+            fetch = {
+                when (val result = app.repository.notifications(category, cursor)) {
+                    is WeiboResult.Success -> {
+                        val next = result.value.nextCursor?.takeUnless { it == cursor }
+                        val items = result.value.items
+                        val merged = if (append) (current.items + items).distinctBy(NotificationItem::id) else items
+                        val page = NotificationPage(merged, next)
+                        app.repository.saveCachedNotifications(category, page)
+                        WeiboResult.Success(page)
+                    }
+                    is WeiboResult.Failure -> result
+                }
+            },
+            finish = {
+                val latest = state.rawNotifications(category)
+                if (latest.loading) updateNotifications(category, latest.copy(loading = false, appending = false))
+            },
+        ) { result ->
+            when (result) {
                 is WeiboResult.Success -> {
+                    val page = result.value
                     loaded += category
-                    val next = result.value.nextCursor?.takeUnless { it == cursor }
-                    cursors[category] = next
-                    val merged =
-                        if (append) {
-                            (current.items + result.value.items).distinctBy(NotificationItem::id)
-                        } else {
-                            result.value.items
-                        }
-                    app.repository.saveCachedNotifications(category, NotificationPage(merged, next))
-                    MessageListState(items = merged, hasMore = next != null)
+                    cursors[category] = page.nextCursor
+                    val updated = MessageListState(items = page.items, hasMore = page.nextCursor != null)
+                    updateNotifications(category, updated)
                 }
                 is WeiboResult.Failure -> {
                     val latest = state.rawNotifications(category)
                     val message = result.result.userFailureMessage("暂时无法读取消息")
                     if (!append && latest.items.isNotEmpty()) {
                         app.notice(message)
-                        latest.copy(loading = false, appending = false, error = null)
                     } else {
                         failedAppend[category] = append
-                        latest.copy(loading = false, appending = false, error = message)
+                        updateNotifications(category, latest.copy(loading = false, appending = false, error = message))
                     }
                 }
             }
-        updateNotifications(category, updated)
+        }
     }
 
     internal suspend fun loadThreads(reads: WeiboMessages = app.repository) {
@@ -518,28 +530,32 @@ internal class MessagesStateOwner(
                 updateState { it.copy(threads = it.threads.copy(loading = true, error = null)) }
                 mutations.threadsVersion()
             }
-        val result = reads.directMessageThreads()
-        mutations.cacheMutex.withLock {
-            if (mutations.threadsVersion() != mutationAtStart) {
-                updateState { it.copy(threads = it.threads.copy(loading = false)) }
-                return
-            }
-            when (result) {
-                is WeiboResult.Success -> {
-                    loaded += MessageCategory.DirectMessages
-                    updateState { it.copy(threads = MessageListState(items = result.value)) }
-                    persistThreads()
+        try {
+            val result = reads.directMessageThreads()
+            mutations.cacheMutex.withLock {
+                if (mutations.threadsVersion() != mutationAtStart) {
+                    updateState { it.copy(threads = it.threads.copy(loading = false)) }
+                    return
                 }
-                is WeiboResult.Failure -> {
-                    val failure = result.result
-                    val retry = messageReadCanRetry(failure)
-                    if (!retry) loaded += MessageCategory.DirectMessages
-                    reportMessageReadFailure(failure)
-                    val error = messageListReadFailure(failure)
-                    val updated = state.threads.copy(loading = false, error = error, retryAllowed = retry)
-                    updateState { it.copy(threads = updated) }
+                when (result) {
+                    is WeiboResult.Success -> {
+                        loaded += MessageCategory.DirectMessages
+                        updateState { it.copy(threads = MessageListState(items = result.value)) }
+                        persistThreads()
+                    }
+                    is WeiboResult.Failure -> {
+                        val failure = result.result
+                        val retry = messageReadCanRetry(failure)
+                        if (!retry) loaded += MessageCategory.DirectMessages
+                        reportMessageReadFailure(failure)
+                        val error = messageListReadFailure(failure)
+                        val updated = state.threads.copy(loading = false, error = error, retryAllowed = retry)
+                        updateState { it.copy(threads = updated) }
+                    }
                 }
             }
+        } finally {
+            if (state.threads.loading) updateState { it.copy(threads = it.threads.copy(loading = false)) }
         }
     }
 
@@ -790,18 +806,22 @@ internal class DirectChatController(
             }
         loading = true
         readError = null
-        val result = reads.directMessageHistory(peerId)
-        mutations.cacheMutex.withLock {
-            when {
-                token != latestReloadToken -> Unit
-                history.hasThreadDeleteSince(peerId, revision) -> onExternalThreadDeleted()
-                history.hasSendSince(peerId, revision) -> {
-                    messages = app.repository.cachedDirectMessageHistory(peerId).orEmpty()
-                    loading = false
+        try {
+            val result = reads.directMessageHistory(peerId)
+            mutations.cacheMutex.withLock {
+                when {
+                    token != latestReloadToken -> Unit
+                    history.hasThreadDeleteSince(peerId, revision) -> onExternalThreadDeleted()
+                    history.hasSendSince(peerId, revision) -> {
+                        messages = app.repository.cachedDirectMessageHistory(peerId).orEmpty()
+                        loading = false
+                    }
+                    isStaleHistory(revision, result) -> handleStaleHistory(afterSend, result)
+                    else -> applyHistory(result, afterSend)
                 }
-                isStaleHistory(revision, result) -> handleStaleHistory(afterSend, result)
-                else -> applyHistory(result, afterSend)
             }
+        } finally {
+            if (token == latestReloadToken) loading = false
         }
     }
 

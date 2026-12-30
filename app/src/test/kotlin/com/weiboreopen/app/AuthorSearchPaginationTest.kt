@@ -32,7 +32,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import org.junit.After
@@ -102,7 +101,7 @@ class AuthorSearchPaginationTest {
         last.performClick()
         compose.waitUntil(5_000) { detail.value?.post?.id == "8812" }
         compose.runOnIdle { detail.value = null }
-        awaitText("作者甲分页12")
+        compose.awaitText("作者甲分页12", substring = true)
         assertEquals(before, last.fetchSemanticsNode().boundsInRoot.top, 2f)
         scrollTo("作者甲分页01")
         compose.runOnIdle { author.value = "6003" }
@@ -196,7 +195,7 @@ class AuthorSearchPaginationTest {
         val original = visibleAuthorBodies()
         check(original.size >= 2) { "Expected at least two visible author rows: $original" }
         compose.onNodeWithText("加载更多").performClick()
-        awaitText("重试")
+        compose.awaitText("重试", substring = true)
         val retry = compose.onNode(hasText("重试") and hasClickAction())
         retry.assertIsDisplayed()
         val button = retry.fetchSemanticsNode()
@@ -273,24 +272,14 @@ class AuthorSearchPaginationTest {
     }
 
     private fun search(name: String) {
-        awaitText(name)
+        compose.awaitText(name, substring = true)
         compose.onNodeWithContentDescription("搜索主页微博").performClick()
         compose.onNodeWithContentDescription("搜索微博").performTextInput("authorpagefixture")
         compose.onNodeWithText("搜索").performClick()
     }
 
     private fun scrollTo(text: String) {
-        compose.waitUntil(5_000) {
-            runCatching {
-                compose.onNode(hasScrollAction()).performScrollToNode(hasText(text, substring = true))
-            }.isSuccess
-        }
-        awaitText(text)
-    }
-
-    private fun awaitText(text: String) {
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
-        }
+        compose.awaitScrollTo(hasScrollAction(), text)
+        compose.awaitText(text, substring = true)
     }
 }

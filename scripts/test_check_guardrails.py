@@ -5,6 +5,20 @@ from pathlib import Path
 from unittest.mock import patch
 
 import check_guardrails
+import check_protected_surface
+
+
+class ProtectedSurfaceTest(unittest.TestCase):
+    def test_audit_groups_and_ignores_unrelated_paths(self):
+        paths = ['core/src/test/FooPropertyTest.kt', 'app/src/test/FooContractTest.kt',
+                 'scripts/test_verify_emulator_matrix.py', 'build.gradle.kts', 'app/build.gradle.kts']
+        with patch('builtins.print') as output:
+            self.assertEqual(0, check_protected_surface.main(paths))
+        report = str(output.call_args_list)
+        for path in paths[:-1]:
+            self.assertIn(path, report)
+        self.assertNotIn(paths[-1], report)
+        self.assertIn('assertions', report)
 
 
 class PaletteGuardrailTest(unittest.TestCase):
@@ -40,6 +54,79 @@ class PaletteGuardrailTest(unittest.TestCase):
             )
         )
         self.assertEqual([], allowed_viewer)
+
+    def test_generic_json_in_composable(self):
+        path = Path('Screen.kt')
+        for model in ('Model', 'List<Model>', 'Map<String, List<Model>>'):
+            call = f'Json.decodeFromString<{model}>(raw)'
+            self.assertEqual([], list(check_guardrails.kotlin_errors(path, 'fun parse() = ' + call)))
+            errors = list(check_guardrails.kotlin_errors(path, '@Composable fun View() = ' + call))
+            self.assertEqual([(1, 'parse data before entering @Composable')], errors)
+
+    def test_extension_items_require_both_arguments(self):
+        for receiver in ('LazyListScope', 'androidx.compose.foundation.lazy.LazyListScope'):
+            for method in ('items', 'itemsIndexed'):
+                for args in ('key = { it }', 'contentType = { "row" }', 'key = { it }, contentType = { "row" }'):
+                    sample = f'fun {receiver}.rows() {{ {method}(data, {args}) {{}} }}'
+                    errors = list(check_guardrails.kotlin_errors(Path('Screen.kt'), sample))
+                    if ',' in args:
+                        self.assertEqual([], errors)
+                    else:
+                        self.assertEqual([(1, 'LazyColumn items require explicit key and contentType')], errors)
+
+    def test_overloaded_extensions_and_branch_join(self):
+        source = """
+            fun LazyListScope.rows(data: List<Row>) = items(data) {}
+            fun LazyListScope.rows() {
+                if (ok) { items(data, key = key, contentType = type) {} }
+                else { item(key = "empty") {} }
+                item(key = "feedback") {}
+            }
+        """
+        errors = list(check_guardrails.kotlin_errors(Path('Screen.kt'), source))
+        self.assertEqual([2, 6], [line for line, _ in errors])
+        self.assertIn('key and contentType', errors[0][1])
+        self.assertIn('trailingFooterItem', errors[1][1])
+
+    def test_extension_footer_after_rows(self):
+        rows = 'items(rows, key = { it }, contentType = { "row" }) {}'
+        helpers = """
+            fun LazyListScope.header() { item(key = "title") {} }
+            fun LazyListScope.cards() { ROWS }
+            fun LazyListScope.feedback() {
+                when { loading -> item(key = "loading") {}
+                       else -> { if (failed) { item(key = "error") {} } } }
+            }
+        """.replace('ROWS', rows)
+        for body in (rows, 'cards()'):
+            sample = 'LazyColumn { header(); if (show) { ' + body + '; feedback() } }' + helpers
+            errors = list(check_guardrails.kotlin_errors(Path('Screen.kt'), sample))
+            self.assertEqual([5, 6], [line for line, _ in errors])
+            self.assertTrue(all('trailingFooterItem' in message for _, message in errors))
+            good = sample.replace('item(key = "loading")', 'trailingFooterItem("loading", empty)')
+            good = good.replace('item(key = "error")', 'item(key = "error-$empty")')
+            self.assertEqual([], list(check_guardrails.kotlin_errors(Path('Screen.kt'), good)))
+
+    def test_mutually_exclusive_rows_are_not_footers(self):
+        helpers = """
+            fun LazyListScope.cards() { items(rows, key = key, contentType = type) {} }
+            fun LazyListScope.other() { item(key = "header") {} }
+        """
+        for body in ('if (ok) { cards() } else { other() }',
+                     'when { ok -> { cards() } else -> item(key = "empty") {} }'):
+            sample = helpers + 'fun LazyListScope.content() { ' + body + ' }'
+            self.assertEqual([], list(check_guardrails.kotlin_errors(Path('Screen.kt'), sample)))
+
+    def test_extension_conditional_static_footer(self):
+        sample = """
+            fun LazyListScope.cards() {
+                itemsIndexed(rows, key = key, contentType = type) {}
+                if (failed) { item(key = "error") {} }
+            }
+        """
+        errors = list(check_guardrails.kotlin_errors(Path('Screen.kt'), sample))
+        self.assertEqual(1, len(errors))
+        self.assertIn('trailingFooterItem', errors[0][1])
 
     def test_static_trailing_lazy_footer_key_is_blocked(self):
         path = Path('app/src/main/Screen.kt')

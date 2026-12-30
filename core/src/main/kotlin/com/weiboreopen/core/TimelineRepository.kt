@@ -248,21 +248,26 @@ internal class TimelineRepository(
                 val current = cache.read(feedKey)
                 val cursor = current.timeline.nextCursor
                 if (cursor == null && current.paginationInitialized) return@withLock emptyFeed
-                fetch(group, cursor).also { result ->
-                    if (result is WeiboResult.Success) {
-                        cache.update(feedKey) { snapshot ->
-                            val old = snapshot.timeline
-                            val page = result.value
-                            snapshot.copy(
-                                timeline =
-                                    old.copy(
-                                        posts = (page.posts + old.posts).distinctBy(Status::id),
-                                        nextCursor = page.nextCursor,
-                                    ),
-                                paginationInitialized = true,
-                            )
-                        }
+                val result = fetch(group, cursor)
+                if (result is WeiboResult.Success) {
+                    val requested = cursor.normalizedCursor()?.cursorKey()
+                    val candidate = result.value.nextCursor.normalizedCursor()
+                    val next = candidate?.takeUnless { it.cursorKey() == requested }
+                    val page = result.value.copy(nextCursor = next)
+                    cache.update(feedKey) { snapshot ->
+                        val old = snapshot.timeline
+                        snapshot.copy(
+                            timeline =
+                                old.copy(
+                                    posts = (page.posts + old.posts).distinctBy(Status::id),
+                                    nextCursor = page.nextCursor,
+                                ),
+                            paginationInitialized = true,
+                        )
                     }
+                    WeiboResult.Success(page)
+                } else {
+                    result
                 }
             }
         }

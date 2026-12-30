@@ -191,7 +191,7 @@ private fun ObserveActivityOwners(
     }
 }
 
-private fun activityOwner(
+internal fun activityOwner(
     app: AppWorkspace,
     online: Boolean,
     tab: SavedTab,
@@ -248,8 +248,8 @@ internal class MyActivityOwner(
     private var loadedCommentQuery: String? = null
     var loaded by mutableStateOf(false)
         private set
-    private var nextPage = 1
-    private var generation = 0
+    private val pages = PageState()
+    private val postsLoad = LoadSlot()
 
     fun observeCommentExcerpt(statusId: String): Flow<String?> =
         observeTarget(statusId)
@@ -259,7 +259,6 @@ internal class MyActivityOwner(
     suspend fun ensureLoaded(tab: SavedTab) {
         if (loaded) return
         load(tab, false)
-        loaded = true
     }
 
     fun resetCommentWindow() {
@@ -313,45 +312,47 @@ internal class MyActivityOwner(
         append: Boolean,
     ) {
         if (append && loading) return
-        val request = ++generation
-        if (!append) {
-            loaded = false
-            posts = emptyList()
-            nextPage = 1
-            hasMore = false
-        }
-        loading = true
-        error = null
-        try {
-            val result = readPosts(nextPage)
-            if (generation == request) applyPosts(result, tab)
-        } catch (_: android.database.sqlite.SQLiteException) {
-            if (generation == request) error = "暂时无法读取本机评论"
-        } finally {
-            if (generation == request) loading = false
+        val page = if (append) pages.retryOrNext() ?: return else 1
+        postsLoad.run(
+            fetch = {
+                if (!append) {
+                    loaded = false
+                    posts = emptyList()
+                    pages.reset()
+                    hasMore = false
+                }
+                loading = true
+                error = null
+                try {
+                    Result.success(readPosts(page))
+                } catch (failure: android.database.sqlite.SQLiteException) {
+                    Result.failure(failure)
+                }
+            },
+            finish = { loading = false },
+            replace = !append,
+        ) { response ->
+            loaded = true
+            if (response.isFailure) {
+                pages.onFailure(page)
+                error = "暂时无法读取本机评论"
+            } else {
+                applyPosts(page, response.getOrNull(), tab)
+            }
         }
     }
 
     private fun applyPosts(
+        page: Int,
         result: WeiboResult<com.weiboreopen.core.FeedPage>?,
         tab: SavedTab,
     ) {
         if (result is WeiboResult.Success) {
-            val members =
-                result.value.visiblePosts.map { post ->
-                    val details =
-                        if (tab == SavedTab.Favorites) {
-                            post.details.copy(favorited = true)
-                        } else {
-                            post.details.copy(liked = true)
-                        }
-                    post.copy(details = details)
-                }
-            posts = (posts + members).distinctBy(Status::id)
-            val next = result.value.nextPage ?: (nextPage + 1).takeIf { result.value.nextCursor != null }
-            hasMore = next != null
-            if (next != null) nextPage = next
+            posts = (posts + result.value.visiblePosts).distinctBy(Status::id)
+            pages.onSuccess(page, result.value)
+            hasMore = pages.nextPage != null
         } else {
+            pages.onFailure(page)
             error = if (tab == SavedTab.Favorites) "暂时无法读取收藏" else "暂时无法读取点赞记录"
         }
     }
@@ -363,17 +364,14 @@ private fun rememberActivityCards(
     action: StatusAction,
 ): List<PreparedStatusCard> {
     val app = LocalAppWorkspace.current
-    val posts = owner.posts.filter { app.activityPostMatches(it, action, owner.query) }
+    val posts = owner.renderedPosts(app, action)
     return rememberPreparedCards(posts)
 }
 
-private fun AppWorkspace.activityPostMatches(
-    post: Status,
+internal fun MyActivityOwner.renderedPosts(
+    app: AppWorkspace,
     action: StatusAction,
-    query: String,
-): Boolean =
-    !confirmedRemoved(post.id, action) &&
-        (query.isBlank() || post.text.contains(query, true) || post.author.name.contains(query, true))
+): List<Status> = app.collectionRows(posts, action, query)
 
 private suspend fun openCommentOriginal(
     app: AppWorkspace,
@@ -397,7 +395,7 @@ internal fun MyActivityList(
     val preparingFavorites =
         if (tab == SavedTab.Favorites) {
             val app = LocalAppWorkspace.current
-            cards.size < owner.posts.count { app.activityPostMatches(it, StatusAction.Favorite, owner.query) }
+            cards.size < owner.renderedPosts(app, StatusAction.Favorite).size
         } else {
             false
         }

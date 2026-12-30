@@ -142,16 +142,6 @@ class WeiboPayloadsTest {
     }
 
     @Test
-    fun `gap state rejects a duplicate fill and allows a failed fill to retry`() {
-        val gap = FeedGapEntity("sample", "20", "10")
-        val loading = requireNotNull(GapState.Available(gap).start())
-        assertNull(loading.start())
-        assertEquals(GapState.Failed(gap), loading.finish(filled = false))
-        assertEquals(loading, loading.finish(filled = false)?.start())
-        assertNull(loading.finish(filled = true))
-    }
-
-    @Test
     fun `dynamic mixed picture keeps the live source and rectangular focus`() {
         val status =
             payloads.status(

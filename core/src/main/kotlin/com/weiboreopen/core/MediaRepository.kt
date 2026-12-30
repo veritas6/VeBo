@@ -73,13 +73,9 @@ internal class MediaRepository(
         picture: PostMedia.Picture,
     ): WeiboResult<String?> =
         api.refreshVideoUrls(mblogId).parse { payload ->
-            val cover = picture.url.substringBefore('?')
-            payloads
-                .status(payload)
-                ?.media
-                ?.filterIsInstance<PostMedia.Picture>()
-                ?.singleOrNull { it.url.substringBefore('?') == cover }
-                ?.livePhoto
+            val media = payloads.status(payload)?.media.orEmpty()
+            val pictures = media.filterIsInstance<PostMedia.Picture>()
+            picture.refreshedIn(pictures)?.livePhoto
         }
 
     override fun playVideos(
@@ -88,10 +84,12 @@ internal class MediaRepository(
         clip: Int,
         selected: Playback?,
     ) {
-        manager.play(post.videoUrls(clip, selected), clip) {
+        val urls = post.videoUrls(clip, selected).map { PlaybackUrls(it) }
+        manager.playResolved(urls, clip) { active ->
             val fresh = api.refreshVideoUrls(post.mblogId).parse(payloads::status)
             val updated = (fresh as? WeiboResult.Success)?.value
-            updated?.videoUrls(clip, selected, refresh = true).orEmpty()
+            val prior = selected.takeIf { active == clip }
+            updated?.let { post.refreshedUrl(it, active, prior) }?.let { PlaybackUrls(it) }
         }
     }
 
@@ -136,18 +134,20 @@ internal class MediaRepository(
     }
 }
 
+internal fun Status.refreshedUrl(
+    updated: Status,
+    clip: Int,
+    selected: Playback?,
+): String? {
+    val original = videos.filter { it.preferredUrl != null }.getOrNull(clip)
+    val fresh = original?.refreshedIn(updated.videos) ?: return null
+    return selected?.let(fresh::rendition)?.url ?: fresh.preferredUrl
+}
+
 private fun Status.videoUrls(
     selectedClip: Int = -1,
     selected: Playback? = null,
-    refresh: Boolean = false,
 ): List<String> =
     videos.filter { it.preferredUrl != null }.mapIndexedNotNull { index, video ->
-        if (index != selectedClip || selected == null) {
-            video.preferredUrl
-        } else if (refresh) {
-            video.variants.firstOrNull { it.quality == selected.quality && it.height == selected.height }?.url
-                ?: video.preferredUrl
-        } else {
-            selected.url
-        }
+        if (index == selectedClip && selected != null) selected.url else video.preferredUrl
     }

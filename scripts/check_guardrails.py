@@ -52,63 +52,123 @@ def has_static_string_key(tokens, paren_start):
     return False
 
 
-def block_contains_items(tokens, start, end):
-    cursor = start + 1
-    while cursor < end:
-        token = tokens[cursor]
-        if token == 'LazyColumn':
+def call_paren(tokens, index):
+    """Skip optional Kotlin type arguments, including nested generic types."""
+    if tokens[index:index + 1] == ['<']:
+        depth = 0
+        while index < len(tokens):
+            token = tokens[index]
+            index += 1
+            if token == '<':
+                depth += 1
+            elif token == '>' and tokens[index - 2] != '-':
+                depth -= 1
+                if not depth:
+                    break
+            elif token in ('{', '}', '=', ';'):
+                return None
+    return index if tokens[index:index + 1] == ['('] else None
+
+
+def lazy_extensions(tokens):
+    for index, token in enumerate(tokens):
+        if token != 'fun':
+            continue
+        cursor = index + 1
+        if tokens[cursor:cursor + 1] == ['<']:
+            while cursor < len(tokens) and tokens[cursor] not in ('>', 'fun'):
+                cursor += 1
             cursor += 1
-            if cursor < end and tokens[cursor] == '(':
+        while tokens[cursor + 1:cursor + 2] == ['.'] and tokens[cursor] != 'LazyListScope':
+            cursor += 2
+        if tokens[cursor:cursor + 2] != ['LazyListScope', '.']:
+            continue
+        if cursor + 2 >= len(tokens):
+            continue
+        name = tokens[cursor + 2]
+        start = cursor + 3
+        while start < len(tokens) and tokens[start] not in ('{', '=', 'fun'):
+            if tokens[start] == '(':
+                start = closing(tokens, start)
+            start += 1
+        if tokens[start:start + 1] == ['{']:
+            yield name, (start + 1, closing(tokens, start))
+        elif tokens[start:start + 1] == ['=']:
+            paren = call_paren(tokens, start + 2)
+            if paren is not None:
+                yield name, (start + 1, closing(tokens, paren) + 1)
+
+
+def lazy_columns(tokens):
+    for index, token in enumerate(tokens):
+        if token != 'LazyColumn':
+            continue
+        start = index + 1
+        if tokens[start:start + 1] == ['(']:
+            start = closing(tokens, start) + 1
+        if tokens[start:start + 1] == ['{']:
+            yield start + 1, closing(tokens, start)
+
+
+def static_footers(tokens, extensions, columns):
+    """Trace same-file list builders. A conditional item in a column may be an optional row."""
+    violations = set()
+
+    def walk(cursor, end, seen=False, extension=False, active=(), conditional=False):
+        incoming = seen
+        branch_rows = False
+        while cursor < end:
+            token = tokens[cursor]
+            if tokens[cursor:cursor + 2] == ['-', '>']:
+                branch_rows |= seen
+                seen = incoming
+                cursor += 2
+                continue
+            if token == '{':
+                stop = closing(tokens, cursor)
+                nested = walk(cursor + 1, stop, seen, extension, active, True)
+                if tokens[stop + 1:stop + 3] == ['else', '{']:
+                    # Sibling branches start with the same rows. Merge only after both.
+                    other = stop + 2
+                    stop = closing(tokens, other)
+                    nested |= walk(other + 1, stop, seen, extension, active, True)
+                elif tokens[stop + 1:stop + 2] == ['else']:
+                    branch_rows |= nested
+                    nested = False
+                seen |= nested
+                cursor = stop + 1
+                continue
+            if token in ('(', '['):
                 cursor = closing(tokens, cursor) + 1
+                continue
+            if token not in ('LazyColumn', 'items', 'itemsIndexed', 'item') and token not in extensions:
+                cursor += 1
+                continue
+            paren = call_paren(tokens, cursor + 1)
+            if paren is None and tokens[cursor + 1:cursor + 2] != ['{']:
+                cursor += 1
+                continue
+            if token in ('items', 'itemsIndexed'):
+                seen = True
+            elif token == 'item':
+                if seen and (extension or not conditional) and paren and has_static_string_key(tokens, paren):
+                    violations.add(cursor)
+            elif token in extensions and token not in active:
+                incoming_rows = seen
+                for bounds in extensions[token]:
+                    seen |= walk(*bounds, incoming_rows, True, active + (token,))
+            # Row content and nested columns have their own scopes.
+            cursor = closing(tokens, paren) + 1 if paren else cursor + 1
             if cursor < end and tokens[cursor] == '{':
                 cursor = closing(tokens, cursor) + 1
-            continue
-        if token in ('items', 'itemsIndexed') and tokens[cursor + 1:cursor + 2] == ['(']:
-            return True
-        cursor += 1
-    return False
+        return seen or branch_rows
 
-
-def trailing_static_footer_errors(tokens, matches, line_starts, block_start, block_end):
-    seen_items = False
-    cursor = block_start + 1
-    while cursor < block_end:
-        token = tokens[cursor]
-        if token == 'LazyColumn':
-            cursor += 1
-            if cursor < block_end and tokens[cursor] == '(':
-                cursor = closing(tokens, cursor) + 1
-            if cursor < block_end and tokens[cursor] == '{':
-                cursor = closing(tokens, cursor) + 1
-            continue
-        if token in ('items', 'itemsIndexed') and tokens[cursor + 1:cursor + 2] == ['(']:
-            seen_items = True
-            cursor = closing(tokens, cursor + 1) + 1
-            if cursor < block_end and tokens[cursor] == '{':
-                cursor = closing(tokens, cursor) + 1
-            continue
-        if token == 'item' and tokens[cursor + 1:cursor + 2] == ['(']:
-            if seen_items and has_static_string_key(tokens, cursor + 1):
-                line = bisect_right(line_starts, matches[cursor].start())
-                yield (
-                    line,
-                    'static trailing LazyColumn item key can anchor scroll to bottom on async load; '
-                    'use trailingFooterItem(baseKey, empty)',
-                )
-            cursor = closing(tokens, cursor + 1) + 1
-            if cursor < block_end and tokens[cursor] == '{':
-                cursor = closing(tokens, cursor) + 1
-            continue
-        if token == '{':
-            end = closing(tokens, cursor)
-            if not seen_items and block_contains_items(tokens, cursor, end):
-                seen_items = True
-            cursor = end + 1
-            continue
-        if token in ('(', '['):
-            cursor = closing(tokens, cursor) + 1
-            continue
-        cursor += 1
+    for name, overloads in extensions.items():
+        for bounds in overloads:
+            walk(*bounds, extension=True, active=(name,))
+    for start, end in columns:
+        walk(start, end)
+    return violations
 
 
 def missing_item_arguments(tokens, start):
@@ -130,6 +190,15 @@ def kotlin_errors(path, source):
     composable_until = -1
     awaiting_composable = False
     lazy_until = -1
+    extensions = {}
+    columns = list(lazy_columns(tokens))
+    lazy_ends = dict(columns)
+    for name, (start, end) in lazy_extensions(tokens):
+        extensions.setdefault(name, []).append((start, end))
+        lazy_ends[start] = end
+    footers = set()
+    if path.name != 'LazyListFooter.kt' and 'test' not in path.parts:
+        footers = static_footers(tokens, extensions, columns)
     for index, token in enumerate(tokens):
         tail = tokens[index:index + 4]
         line = bisect_right(line_starts, matches[index].start())
@@ -150,33 +219,21 @@ def kotlin_errors(path, source):
                     if tokens[composable_until] in ('(', '{', '['):
                         composable_until = closing(tokens, composable_until)
                     composable_until += 1
-        if index <= composable_until and (tail[:2] == ['Regex', '('] or tail == ['Json', '.', 'decodeFromString', '(']):
+        if index <= composable_until and (tail[:2] == ['Regex', '('] or (
+                tail[:3] == ['Json', '.', 'decodeFromString'] and call_paren(tokens, index + 3) is not None)):
             yield line, 'parse data before entering @Composable'
         if tail == ['ExoPlayer', '.', 'Builder', '('] and path.name != 'SingleExoPlayerManager.kt':
             yield line, 'only the singleton manager may build an ExoPlayer'
         if len(tail) == 4 and tail[:2] == ['Log', '.'] and tail[3] == '(':
             if SENSITIVE_LOG.search(' '.join(tokens[index + 4:closing(tokens, index + 3)])):
                 yield line, 'logging a sensitive identifier'
-        if token == 'LazyColumn':
-            cursor = index + 1
-            if tokens[cursor:cursor + 1] == ['(']:
-                cursor = closing(tokens, cursor) + 1
-            if tokens[cursor:cursor + 1] == ['{']:
-                lazy_until = closing(tokens, cursor)
-                if path.name != 'LazyListFooter.kt' and 'test' not in path.parts:
-                    yield from trailing_static_footer_errors(tokens, matches, line_starts, cursor, lazy_until)
-        if tail[:3] == ['fun', 'LazyListScope', '.'] and path.name != 'LazyListFooter.kt' and 'test' not in path.parts:
-            start = index + 3
-            while start < len(tokens) and tokens[start] not in ('{', '=', 'fun'):
-                if tokens[start] == '(':
-                    start = closing(tokens, start)
-                start += 1
-            if start < len(tokens) and tokens[start] == '{':
-                yield from trailing_static_footer_errors(
-                    tokens, matches, line_starts, start, closing(tokens, start),
-                )
-        if index <= lazy_until and token in ('items', 'itemsIndexed') and tail[1:2] == ['(']:
-            if missing_item_arguments(tokens, index + 1):
+        if index in footers:
+            yield line, ('static trailing LazyColumn item key can anchor scroll to bottom on async load; '
+                         'use trailingFooterItem(baseKey, empty)')
+        lazy_until = max(lazy_until, lazy_ends.get(index, -1))
+        if index <= lazy_until and token in ('items', 'itemsIndexed'):
+            paren = call_paren(tokens, index + 1)
+            if paren is not None and missing_item_arguments(tokens, paren):
                 yield line, 'LazyColumn items require explicit key and contentType'
         if (tail[:2] == ['WeiboColors', '.'] and tail[2:3] in (['Light'], ['Dark'])
                 and path.name != 'WeiboDesignTokens.kt' and 'test' not in path.parts):

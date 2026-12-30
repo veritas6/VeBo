@@ -123,7 +123,7 @@ VeBo 拆成**三个单向依赖模块**，不引入闭源 `.so` 动态库，也�
 | **极低开销热路径** | `ContentFilterEngine` 预编译哈希索引 + Aho-Corasick 自动机，**600 条屏蔽规则过滤 120 条微博仅 0.13 ms**；手写零正则富文本预解析，后台线程提前计算 `AnnotatedString` 与行内表情，避免在 `@Composable` 中做正则或 JSON 解析 |
 | **媒体与缓存治理** | 全应用单例 Media3 `ExoPlayer` 系统硬解，列表项绝不持有播放器；Coil 3 头像缓存键忽略 `Expires`/`ssig`/`kid` 临时签名参数，跨列表/主页/账号切换复用缓存不重复下载；所有微博媒体地址入口强制 `http → https` 规范化 |
 | **体积与兼容性** | 包含 `arm64-v8a` + `x86_64` 双架构通用包仅 **~6.7 MB**；开启 R8 代码与资源压缩、原生 16 KB 内存页对齐、内置 `Baseline Profile` 预热冷启动与长列表滚动 |
-| **离线验证与静态门禁** | 内置脱敏黄金样本（[`fixtures/sanitized`](fixtures/sanitized)）与本地回环测试服务，自动化测试不轮询线上接口；一键门禁 `./gradlew verifyGate` 串联 `ktlint`、`detekt`、Android Lint、Slack `compose-lint`、自定义静态红线脚本（[`scripts/check_guardrails.py`](scripts/check_guardrails.py)）以及 **1,150+ 项单元测试与属性测试** |
+| **离线验证与静态门禁** | 内置脱敏黄金样本（[`fixtures/sanitized`](fixtures/sanitized)）与本地回环测试服务，自动化测试不轮询线上接口；一键门禁 `./gradlew verifyGate` 串联 `ktlint`、`detekt`、Android Lint、Slack `compose-lint`、自定义静态红线脚本（[`scripts/check_guardrails.py`](scripts/check_guardrails.py)）、`:core` 与 `:app` 的 Kotlin 单元测试及属性测试（源码分别有 398 和 727 个 `@Test` 声明），另运行 `scripts/` 的 Python 自测（静态护栏、UI 旅程与模拟器矩阵）。实跑用例数以当次报告为准 |
 
 ---
 

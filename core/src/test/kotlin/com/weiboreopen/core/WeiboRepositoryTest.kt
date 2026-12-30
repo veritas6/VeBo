@@ -9,14 +9,13 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -41,7 +40,7 @@ class WeiboRepositoryTest {
     fun `reopen reads cache and preserves inverse anchor while filling a gap`() =
         runBlocking {
             openFixtures().use { server ->
-                val cache = MemoryTimelineCache()
+                val cache = InMemoryTimelineCache()
                 val repo = timeline(server.origin, cache)
                 val feed = "friends"
                 assertTrue(repo.refresh(feed) is WeiboResult.Success)
@@ -72,7 +71,7 @@ class WeiboRepositoryTest {
         runBlocking {
             MockWebServer().use { server ->
                 val feed = "friends"
-                val cache = MemoryTimelineCache()
+                val cache = InMemoryTimelineCache()
                 val posts = listOf("10", "11", "12").map { StatusEntity(it, "fixture", null).toStatus() }
                 cache.update(feed) { it.copy(timeline = it.timeline.copy(posts = posts)) }
                 val repo = timeline(server.localOrigin, cache)
@@ -135,7 +134,7 @@ class WeiboRepositoryTest {
         runBlocking {
             MockWebServer().use { server ->
                 server.enqueue(MockResponse().setBody("""{"data":{"statuses":[{"id":10}],"max_id":"token"}}"""))
-                val cache = MemoryTimelineCache()
+                val cache = InMemoryTimelineCache()
                 val old = StatusEntity("10", "旧缓存", null).toStatus()
                 cache.update("friends") { it.copy(timeline = it.timeline.copy(posts = listOf(old))) }
                 val repo = timeline(server.localOrigin, cache)
@@ -206,7 +205,7 @@ class WeiboRepositoryTest {
                         return MockResponse().setResponseCode(503)
                     }
                 }
-            val repo = timeline(server.localOrigin, MemoryTimelineCache())
+            val repo = timeline(server.localOrigin, InMemoryTimelineCache())
             val executor = Executors.newSingleThreadExecutor()
             val singleThread = executor.asCoroutineDispatcher()
             try {
@@ -234,28 +233,79 @@ internal fun openFixtures(): LoopbackFixtureServer {
 
 internal val MockWebServer.localOrigin: String get() = "http://127.0.0.1:$port"
 
-private class MemoryTimelineCache : TimelineCache {
-    var writes = 0
-        private set
-
-    private val snapshots = MutableStateFlow(emptyMap<String, FeedSnapshot>())
-
-    override fun observe(feedKey: String) = snapshots.map { it[feedKey] ?: FeedSnapshot() }
-
-    override suspend fun read(feedKey: String): FeedSnapshot = snapshots.value[feedKey] ?: FeedSnapshot()
-
-    suspend fun gaps(feedKey: String = "home") = read(feedKey).timeline.gaps
-
-    override suspend fun update(
-        feedKey: String,
-        transform: (FeedSnapshot) -> FeedSnapshot,
-    ) {
-        writes++
-        snapshots.update { it + (feedKey to transform(it[feedKey] ?: FeedSnapshot())) }
-    }
-}
-
 class TimelineBatchTest {
+    @Test
+    fun exhaustedCap() = verifyCap(null)
+
+    @Test
+    fun duplicateCap() = verifyCap("12")
+
+    @Test
+    fun canonicalDuplicateCap() = verifyCap("0012")
+
+    @Test
+    fun freshCap() = verifyCap("13")
+
+    private fun verifyCap(next: String?) =
+        runBlocking {
+            val sample = requireNotNull(WeiboPayloads().status(Json.parseToJsonElement("""{"id":1}""")))
+            for (size in listOf(499, 500, 501)) {
+                for (boundary in listOf("1", "100")) {
+                    val rows = List(size) { sample.copy(id = (100 + it).toString()) }
+                    val result =
+                        TimelineBatchPolicy(maxPages = 1, paceMs = 0).collect(
+                            emptyList(),
+                            boundary,
+                            "12",
+                            WeiboResult.Success(FeedPage(rows, next)),
+                        ) { error("unexpected fetch $it") } as WeiboResult.Success
+                    val expected = if (size > 500) "12" else next?.takeIf { it == "13" }
+                    assertEquals("$size boundary=$boundary", expected, result.value.nextCursor)
+                    assertEquals(minOf(size, 500), result.value.posts.size)
+                    val limited = size == 499 && boundary == "1" && next == "13"
+                    assertEquals(if (limited) unrecognizedResponse() else null, result.value.continuationFailure)
+                }
+            }
+        }
+
+    @Test
+    fun splitInitialPageUsesLastAcceptedIdEvenWithoutContinuation() =
+        runBlocking {
+            val sample = requireNotNull(WeiboPayloads().status(Json.parseToJsonElement("""{"id":1}""")))
+            val rows = List(501) { sample.copy(id = (100 + it).toString()) }
+            val result =
+                TimelineBatchPolicy(paceMs = 0).collect(
+                    emptyList(),
+                    "1",
+                    null,
+                    WeiboResult.Success(FeedPage(rows, null)),
+                ) { error("unexpected fetch $it") } as WeiboResult.Success
+            assertEquals("101", result.value.nextCursor)
+            assertEquals((600 downTo 101).map(Int::toString), result.value.posts.map(Status::id))
+        }
+
+    @Test
+    fun duplicateLoadMoreStops() =
+        runBlocking {
+            for (next in listOf("12", "0012")) {
+                MockWebServer().use { server ->
+                    server.enqueue(page(20..20, "12"))
+                    server.enqueue(page(10..10, next))
+                    server.enqueue(MockResponse().setResponseCode(503))
+                    val repo = timeline(server.localOrigin, InMemoryTimelineCache())
+                    repo.refresh("home")
+                    assertEquals("12", repo.observeFeed("home").first().nextCursor)
+                    val loaded = repo.loadMore("home") as WeiboResult.Success
+                    server.takeRequest()
+                    assertEquals("12", server.takeRequest().requestUrl?.queryParameter("max_id"))
+                    assertNull(repo.observeFeed("home").first().nextCursor)
+                    assertNull(loaded.value.nextCursor)
+                    repo.loadMore("home")
+                    assertEquals(2, server.requestCount)
+                }
+            }
+        }
+
     @Test
     fun coldStartStopsAtOnePageThenBothOrdersCommitOnlyOnceThroughOverlap() =
         runBlocking {
@@ -265,7 +315,7 @@ class TimelineBatchTest {
                     server.enqueue(page(16 downTo 15, "a"))
                     server.enqueue(page(15 downTo 13, "b"))
                     server.enqueue(page(12 downTo 10, "old"))
-                    val cache = MemoryTimelineCache()
+                    val cache = InMemoryTimelineCache()
                     val repo = timeline(server.localOrigin, cache)
                     repo.setFeedPreferences("home", FeedPreferences(order))
                     repo.refresh("home")
@@ -294,7 +344,7 @@ class TimelineBatchTest {
                 server.enqueue(page(712 downTo 410, "next"))
                 server.enqueue(page(409 downTo 11, "last"))
                 server.enqueue(page(10 downTo 1, "0"))
-                val cache = MemoryTimelineCache()
+                val cache = InMemoryTimelineCache()
                 val repo = timeline(server.localOrigin, cache)
                 repo.refresh("home")
                 repo.refresh("home")
@@ -329,7 +379,7 @@ class TimelineBatchTest {
                 server.enqueue(page(5 downTo 4, "b"))
                 server.enqueue(MockResponse().setResponseCode(503))
                 server.enqueue(page(3 downTo 1, "0"))
-                val cache = MemoryTimelineCache()
+                val cache = InMemoryTimelineCache()
                 val repo = timeline(server.localOrigin, cache)
                 repo.refresh("home")
                 val partial = repo.refresh("home") as WeiboResult.Success
@@ -357,7 +407,7 @@ class TimelineBatchTest {
                     server.enqueue(page(1..1, "tail"))
                     server.enqueue(page(9 downTo 8, "a"))
                     server.enqueue(MockResponse().setResponseCode(code))
-                    val cache = MemoryTimelineCache()
+                    val cache = InMemoryTimelineCache()
                     val repo = timeline(server.localOrigin, cache)
                     val group = FeedGroup("demo", "测试组")
                     repo.refresh("group:demo", group)
@@ -382,7 +432,7 @@ class TimelineBatchTest {
                 server.enqueue(page(IntRange.EMPTY, "b"))
                 server.enqueue(page(IntRange.EMPTY, "c"))
                 server.enqueue(MockResponse().setResponseCode(503))
-                val cache = MemoryTimelineCache()
+                val cache = InMemoryTimelineCache()
                 val repo = timeline(server.localOrigin, cache, TimelineBatchPolicy(maxPages = 2, paceMs = 0))
                 repo.refresh("home")
                 val result = repo.refresh("home") as WeiboResult.Success
@@ -407,7 +457,7 @@ class TimelineBatchTest {
                 server.enqueue(page(4..4, "b"))
                 server.enqueue(page(4..4, "a"))
                 server.enqueue(page(9..9, "0"))
-                val cache = MemoryTimelineCache()
+                val cache = InMemoryTimelineCache()
                 val repo = timeline(server.localOrigin, cache)
                 assertTrue(repo.refresh("home") is WeiboResult.Failure)
                 assertEquals(0, cache.writes)

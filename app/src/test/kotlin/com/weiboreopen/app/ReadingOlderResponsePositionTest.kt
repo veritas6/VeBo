@@ -69,7 +69,7 @@ class ReadingOlderResponsePositionTest {
         val source = requireNotNull(model.source.value)
         val state = model.state.value
         compose.setContent { MaterialTheme { WeiboApp(model, source, state) } }
-        awaitText("时序样本21，09:21，独立短帖。")
+        compose.awaitText("时序样本21，09:21，独立短帖。", timeoutMillis = 8_000)
         runBlocking {
             source.repository.setFeedPreferences(HOME_FEED, FeedPreferences(FeedSortOrder.OldestFirst))
         }
@@ -95,7 +95,7 @@ class ReadingOlderResponsePositionTest {
 
     private fun verifyInsertion(drag: Boolean) {
         list.performScrollToIndex(if (drag) 4 else 0)
-        awaitText(if (drag) "时序样本04，09:04，独立短帖。" else "时序样本01，09:01，独立短帖。")
+        compose.awaitText(if (drag) "时序样本04，09:04，独立短帖。" else "时序样本01，09:01，独立短帖。", timeoutMillis = 8_000)
         val before = stableGeometry()
         val requestsBefore = requests()
         println("older page drag=$drag pre-action events=${events()}")
@@ -139,8 +139,8 @@ class ReadingOlderResponsePositionTest {
         assertPosition(before, settled, comparePosition = !drag)
         assertPosition(settled, committed, comparePosition = true)
         list.performScrollToIndex(0)
-        awaitText("时序旧页，08:58，更早二。")
-        awaitText("时序旧页，08:59，更早一。")
+        compose.awaitText("时序旧页，08:58，更早二。", timeoutMillis = 8_000)
+        compose.awaitText("时序旧页，08:59，更早一。", timeoutMillis = 8_000)
     }
 
     private data class Geometry(
@@ -195,15 +195,6 @@ class ReadingOlderResponsePositionTest {
             }
         }
         if (comparePosition) assertTrue(after.bodies.keys.containsAll(before.bodies.keys))
-    }
-
-    private fun awaitText(
-        label: String,
-        substring: Boolean = false,
-    ) {
-        compose.waitUntil(8_000) {
-            compose.onAllNodes(hasText(label, substring = substring)).fetchSemanticsNodes().isNotEmpty()
-        }
     }
 
     private fun events(): List<String> = ShadowLog.getLogsForTag("WeiboFixture").map { it.msg }

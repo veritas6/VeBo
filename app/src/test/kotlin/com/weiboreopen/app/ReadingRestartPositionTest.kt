@@ -50,18 +50,18 @@ class ReadingRestartPositionTest {
     fun fullFirstReversePostAndBottomHintSurviveDiskReopen() =
         withPersistentApp {
             start()
-            awaitText("时序样本21，09:21，独立短帖。")
+            compose.awaitText("时序样本21，09:21，独立短帖。", timeoutMillis = 8_000, settle = true)
             switchToReverse()
             list.performScrollToIndex(0)
-            awaitText(firstBody)
-            awaitText(refreshHint)
+            compose.awaitText(firstBody, timeoutMillis = 8_000, settle = true)
+            compose.awaitText(refreshHint, timeoutMillis = 8_000, settle = true)
             val initial = positions()
             val saved = awaitAnchor("8701") { it.anchorOffsetPx < 0 }
             println("reverse restart before=$initial anchor=$saved")
             stop()
             start()
-            awaitText("全部关注 ▾")
-            awaitText(firstBody)
+            compose.awaitText("全部关注 ▾", timeoutMillis = 8_000, settle = true)
+            compose.awaitText(firstBody, timeoutMillis = 8_000, settle = true)
             val body =
                 compose
                     .onNodeWithText(firstBody)
@@ -77,10 +77,10 @@ class ReadingRestartPositionTest {
     fun cachedReversePostSurvivesClosedFixtureAndRestoredServer() =
         withPersistentApp {
             start()
-            awaitText("时序样本21，09:21，独立短帖。")
+            compose.awaitText("时序样本21，09:21，独立短帖。", timeoutMillis = 8_000, settle = true)
             switchToReverse()
             list.performScrollToIndex(0)
-            awaitText(firstBody)
+            compose.awaitText(firstBody, timeoutMillis = 8_000, settle = true)
             val before = positions()
             val saved = awaitAnchor("8701") { it.anchorOffsetPx < 0 }
             val seeded = requireNotNull(active.value?.source?.value)
@@ -88,7 +88,7 @@ class ReadingRestartPositionTest {
             assertTrue(rows.isNotEmpty())
             stop()
             start("offline-source")
-            awaitText(firstBody)
+            compose.awaitText(firstBody, timeoutMillis = 8_000, settle = true)
             assertEquals(before.first, positions().first, 2f)
             val offline = requireNotNull(active.value?.source?.value)
             assertTrue(runBlocking { offline.repository.refresh(HOME_FEED) } !is WeiboResult.Success)
@@ -97,7 +97,7 @@ class ReadingRestartPositionTest {
             assertEquals(saved.anchorOffsetPx, readAnchor()?.anchorOffsetPx)
             stop()
             start()
-            awaitText(firstBody)
+            compose.awaitText(firstBody, timeoutMillis = 8_000, settle = true)
             val recovered = requireNotNull(active.value?.source?.value)
             assertEquals(offline.accountScope, recovered.accountScope)
             assertEquals(rows, runBlocking { recovered.database.feed().readFeed(HOME_FEED) })
@@ -114,10 +114,10 @@ class ReadingRestartPositionTest {
     fun negativeOffsetClampsAtBottom() =
         withPersistentApp {
             start()
-            awaitText("时序样本21，09:21，独立短帖。")
+            compose.awaitText("时序样本21，09:21，独立短帖。", timeoutMillis = 8_000, settle = true)
             switchToReverse()
             list.performScrollToIndex(0)
-            awaitText(refreshHint)
+            compose.awaitText(refreshHint, timeoutMillis = 8_000, settle = true)
             val original = positions()
             val saved = awaitAnchor("8701") { it.anchorOffsetPx < 0 }
             val app = RuntimeEnvironment.getApplication()
@@ -159,8 +159,8 @@ class ReadingRestartPositionTest {
                 database.close()
             }
             start()
-            awaitText(firstBody)
-            awaitText(refreshHint)
+            compose.awaitText(firstBody, timeoutMillis = 8_000, settle = true)
+            compose.awaitText(refreshHint, timeoutMillis = 8_000, settle = true)
             assertEquals(original.first, positions().first, 2f)
             assertEquals(original.second, positions().second, 2f)
             awaitAnchor("8701") { it.anchorOffsetPx == saved.anchorOffsetPx }
@@ -169,13 +169,13 @@ class ReadingRestartPositionTest {
     private fun verifyMiddleRestart(reverse: Boolean) =
         withPersistentApp {
             start()
-            awaitText("时序样本21，09:21，独立短帖。")
+            compose.awaitText("时序样本21，09:21，独立短帖。", timeoutMillis = 8_000, settle = true)
             if (reverse) {
                 switchToReverse()
             }
             list.performScrollToIndex(if (reverse) 11 else 10)
             val body = "时序样本11，09:11，中段阅读锚帖。"
-            awaitText(body)
+            compose.awaitText(body, timeoutMillis = 8_000, settle = true)
             list.performSemanticsAction(SemanticsActions.ScrollBy) { action ->
                 assertTrue(action(0f, if (reverse) -41f else 41f))
             }
@@ -189,7 +189,7 @@ class ReadingRestartPositionTest {
                     .boundsInRoot.center.y
             stop()
             start()
-            awaitText("全部关注 ▾")
+            compose.awaitText("全部关注 ▾", timeoutMillis = 8_000, settle = true)
             compose.waitUntil(8_000) {
                 compose.onAllNodes(hasText(savedLabel, substring = true)).fetchSemanticsNodes().isNotEmpty()
             }
@@ -306,10 +306,5 @@ class ReadingRestartPositionTest {
             readAnchor()?.let { (id == null || it.anchorStatusId == id) && valid(it) } == true
         }
         return requireNotNull(readAnchor())
-    }
-
-    private fun awaitText(text: String) {
-        compose.waitUntil(8_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
-        compose.waitForIdle()
     }
 }

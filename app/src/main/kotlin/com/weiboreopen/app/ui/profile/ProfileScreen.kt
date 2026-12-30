@@ -223,7 +223,8 @@ private fun ProfileTimeline(
             albumRows(pictures, onAction, imageLoader)
             timelineFooter(
                 tab,
-                timeline.copy(items = if (pictures.isEmpty()) emptyList() else timeline.items),
+                timeline,
+                empty = pictures.isEmpty(),
                 onAction,
             )
         } else {
@@ -250,7 +251,8 @@ private fun ProfileTimeline(
                     onAction,
                 )
             } else {
-                timelineFooter(tab, timeline.copy(loading = timeline.loading || preparing), onAction)
+                val page = timeline.copy(loading = timeline.loading || preparing)
+                timelineFooter(tab, page, empty = cards.isEmpty(), onAction)
             }
         }
     }
@@ -492,19 +494,20 @@ private fun SearchPageFooter(
 private fun LazyListScope.timelineFooter(
     tab: ProfileTab,
     timeline: ProfileTimelineUiState,
+    empty: Boolean,
     onAction: (ProfileAction) -> Unit,
 ) {
     when {
         timeline.loading ->
-            item(key = "timeline-loading", contentType = "loading") {
+            trailingFooterItem("timeline-loading", empty = empty, contentType = "loading") {
                 WeiboLoadingSkeleton(label = "正在加载${tab.label}")
             }
         timeline.error != null ->
-            item(key = "timeline-error", contentType = "feedback") {
+            trailingFooterItem("timeline-error", empty = empty) {
                 WeiboErrorState(timeline.error, onRetry = { onAction(ProfileAction.RetryTimeline(tab)) })
             }
         timeline.hasMore ->
-            item(key = "timeline-more", contentType = "more") {
+            trailingFooterItem("timeline-more", empty = empty, contentType = "more") {
                 Box(
                     Modifier.fillMaxWidth().padding(WeiboSpacing.large),
                     contentAlignment = Alignment.Center,
@@ -516,8 +519,8 @@ private fun LazyListScope.timelineFooter(
                     )
                 }
             }
-        timeline.items.isEmpty() ->
-            item(key = "timeline-empty", contentType = "feedback") {
+        empty ->
+            trailingFooterItem("timeline-empty", empty = empty) {
                 val message =
                     when (tab) {
                         ProfileTab.Posts -> "这里还没有微博。"

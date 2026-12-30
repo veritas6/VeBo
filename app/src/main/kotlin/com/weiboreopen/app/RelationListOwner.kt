@@ -20,11 +20,11 @@ internal class RelationListOwner(
         private set
     var error by mutableStateOf<String?>(null)
         private set
-    var nextPage by mutableStateOf<Int?>(1)
-        private set
+    private val pages = PageState()
+    private val pageLoad = LoadSlot()
+    val nextPage get() = if (pages.loaded) pages.nextPage else 1
     var refreshRequired by mutableStateOf(false)
         private set
-    private var loaded = false
     private var prefixDirty = false
     private var boundaryStart: Int? = null
     private var membershipRevision = 0
@@ -32,12 +32,13 @@ internal class RelationListOwner(
     private val followsDuringRead = mutableMapOf<String, Boolean>()
 
     fun ensureLoaded() {
-        if (!loaded && error == null) loadNext()
+        if (!pages.loaded && error == null) loadNext()
     }
 
     fun loadNext() {
         if (refreshRequired) return
-        requestPage(nextPage ?: return, prefixDirty)
+        val page = pages.retryOrNext() ?: return
+        requestPage(page, prefixDirty && page > 1)
     }
 
     fun refresh() = requestPage(1, false)
@@ -52,25 +53,28 @@ internal class RelationListOwner(
         val start = boundaryStart
         loading = true
         error = null
-        app.scope.launch {
-            try {
-                val result = if (rebase) readBoundary(page, previous, start) else readWindow(page, previous)
-                if (revision != membershipRevision) return@launch
-                when (result) {
-                    null -> refreshRequired = true
-                    is WeiboResult.Success -> {
-                        users = mergeConfirmedFollows(result.value.users)
-                        nextPage = result.value.nextPage
-                        boundaryStart = result.value.boundaryStart
-                        loaded = true
-                        prefixDirty = false
-                        refreshRequired = false
-                    }
-                    is WeiboResult.Failure -> error = "暂时无法读取用户列表"
-                }
-            } finally {
+        pageLoad.launchIn(
+            app.scope,
+            fetch = { if (rebase) readBoundary(page, previous, start) else readWindow(page, previous) },
+            finish = {
                 followsDuringRead.clear()
                 loading = false
+            },
+        ) { result ->
+            if (revision != membershipRevision) return@launchIn
+            when (result) {
+                null -> refreshRequired = true
+                is WeiboResult.Success -> {
+                    users = mergeConfirmedFollows(result.value.users)
+                    pages.onSuccess(result.value.nextPage)
+                    boundaryStart = result.value.boundaryStart
+                    prefixDirty = false
+                    refreshRequired = false
+                }
+                is WeiboResult.Failure -> {
+                    pages.onFailure(page)
+                    error = "暂时无法读取用户列表"
+                }
             }
         }
     }
@@ -193,7 +197,7 @@ internal class RelationListOwner(
         follow: Boolean,
     ) {
         membershipRevision++
-        if (loaded) {
+        if (pages.loaded) {
             val knownRemoval = !follow && users.any { it.id == uid }
             val safeBoundary = boundaryStart != null && !prefixDirty && !refreshRequired
             if (knownRemoval && nextPage != null && safeBoundary) {

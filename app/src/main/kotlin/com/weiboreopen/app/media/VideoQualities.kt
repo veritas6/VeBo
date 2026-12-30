@@ -66,9 +66,11 @@ internal class VideoQualities(
         verified = verified.filterNot { it.url == source.url }
     }
 
-    fun audioFor(source: Playback): String? =
+    fun audioFor(source: Playback): String? = audioTrack(source)?.url
+
+    fun audioTrack(source: Playback): Playback? =
         if (source.url in silent) {
-            lastAudible?.url ?: verified.firstOrNull { it.url !in silent }?.url
+            lastAudible ?: verified.firstOrNull { it.url !in silent }
         } else {
             null
         }

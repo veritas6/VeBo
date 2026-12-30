@@ -43,7 +43,24 @@ val testGuardrails by tasks.registering(Exec::class) {
     commandLine(providers.environmentVariable("PYTHON").getOrElse("python"), "-B", "-m", "unittest", "discover", "-s", "scripts", "-p", "test_check_guardrails.py")
 }
 
+val pbtCaseSeed = providers.environmentVariable("VEBO_PBT_CASE_SEED")
+subprojects {
+    tasks.withType<Test>().configureEach {
+        inputs.property("pbtCaseSeed", pbtCaseSeed.orElse(""))
+    }
+}
+
+val checkNoPbtSeedReplay by tasks.registering {
+    group = "verification"
+    doLast {
+        check(pbtCaseSeed.orNull.isNullOrBlank()) {
+            "Unset VEBO_PBT_CASE_SEED before verifyGate. Use :core:testDebugUnitTest or :app:testDebugUnitTest for replay."
+        }
+    }
+}
+
 tasks.register("verifyGate") {
+    dependsOn(checkNoPbtSeedReplay)
     group = "verification"
     dependsOn(checkGuardrails, testGuardrails, ":app:assembleDebug", ":baselineprofile:ktlintCheck", ":baselineprofile:detekt")
     for (module in listOf("app", "core")) {
@@ -56,7 +73,12 @@ val testUiJourneyHarness by tasks.registering(Exec::class) {
     commandLine(providers.environmentVariable("PYTHON").getOrElse("python"), "-B", "-m", "unittest", "discover", "-s", "scripts", "-p", "test_verify_ui_journeys.py")
 }
 
-tasks.named("verifyGate") { dependsOn(testUiJourneyHarness) }
+val testEmulatorMatrixHarness by tasks.registering(Exec::class) {
+    group = "verification"
+    commandLine(providers.environmentVariable("PYTHON").getOrElse("python"), "-B", "-m", "unittest", "discover", "-s", "scripts", "-p", "test_verify_emulator_matrix.py")
+}
+
+tasks.named("verifyGate") { dependsOn(testUiJourneyHarness, testEmulatorMatrixHarness) }
 
 tasks.register<Exec>("verifyUiJourneys") {
     group = "verification"

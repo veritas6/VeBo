@@ -26,7 +26,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -195,7 +194,7 @@ class DetailPaginationPositionTest {
         val owner = workspace.detailPages.values.single()
         val floor = runBlocking { owner.comments.first().toDetailCommentItem(emptyMap()) }
         compose.runOnIdle { owner.commentActions().onOpenFloor(floor) }
-        awaitText("评论回复")
+        compose.awaitText("评论回复")
         val pictures = listOf(PostMedia.Picture("file:///synthetic-floor.jpg", null, null))
         compose.runOnIdle { workspace.media = MediaPage.Images(pictures, 0) }
         compose.onNodeWithText("评论回复").assertExists()
@@ -233,7 +232,7 @@ class DetailPaginationPositionTest {
         val listNode = compose.onNode(verticalList)
         listNode.performScrollToIndex(compose.runOnIdle { list.layoutInfo.totalItemsCount - 1 })
         compose.onNodeWithText("加载更多").performClick()
-        awaitText("重试")
+        compose.awaitText("重试")
 
         val retry = compose.onNodeWithText("重试")
         assertEquals(retry.getUnclippedBoundsInRoot(), retry.getBoundsInRoot())
@@ -617,10 +616,10 @@ class DetailPaginationPositionTest {
         val before = target.fetchSemanticsNode().boundsInRoot.top
         target.performClick()
         compose.waitUntil(5_000) { (pages.value.lastOrNull() as? AppPage.Detail)?.post?.id == "8414" }
-        awaitText("详情转发正文14")
+        compose.awaitText("详情转发正文14")
         assertNotEquals("1005", (pages.value.last() as AppPage.Detail).post.id)
         compose.runOnIdle { back() }
-        awaitText("详情转发正文14")
+        compose.awaitText("详情转发正文14")
         assertEquals(before, target.fetchSemanticsNode().boundsInRoot.top, 2f)
         assertEquals("1005", (pages.value.last() as AppPage.Detail).post.id)
     }
@@ -636,10 +635,10 @@ class DetailPaginationPositionTest {
         val before = target.fetchSemanticsNode().boundsInRoot.top
         target.performClick()
         compose.waitUntil(5_000) { pages.value.lastOrNull() == AppPage.Profile(uid) }
-        awaitText("用户主页")
-        awaitText(label)
+        compose.awaitText("用户主页")
+        compose.awaitText(label)
         compose.runOnIdle { back() }
-        awaitText(label)
+        compose.awaitText(label)
         assertEquals(before, target.fetchSemanticsNode().boundsInRoot.top, 2f)
         assertEquals("1005", (pages.value.last() as AppPage.Detail).post.id)
     }
@@ -678,7 +677,7 @@ class DetailPaginationPositionTest {
                 }
             }
         }
-        awaitText("微博正文")
+        compose.awaitText("微博正文")
     }
 
     private fun openSecondPage(
@@ -690,7 +689,7 @@ class DetailPaginationPositionTest {
         scrollToLoaded("加载更多")
         compose.onNodeWithText("加载更多").performClick()
         scrollToLoaded(target)
-        awaitText(target)
+        compose.awaitText(target)
         compose.onNodeWithText("加载更多").assertDoesNotExist()
     }
 
@@ -698,18 +697,10 @@ class DetailPaginationPositionTest {
         val verticalList =
             hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
         try {
-            compose.waitUntil(5_000) {
-                runCatching {
-                    compose.onNode(verticalList).performScrollToNode(hasText(label, substring = true))
-                }.isSuccess
-            }
+            compose.awaitScrollTo(verticalList, label)
         } catch (failure: AssertionError) {
             throw AssertionError("Could not locate $label:\n${compose.onRoot().printToString()}", failure)
         }
-    }
-
-    private fun awaitText(label: String) {
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText(label)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun back() {

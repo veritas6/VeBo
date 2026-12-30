@@ -198,7 +198,7 @@ private fun LazyListScope.hotTopics(
                 )
             }
             if (state.hotError != null) {
-                item(key = "hot-feedback", contentType = "feedback") {
+                trailingFooterItem("hot-feedback", empty = state.hotTopics.isEmpty()) {
                     WeiboErrorState(state.hotError, onRetry = onRefresh)
                 }
             }

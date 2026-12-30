@@ -68,25 +68,25 @@ class NotificationTargetNavigationTest {
     @Test
     fun malformedCommentsDoNotPreventHealthyLikesNavigation() {
         start("notifications-mixed")
-        awaitText("暂时无法读取消息")
+        compose.awaitText("暂时无法读取消息", timeoutMillis = 8_000)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNode(hasText("赞", substring = true) and hasClickAction()).performClick()
-        awaitText("点赞分页样本1")
-        awaitText("点赞分页样本2")
+        compose.awaitText("点赞分页样本1", timeoutMillis = 8_000)
+        compose.awaitText("点赞分页样本2", timeoutMillis = 8_000)
         val position = rowTop("点赞分页样本2")
         openTarget(1, "一段长文的开头")
-        awaitText("点赞分页样本2")
+        compose.awaitText("点赞分页样本2", timeoutMillis = 8_000)
         assertEquals(position, rowTop("点赞分页样本2"), 2f)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNode(hasText("评论", substring = true) and hasClickAction()).performClick()
-        awaitText("暂时无法读取消息")
+        compose.awaitText("暂时无法读取消息", timeoutMillis = 8_000)
     }
 
     @Test
     fun missingAndBlankExcerptsOpenTheirOwnStatusAndReturnToSameRows() {
         start("notifications-target-entry")
-        awaitText("无摘要通知甲")
-        awaitText("空摘要通知乙")
+        compose.awaitText("无摘要通知甲", timeoutMillis = 8_000)
+        compose.awaitText("空摘要通知乙", timeoutMillis = 8_000)
         val before = requests()
         openTarget(0, "两段 AVC 测试画面")
         assertOriginalRows(before)
@@ -97,23 +97,23 @@ class NotificationTargetNavigationTest {
     @Test
     fun authorEntryStillOpensCorrectProfile() {
         start("notifications-target-entry")
-        awaitText("无摘要通知甲")
-        awaitText("空摘要通知乙")
+        compose.awaitText("无摘要通知甲", timeoutMillis = 8_000)
+        compose.awaitText("空摘要通知乙", timeoutMillis = 8_000)
         val before = requests()
         assertEquals(1, before.size)
         val api = requireNotNull(model.source.value).api
         assertEquals("6005", runBlocking { (api.currentUserId() as WeiboResult.Success).value })
         val position = rowTop("无摘要通知甲")
         compose.onNodeWithText("通知作者甲").performClick()
-        awaitText("离线影像笔记")
-        awaitText("合成用户，用于离线验收。")
+        compose.awaitText("离线影像笔记", timeoutMillis = 8_000)
+        compose.awaitText("合成用户，用于离线验收。", timeoutMillis = 8_000)
         compose.onNodeWithText("微博正文").assertDoesNotExist()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertOriginalRows(before)
         assertEquals(position, rowTop("无摘要通知甲"), 2f)
         compose.onNodeWithText("合成用户，用于离线验收。").assertDoesNotExist()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        awaitText("私信", substring = true)
+        compose.awaitText("私信", substring = true, timeoutMillis = 8_000)
         compose.onNodeWithText("无摘要通知甲").assertDoesNotExist()
         assertEquals(before, requests())
     }
@@ -121,11 +121,11 @@ class NotificationTargetNavigationTest {
     @Test
     fun otherAuthorReturnRetainsQueryAndScrolledPosition() {
         start("notifications-author-return")
-        awaitText("回返定位样本", substring = true)
+        compose.awaitText("回返定位样本", substring = true, timeoutMillis = 8_000)
         val verticalList =
             hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
         compose.onNode(verticalList).performScrollToIndex(0)
-        awaitText("回返定位样本1")
+        compose.awaitText("回返定位样本1", timeoutMillis = 8_000)
         val before = requests()
         assertEquals(1, before.size)
         compose.onNodeWithContentDescription("搜索").performClick()
@@ -135,9 +135,9 @@ class NotificationTargetNavigationTest {
         target.assertExists()
         val y = target.fetchSemanticsNode().boundsInRoot.top
         compose.onNodeWithText("回返作者9").performClick()
-        awaitText("离线编辑部")
+        compose.awaitText("离线编辑部", timeoutMillis = 8_000)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        awaitText("回返定位样本9")
+        compose.awaitText("回返定位样本9", timeoutMillis = 8_000)
         compose.onNodeWithText("回返定位").assertExists()
         assertEquals(y, target.fetchSemanticsNode().boundsInRoot.top, 2f)
         assertEquals(before, requests())
@@ -146,13 +146,13 @@ class NotificationTargetNavigationTest {
     @Test
     fun lastMutedNotificationRestoresNormalListWithoutReloading() {
         start("notifications-target-entry")
-        awaitText("无摘要通知甲")
+        compose.awaitText("无摘要通知甲", timeoutMillis = 8_000)
         val before = requests()
         muteTarget(0, "两段 AVC 测试画面")
-        awaitText("空摘要通知乙")
+        compose.awaitText("空摘要通知乙", timeoutMillis = 8_000)
         compose.onNodeWithText("无摘要通知甲").assertDoesNotExist()
         compose.onNodeWithContentDescription("筛选").performClick()
-        awaitText("无摘要通知甲")
+        compose.awaitText("无摘要通知甲", timeoutMillis = 8_000)
         compose.onNodeWithText("恢复此微博消息").performClick()
         assertNormalNotifications(before)
     }
@@ -160,15 +160,15 @@ class NotificationTargetNavigationTest {
     @Test
     fun restoringOneOfTwoMutedNotificationsKeepsManagementUntilLastRestored() {
         start("notifications-target-entry")
-        awaitText("无摘要通知甲")
+        compose.awaitText("无摘要通知甲", timeoutMillis = 8_000)
         val before = requests()
         muteTarget(0, "两段 AVC 测试画面")
         muteTarget(0, "一段长文的开头")
         compose.onNodeWithContentDescription("筛选").performClick()
-        awaitText("无摘要通知甲")
-        awaitText("空摘要通知乙")
+        compose.awaitText("无摘要通知甲", timeoutMillis = 8_000)
+        compose.awaitText("空摘要通知乙", timeoutMillis = 8_000)
         compose.onAllNodes(hasText("恢复此微博消息"))[0].performClick()
-        awaitText("空摘要通知乙")
+        compose.awaitText("空摘要通知乙", timeoutMillis = 8_000)
         compose.onNodeWithText("无摘要通知甲").assertDoesNotExist()
         compose.onNodeWithText("已屏蔽的微博消息（本机）").assertExists()
         compose.onNodeWithContentDescription("筛选").assertExists()
@@ -179,21 +179,21 @@ class NotificationTargetNavigationTest {
     @Test
     fun lastMutedNotificationRestoredFromDetailAlsoExitsManagement() {
         start("notifications-target-entry")
-        awaitText("无摘要通知甲")
+        compose.awaitText("无摘要通知甲", timeoutMillis = 8_000)
         val before = requests()
         muteTarget(0, "两段 AVC 测试画面")
-        awaitText("空摘要通知乙")
+        compose.awaitText("空摘要通知乙", timeoutMillis = 8_000)
         compose.onNodeWithContentDescription("筛选").performClick()
-        awaitText("无摘要通知甲")
+        compose.awaitText("无摘要通知甲", timeoutMillis = 8_000)
         compose.onNodeWithText("查看原微博").performClick()
-        awaitText("两段 AVC 测试画面", substring = true)
+        compose.awaitText("两段 AVC 测试画面", substring = true, timeoutMillis = 8_000)
         compose.onNodeWithContentDescription("更多").performClick()
-        awaitText("恢复此微博消息（本机）")
+        compose.awaitText("恢复此微博消息（本机）", timeoutMillis = 8_000)
         compose.onNodeWithText("恢复此微博消息（本机）").performClick()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertNormalNotifications(before)
         muteTarget(0, "两段 AVC 测试画面")
-        awaitText("空摘要通知乙")
+        compose.awaitText("空摘要通知乙", timeoutMillis = 8_000)
         compose.onNodeWithText("无摘要通知甲").assertDoesNotExist()
         compose.onNodeWithText("已屏蔽的微博消息（本机）").assertDoesNotExist()
         assertEquals(before, requests())
@@ -210,9 +210,9 @@ class NotificationTargetNavigationTest {
         body: String,
     ) {
         compose.onAllNodes(hasText("查看原微博") and hasClickAction())[index].performClick()
-        awaitText(body, substring = true)
+        compose.awaitText(body, substring = true, timeoutMillis = 8_000)
         compose.onNodeWithContentDescription("更多").performClick()
-        awaitText("屏蔽此微博消息（本机）")
+        compose.awaitText("屏蔽此微博消息（本机）", timeoutMillis = 8_000)
         compose.onNodeWithText("屏蔽此微博消息（本机）").performClick()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
     }
@@ -226,21 +226,21 @@ class NotificationTargetNavigationTest {
     @Test
     fun existingExcerptRemainsSingleEntryAndAbsentTargetDoesNotOfferAnAction() {
         start("notifications-target-control")
-        awaitText("独立原博摘要甲")
-        awaitText("无目标通知乙")
-        awaitText("空目标通知丙")
+        compose.awaitText("独立原博摘要甲", timeoutMillis = 8_000)
+        compose.awaitText("无目标通知乙", timeoutMillis = 8_000)
+        compose.awaitText("空目标通知丙", timeoutMillis = 8_000)
         compose.onAllNodes(hasText("查看原微博") and hasClickAction()).assertCountEquals(0)
         compose.onAllNodes(hasText("独立原博摘要甲") and hasClickAction()).assertCountEquals(1)
         compose.onAllNodes(hasText("无目标通知乙") and hasClickAction()).assertCountEquals(0)
         compose.onAllNodes(hasText("空目标通知丙") and hasClickAction()).assertCountEquals(0)
         compose.onNodeWithText("独立原博摘要甲").performClick()
-        awaitText("微博正文")
-        awaitText("两段 AVC 测试画面", substring = true)
+        compose.awaitText("微博正文", timeoutMillis = 8_000)
+        compose.awaitText("两段 AVC 测试画面", substring = true, timeoutMillis = 8_000)
         val before = requests()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        awaitText("有摘要通知甲")
-        awaitText("无目标通知乙")
-        awaitText("空目标通知丙")
+        compose.awaitText("有摘要通知甲", timeoutMillis = 8_000)
+        compose.awaitText("无目标通知乙", timeoutMillis = 8_000)
+        compose.awaitText("空目标通知丙", timeoutMillis = 8_000)
         compose.onNodeWithText("微博正文").assertDoesNotExist()
         assertEquals(before, requests())
     }
@@ -250,12 +250,12 @@ class NotificationTargetNavigationTest {
         val statusJob = openHeldStatus()
         val before = requests()
         compose.onNodeWithText("通知作者甲").performClick()
-        awaitText("用户主页")
+        compose.awaitText("用户主页", timeoutMillis = 8_000)
         compose.onNodeWithText("微博正文").assertDoesNotExist()
         releaseStatus()
         awaitStatusJob(statusJob)
         compose.onNodeWithText("微博正文").assertDoesNotExist()
-        awaitText("合成用户，用于离线验收。")
+        compose.awaitText("合成用户，用于离线验收。", timeoutMillis = 8_000)
         compose.waitForIdle()
         compose.onNodeWithText("微博正文").assertDoesNotExist()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -273,7 +273,7 @@ class NotificationTargetNavigationTest {
         println("notification first held:\n${compose.onRoot().printToString()}")
         compose.onNodeWithText("回返定位样本1").assertDoesNotExist()
         releaseStatus("notification_first")
-        awaitText("回返定位样本", substring = true)
+        compose.awaitText("回返定位样本", substring = true, timeoutMillis = 8_000)
         println("notification first released:\n${compose.onRoot().printToString()}")
         compose.onNodeWithText("回返定位样本1").assertIsDisplayed()
         compose.onNodeWithText("查询排除对照").assertDoesNotExist()
@@ -287,8 +287,8 @@ class NotificationTargetNavigationTest {
         releaseStatus()
         awaitStatusJob(statusJob)
         check(!statusJob.isCancelled)
-        awaitText("微博正文")
-        awaitText("两段 AVC 测试画面", substring = true)
+        compose.awaitText("微博正文", timeoutMillis = 8_000)
+        compose.awaitText("两段 AVC 测试画面", substring = true, timeoutMillis = 8_000)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertOriginalRows(before)
     }
@@ -296,22 +296,22 @@ class NotificationTargetNavigationTest {
     @Test
     fun leavingMessageTabDiscardsOldCategorySearch() {
         start("notifications-target-entry")
-        awaitText("无摘要通知甲")
+        compose.awaitText("无摘要通知甲", timeoutMillis = 8_000)
         compose.onNodeWithContentDescription("搜索").performClick()
         compose.onNodeWithText("搜索已加载消息").performTextInput("无摘要通知甲")
         compose.onNodeWithText("空摘要通知乙").assertDoesNotExist()
         compose.onNode(hasText("微博") and hasClickAction()).performClick()
-        awaitText("全部关注 ▾")
+        compose.awaitText("全部关注 ▾", timeoutMillis = 8_000)
         compose.onNode(hasText("消息") and hasClickAction()).performClick()
-        awaitText("合成会话消息")
+        compose.awaitText("合成会话消息", timeoutMillis = 8_000)
         compose.onNodeWithText("搜索已加载消息").assertDoesNotExist()
         compose.onNodeWithText("无摘要通知甲").assertDoesNotExist()
     }
 
     private fun openHeldStatus(): Job {
         start("notifications-target-held", detailPages = true)
-        awaitText("无摘要通知甲")
-        awaitText("空摘要通知乙")
+        compose.awaitText("无摘要通知甲", timeoutMillis = 8_000)
+        compose.awaitText("空摘要通知乙", timeoutMillis = 8_000)
         assertEquals(1, requests().size)
         val root = requireNotNull(requireNotNull(model.source.value).scope.coroutineContext[Job])
         val existing = compose.runOnIdle { root.jobTree().toSet() }
@@ -382,11 +382,11 @@ class NotificationTargetNavigationTest {
         val state = model.state.value
         compose.setContent { MaterialTheme { if (shown.value) WeiboApp(model, source, state) } }
         compose.runOnIdle { shown.value = true }
-        awaitText("全部关注 ▾")
+        compose.awaitText("全部关注 ▾", timeoutMillis = 8_000)
         compose.waitForIdle()
         compose.onNode(hasText("消息") and hasClickAction()).performClick()
-        awaitText("私信")
-        awaitText("评论", substring = true)
+        compose.awaitText("私信", timeoutMillis = 8_000)
+        compose.awaitText("评论", substring = true, timeoutMillis = 8_000)
         compose.onNode(hasText("评论", substring = true) and hasClickAction()).performClick()
     }
 
@@ -397,14 +397,14 @@ class NotificationTargetNavigationTest {
         val buttons = compose.onAllNodes(hasText("查看原微博") and hasClickAction())
         buttons.assertCountEquals(2)
         buttons[index].performClick()
-        awaitText("微博正文")
-        awaitText(body, substring = true)
+        compose.awaitText("微博正文", timeoutMillis = 8_000)
+        compose.awaitText(body, substring = true, timeoutMillis = 8_000)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
     }
 
     private fun assertOriginalRows(before: List<String>) {
-        awaitText("无摘要通知甲")
-        awaitText("空摘要通知乙")
+        compose.awaitText("无摘要通知甲", timeoutMillis = 8_000)
+        compose.awaitText("空摘要通知乙", timeoutMillis = 8_000)
         compose.onNodeWithText("微博正文").assertDoesNotExist()
         compose.onNodeWithText("评论", substring = true).assertExists()
         assertEquals(before, requests())
@@ -415,13 +415,4 @@ class NotificationTargetNavigationTest {
             .getLogsForTag("WeiboFixture")
             .map { it.msg }
             .filter { it.startsWith("notification_page=Comments ") }
-
-    private fun awaitText(
-        label: String,
-        substring: Boolean = false,
-    ) {
-        compose.waitUntil(8_000) {
-            compose.onAllNodes(hasText(label, substring = substring)).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
 }

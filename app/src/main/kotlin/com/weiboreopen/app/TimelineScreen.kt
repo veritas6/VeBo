@@ -81,6 +81,7 @@ import com.weiboreopen.core.engine.FilterDecision
 import com.weiboreopen.core.engine.TimelineEntry
 import com.weiboreopen.core.engine.compareStatusIds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -436,18 +437,23 @@ private class TimelineRequests(
         cancelOrderPosition()
         loadingMore = true
         fillingGapId = gapId
-        scope.launch {
-            try {
-                when (val outcome = repository.fillGap(feedKey, gapId, group)) {
-                    is WeiboResult.Failure -> app.notice("暂时无法补齐，请重试")
-                    is WeiboResult.Success -> reportPartialFailure(outcome.value)
-                }
-            } finally {
+        tailLoad.launchIn(
+            scope,
+            fetch = { repository.fillGap(feedKey, gapId, group) },
+            finish = {
                 fillingGapId = null
                 loadingMore = false
+            },
+        ) { outcome ->
+            when (outcome) {
+                is WeiboResult.Failure -> app.notice("暂时无法补齐，请重试")
+                is WeiboResult.Success -> reportPartialFailure(outcome.value)
             }
         }
     }
+
+    private val tailLoad = LoadSlot()
+    private val refreshLoad = LoadSlot()
 
     private fun reportPartialFailure(page: FeedPage) {
         if (page.continuationFailure != null) app.notice("部分微博未能加载，点击断层可继续补充")
@@ -518,27 +524,27 @@ private class TimelineRequests(
         } else {
             loadingMore = true
         }
-        scope.launch {
-            try {
-                val outcome = operation()
-                if (outcome is WeiboResult.Failure) {
-                    if (refresh) refreshError = true
-                    if (refresh) {
-                        scope.launch {
-                            app.snackbar.currentSnackbarData?.dismiss()
-                            val result = app.snackbar.showSnackbar("暂时无法更新，请重试", actionLabel = "重试")
-                            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) refresh()
-                        }
-                    } else {
-                        app.notice("暂时无法更新，请重试")
+        val slot = if (refresh) refreshLoad else tailLoad
+        slot.launchIn(
+            scope,
+            fetch = operation,
+            finish = { if (refresh) refreshing = false else loadingMore = false },
+        ) { outcome ->
+            if (outcome is WeiboResult.Failure) {
+                if (refresh) refreshError = true
+                if (refresh) {
+                    scope.launch {
+                        app.snackbar.currentSnackbarData?.dismiss()
+                        val result = app.snackbar.showSnackbar("暂时无法更新，请重试", actionLabel = "重试")
+                        if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) refresh()
                     }
-                } else if (outcome is WeiboResult.Success) {
-                    if (refresh) topNewPosts.markFresh()
-                    reportPartialFailure(outcome.value)
-                    onSuccess?.invoke(outcome.value)
+                } else {
+                    app.notice("暂时无法更新，请重试")
                 }
-            } finally {
-                if (refresh) refreshing = false else loadingMore = false
+            } else if (outcome is WeiboResult.Success) {
+                if (refresh) topNewPosts.markFresh()
+                reportPartialFailure(outcome.value)
+                onSuccess?.invoke(outcome.value)
             }
         }
     }
@@ -555,10 +561,12 @@ private class TopNewPostsMonitor(
         private set
     var revealNewestId by mutableStateOf<String?>(null)
         private set
-    private var checking = false
+    private val peekLoad = LoadSlot()
+    private var checking: Job? = null
     private var lastCheckElapsedMs = policy.nowMs()
 
     fun markFresh() {
+        checking?.cancel()
         pending = null
         lastCheckElapsedMs = policy.nowMs()
     }
@@ -571,19 +579,19 @@ private class TopNewPostsMonitor(
     ) {
         val currentNewestId = newestStatusId(snapshot) ?: return
         val now = policy.nowMs()
-        val blocked = !canCheck || checking || pending != null
+        val blocked = !canCheck || checking?.isActive == true || pending != null
         if (blocked || now - lastCheckElapsedMs < policy.cooldownMs) return
-        checking = true
         lastCheckElapsedMs = now
-        scope.launch {
-            try {
-                val result = app.repository.peekLatestPage(group)
-                if (result is WeiboResult.Success) {
-                    val rules = app.repository.observeMuteRules().first()
+        checking =
+            peekLoad.launchIn(
+                scope,
+                fetch = {
+                    val result = app.repository.peekLatestPage(group)
+                    if (result !is WeiboResult.Success) return@launchIn null
                     val filtered =
                         ContentFilterEngine.filterFeed(
                             posts = result.value.posts,
-                            rules = rules,
+                            rules = app.repository.observeMuteRules().first(),
                             hiddenIds = emptySet(),
                             filterAds = snapshot.preferences.filterAds,
                             contentFilter = contentFilter,
@@ -591,14 +599,10 @@ private class TopNewPostsMonitor(
                         )
                     val newer = filtered.visiblePosts.filter { compareStatusIds(it.id, currentNewestId) > 0 }
                     val newestId = newer.maxWithOrNull { left, right -> compareStatusIds(left.id, right.id) }?.id
-                    if (newer.isNotEmpty() && newestId != null) {
-                        pending = PendingNewPosts(result.value, newer.size, newestId)
-                    }
-                }
-            } finally {
-                checking = false
-            }
-        }
+                    newestId?.let { PendingNewPosts(result.value, newer.size, it) }
+                },
+                finish = { checking = null },
+            ) { pending = it }
     }
 
     fun reveal(ready: PendingNewPosts) {

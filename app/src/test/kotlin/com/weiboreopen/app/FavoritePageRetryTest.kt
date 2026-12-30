@@ -31,7 +31,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -131,7 +130,7 @@ class FavoritePageRetryTest {
         check(original.size >= 2) { "NOT_MEASURED: expected two complete first-page bodies, got $original" }
         println("favorite_retry_original=$original")
         compose.onNodeWithText("加载更多").performClick()
-        awaitText("重试")
+        compose.awaitText("重试", substring = true)
         val retry = compose.onNode(hasText("重试") and hasClickAction())
         retry.assertIsDisplayed()
         val button = retry.fetchSemanticsNode()
@@ -229,9 +228,9 @@ class FavoritePageRetryTest {
         val before = row.fetchSemanticsNode().boundsInRoot.top
         row.performClick()
         compose.waitUntil(5_000) { detail.value?.post?.id == FAVORITES.last() }
-        awaitText("微博正文")
+        compose.awaitText("微博正文", substring = true)
         compose.onNodeWithContentDescription("返回").performClick()
-        awaitText(text)
+        compose.awaitText(text, substring = true)
         row.assertIsDisplayed()
         val returned = row.fetchSemanticsNode().boundsInRoot.top
         println("favorite_last_post_return before=$before returned=$returned")
@@ -269,18 +268,8 @@ class FavoritePageRetryTest {
     }
 
     private fun scrollTo(text: String) {
-        compose.waitUntil(5_000) {
-            runCatching {
-                compose.onNode(hasScrollAction()).performScrollToNode(hasText(text, substring = true))
-            }.isSuccess
-        }
-        awaitText(text)
-    }
-
-    private fun awaitText(text: String) {
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
-        }
+        compose.awaitScrollTo(hasScrollAction(), text)
+        compose.awaitText(text, substring = true)
     }
 
     private fun events(): List<String> = ShadowLog.getLogsForTag("WeiboFixture").map { it.msg }

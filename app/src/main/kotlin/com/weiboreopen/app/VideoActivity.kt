@@ -52,6 +52,7 @@ import com.weiboreopen.app.media.VideoPlayerActions
 import com.weiboreopen.core.Playback
 import com.weiboreopen.core.PostMedia
 import com.weiboreopen.core.WeiboResult
+import com.weiboreopen.core.refreshedIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -336,14 +337,13 @@ class VideoActivity : ComponentActivity() {
 
     private suspend fun refreshVideo(
         binding: VideoSession,
-        clip: Int,
+        clip: PostMedia.Video,
     ) = binding.source
         .request {
             (binding.source.repository.detail(binding.route.post.mblogId) as? WeiboResult.Success)
                 ?.value
                 ?.videos
-                ?.filter { it.preferredUrl != null }
-                ?.getOrNull(clip)
+                ?.let(clip::refreshedIn)
         }.takeIf { VideoSessions.owns(binding) }
 
     @Composable

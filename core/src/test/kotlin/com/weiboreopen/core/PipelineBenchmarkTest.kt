@@ -9,13 +9,14 @@ import com.weiboreopen.core.engine.ReverseTimelineEngine
 import com.weiboreopen.core.engine.TimelineEntry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,7 +49,10 @@ class PipelineBenchmarkTest {
         val preParsedTimeline = WeiboJson.parseToJsonElement(timelineJson)
         val parsedFeed = payloads.feed(preParsedTimeline)
         assertEquals(STATUS_BATCH_SIZE, parsedFeed.posts.size)
+        assertEquals(syntheticIds(STATUS_BATCH_SIZE), parsedFeed.posts.map { it.id })
+        assertTrue(parsedFeed.posts.all { "测试正文" in it.text })
         val emojiMap = loadEmojiMap()
+        assertTrue(emojiMap.isNotEmpty())
         val searchHtml = buildSyntheticSearchHtml(SEARCH_CARD_COUNT)
         val searchDoc = Jsoup.parse(searchHtml)
         val fixedNow = Instant.parse("2026-12-19T12:00:00Z")
@@ -66,12 +70,21 @@ class PipelineBenchmarkTest {
             measureFilter("filter_feed_120x600", parsedFeed.posts, LARGE_MUTE_RULE_COUNT, BENCH_ITERS),
             measureReverse(parsedFeed.posts),
             measure("search_html_doc_40", WARMUP_ITERS, BENCH_ITERS) {
-                SearchHtmlParser.parse(searchDoc, 1, fixedNow)?.toString().orEmpty()
+                searchFingerprint(SearchHtmlParser.parse(searchDoc, 1, fixedNow))
             },
             measure("search_html_full_40", WARMUP_ITERS, BENCH_ITERS) {
-                SearchHtmlParser.parse(Jsoup.parse(searchHtml), 1, fixedNow)?.toString().orEmpty()
+                searchFingerprint(SearchHtmlParser.parse(Jsoup.parse(searchHtml), 1, fixedNow))
             },
         )
+    }
+
+    private fun syntheticIds(count: Int) = List(count) { (BASE_SYNTHETIC_ID - it).toString() }
+
+    private fun searchFingerprint(result: JsonObject?): String {
+        val cards = requireNotNull(result).getValue("statuses").jsonArray
+        val ids = cards.map { card -> card.jsonObject.getValue("idstr") }
+        assertEquals(syntheticIds(SEARCH_CARD_COUNT), ids.map { it.jsonPrimitive.content })
+        return result.toString()
     }
 
     private fun loadEmojiMap(): Map<String, Emoji> =
@@ -87,6 +100,9 @@ class PipelineBenchmarkTest {
                 val p2 = payloads.comments(WeiboJson.parseToJsonElement(commentPayloads[1]))
                 val p3 = payloads.replies(WeiboJson.parseToJsonElement(commentPayloads[2]))
                 if (it == 0) {
+                    assertEquals((8501..8522).map(Int::toString), p1.comments.map { it.id })
+                    assertEquals("301", p2.comments.single().id)
+                    assertEquals("401", p3.comments.single().id)
                     sb.append(commentsFingerprint(p1)).append('|')
                     sb.append(commentsFingerprint(p2)).append('|').append(commentsFingerprint(p3))
                 }
@@ -102,7 +118,9 @@ class PipelineBenchmarkTest {
         measure("richtext_precompute_120", WARMUP_ITERS, BENCH_ITERS) {
             val sb = StringBuilder()
             for (post in posts) {
-                for (span in RichText.parse(post.displayText, emojiMap, post.textIsRaw)) {
+                val spans = RichText.parse(post.displayText, emojiMap, post.textIsRaw)
+                assertTrue(spans.any { it is TextSpan.Accent })
+                for (span in spans) {
                     when (span) {
                         is TextSpan.Plain -> sb.append('P').append(span.text.length)
                         is TextSpan.Accent -> sb.append('A').append(span.text).append(span.target.orEmpty())
@@ -117,6 +135,7 @@ class PipelineBenchmarkTest {
         val longUrlText = "see https://weibo.com/test?q=" + "a".repeat(LONG_URL_LEN) + ")".repeat(LONG_URL_PARENS)
         return measure("richtext_long_url_trim_2k", WARMUP_ITERS, BENCH_ITERS) {
             val links = RichText.linksIn(longUrlText)
+            assertEquals(longUrlText.removePrefix("see ").trimEnd(')'), links.single().second)
             "${links.size}|${links.firstOrNull()?.second?.length ?: 0}"
         }
     }
@@ -128,8 +147,16 @@ class PipelineBenchmarkTest {
         iters: Int,
     ): BenchResult {
         val rules = buildRealisticMuteRules(ruleCount)
+        // The first of the 22 cycling templates is an ad. Topic 3 is muted in both rule sets.
+        val expected =
+            syntheticIds(STATUS_BATCH_SIZE).filterIndexed { index, _ ->
+                index % TEMPLATE_COUNT != 0 && index % TOPIC_BUCKETS != TOPIC_MATCH_RULE_IDX
+            }
         return measure(name, WARMUP_ITERS, iters) {
             val result = ContentFilterEngine.filterFeed(posts, rules)
+            assertEquals(expected, result.visiblePosts.map { it.id })
+            assertEquals(6, result.adBlockedCount)
+            assertEquals(12, result.ruleBlockedCount)
             "${result.visiblePosts.size}|${result.adBlockedCount}|${result.ruleBlockedCount}|" +
                 result.visiblePosts.joinToString(",") { it.id }
         }
@@ -144,6 +171,9 @@ class PipelineBenchmarkTest {
             val merged = engine.mergeRefreshPage(largePosts, emptyList(), incomingSlice, null)
             val display = engine.buildDisplayList(merged.posts, merged.gaps, FeedSortOrder.OldestFirst)
             val anchorIdx = engine.resolveAnchorIndex(display, reverseAnchor)
+            assertEquals(LARGE_TIMELINE_SIZE, merged.posts.size)
+            assertEquals(LARGE_TIMELINE_SIZE, display.size)
+            assertEquals(LARGE_TIMELINE_SIZE / 2 - 1, anchorIdx)
             "${merged.posts.size}|${display.size}|$anchorIdx"
         }
     }
@@ -153,9 +183,10 @@ class PipelineBenchmarkTest {
             appendLine("=== PIPELINE_BENCHMARK_SUMMARY ===")
             appendLine("workload | iters | total_ms | avg_ms | alloc_kb_per_iter | fingerprint")
             for (r in allReports) {
+                val allocation = r.allocKbPerIter?.let { "%.1f".format(it) } ?: "N/A"
                 appendLine(
                     "${r.name} | ${r.iterations} | ${"%.2f".format(r.totalMs)} | " +
-                        "${"%.4f".format(r.avgMs)} | ${"%.1f".format(r.allocKbPerIter)} | ${r.fingerprint}",
+                        "${"%.4f".format(r.avgMs)} | $allocation | ${r.fingerprint}",
                 )
             }
             appendLine("=== END_PIPELINE_BENCHMARK_SUMMARY ===")
@@ -178,7 +209,7 @@ class PipelineBenchmarkTest {
             lastStateFingerprint = fp
         }
         val elapsedNs = System.nanoTime() - start
-        val allocBytes = (currentThreadAllocatedBytes() - allocBefore).coerceAtLeast(0L)
+        val allocBytes = allocatedSince(allocBefore)
         assertEquals(LOOPBACK_ITERS * FOUR_OPERATIONS, totalSuccesses)
         assertEquals(LOOPBACK_ITERS * FIVE_STEPS, totalServerRequests)
         return BenchResult(
@@ -186,7 +217,7 @@ class PipelineBenchmarkTest {
             iterations = LOOPBACK_ITERS,
             totalMs = elapsedNs / NANOS_PER_MS,
             avgMs = (elapsedNs / NANOS_PER_MS) / LOOPBACK_ITERS,
-            allocKbPerIter = (allocBytes / BYTES_PER_KB) / LOOPBACK_ITERS,
+            allocKbPerIter = allocBytes?.let { it / BYTES_PER_KB / LOOPBACK_ITERS },
             fingerprint = sha256Short(lastStateFingerprint),
         )
     }
@@ -208,7 +239,7 @@ class PipelineBenchmarkTest {
                 TimelineRepository(
                     api,
                     localPayloads,
-                    BenchTimelineCache(),
+                    InMemoryTimelineCache(),
                     MutableStateFlow(rules),
                     interactions,
                     batchPolicy = TimelineBatchPolicy(paceMs = 0),
@@ -237,6 +268,7 @@ class PipelineBenchmarkTest {
 
     private fun feedFingerprint(page: FeedPage): String =
         buildString {
+            assertEquals(syntheticIds(STATUS_BATCH_SIZE), page.posts.map { it.id })
             append(page.posts.size).append('|').append(page.visiblePosts.size).append('|')
             append(page.nextCursor).append('|').append(page.nextPage).append('|')
             for (p in page.posts) {
@@ -282,8 +314,10 @@ class PipelineBenchmarkTest {
         iterations: Int,
         block: () -> String,
     ): BenchResult {
-        var lastSummary = ""
-        repeat(warmup) { lastSummary = block() }
+        require(warmup > 0)
+        val lastSummary = block()
+        assertTrue(name, lastSummary.isNotBlank())
+        repeat(warmup - 1) { assertEquals(lastSummary, block()) }
         val allocBefore = currentThreadAllocatedBytes()
         val start = System.nanoTime()
         repeat(iterations) {
@@ -291,13 +325,13 @@ class PipelineBenchmarkTest {
             assertEquals(lastSummary, summary)
         }
         val elapsedNs = System.nanoTime() - start
-        val allocBytes = (currentThreadAllocatedBytes() - allocBefore).coerceAtLeast(0L)
+        val allocBytes = allocatedSince(allocBefore)
         return BenchResult(
             name = name,
             iterations = iterations,
             totalMs = elapsedNs / NANOS_PER_MS,
             avgMs = (elapsedNs / NANOS_PER_MS) / iterations,
-            allocKbPerIter = (allocBytes / BYTES_PER_KB) / iterations,
+            allocKbPerIter = allocBytes?.let { it / BYTES_PER_KB / iterations },
             fingerprint = sha256Short(lastSummary),
         )
     }
@@ -321,7 +355,7 @@ class PipelineBenchmarkTest {
                     "<a href=\"https://weibo.com/n/用户$i\" usercard=\"name=用户$i\">@用户$i</a> " +
                         "<a href=\"https://t.cn/A6Pic$i\" data-pid=\"$picPid\">查看图片</a>"
                 val rawText =
-                    "测试正文 #$i #话题${i % TOPIC_BUCKETS}# @用户$i [微笑][doge] " +
+                    "测试正文 $i #话题${i % TOPIC_BUCKETS}# @用户$i [微笑][doge] " +
                         "查看链接 https://t.cn/A6Test$i 附带 $anchorLink"
                 val merged = tpl.toMutableMap()
                 merged["id"] = JsonPrimitive(baseId - i)
@@ -329,7 +363,7 @@ class PipelineBenchmarkTest {
                 merged["mblogid"] = JsonPrimitive("M$id")
                 merged["text"] = JsonPrimitive(rawText)
                 if (i % 2 == 0) {
-                    val rawLine = "测试正文 #$i #话题${i % TOPIC_BUCKETS}# @用户$i [微笑][doge] https://t.cn/A6Test$i"
+                    val rawLine = "测试正文 $i #话题${i % TOPIC_BUCKETS}# @用户$i [微笑][doge] https://t.cn/A6Test$i"
                     merged["text_raw"] = JsonPrimitive(rawLine)
                 } else {
                     merged.remove("text_raw")
@@ -395,16 +429,27 @@ class PipelineBenchmarkTest {
 
     private fun readFixtureText(name: String): String = File("../fixtures/sanitized").resolve(name).readText()
 
-    private fun currentThreadAllocatedBytes(): Long =
-        runCatching {
+    private fun allocatedSince(before: Long?): Long? {
+        if (before == null) return null
+        return currentThreadAllocatedBytes()?.minus(before)?.takeIf { it >= 0 }
+    }
+
+    // Android's compile classpath lacks the host JDK management interfaces.
+    private fun currentThreadAllocatedBytes(): Long? =
+        try {
             val factory = Class.forName("java.lang.management.ManagementFactory")
             val bean = factory.getMethod("getThreadMXBean").invoke(null)
             val iface = Class.forName("com.sun.management.ThreadMXBean")
-            val method = iface.getMethod("getCurrentThreadAllocatedBytes")
-            (method.invoke(bean) as? Long) ?: 0L
-        }.getOrElse {
-            val rt = Runtime.getRuntime()
-            rt.totalMemory() - rt.freeMemory()
+            if (iface.isInstance(bean)) {
+                val bytes = iface.getMethod("getCurrentThreadAllocatedBytes").invoke(bean) as? Long
+                bytes?.takeIf { it >= 0 }
+            } else {
+                null
+            }
+        } catch (_: ReflectiveOperationException) {
+            null
+        } catch (_: SecurityException) {
+            null
         }
 
     private fun sha256Short(text: String): String =
@@ -419,27 +464,12 @@ class PipelineBenchmarkTest {
         val iterations: Int,
         val totalMs: Double,
         val avgMs: Double,
-        val allocKbPerIter: Double,
+        val allocKbPerIter: Double?,
         val fingerprint: String,
     )
 
-    private class BenchTimelineCache : TimelineCache {
-        private val snapshots = MutableStateFlow(emptyMap<String, FeedSnapshot>())
-
-        override fun observe(feedKey: String) = snapshots.map { it[feedKey] ?: FeedSnapshot() }
-
-        override suspend fun read(feedKey: String): FeedSnapshot = snapshots.value[feedKey] ?: FeedSnapshot()
-
-        override suspend fun update(
-            feedKey: String,
-            transform: (FeedSnapshot) -> FeedSnapshot,
-        ) {
-            val current = snapshots.value
-            snapshots.value = current + (feedKey to transform(current[feedKey] ?: FeedSnapshot()))
-        }
-    }
-
     private companion object {
+        const val TEMPLATE_COUNT = 22
         const val STATUS_BATCH_SIZE = 120
         const val MUTE_RULE_COUNT = 60
         const val LARGE_MUTE_RULE_COUNT = 600

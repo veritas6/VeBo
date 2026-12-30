@@ -81,7 +81,7 @@ class RelationPositionTest {
                 }
             }
         }
-        awaitText("关注独有01")
+        compose.awaitText("关注独有01")
         val owner = compose.runOnIdle { workspace.relationLists.getValue(route) }
         val initial = (7101..7110).map(Int::toString)
         assertEquals(initial, compose.runOnIdle { owner.users.map { it.id } })
@@ -126,11 +126,11 @@ class RelationPositionTest {
                 }
             }
         }
-        awaitText(if (followers) "粉丝独有01" else "关注独有01")
+        compose.awaitText(if (followers) "粉丝独有01" else "关注独有01")
         val list = compose.onNode(hasScrollAction())
         list.performScrollToNode(hasText("加载更多"))
         compose.onNodeWithText("加载更多").performClick()
-        awaitText(if (followers) "粉丝独有11" else "关注独有11")
+        compose.awaitText(if (followers) "粉丝独有11" else "关注独有11")
         list.performScrollToNode(hasText("互相关注02"))
         val target = compose.onNodeWithText("互相关注02")
         val before = target.fetchSemanticsNode().boundsInRoot.top
@@ -140,11 +140,7 @@ class RelationPositionTest {
             assertEquals(AppPage.Profile("7302"), page.value)
             page.value = route
         }
-        awaitText("互相关注02")
+        compose.awaitText("互相关注02")
         assertEquals(before, target.fetchSemanticsNode().boundsInRoot.top, 2f)
-    }
-
-    private fun awaitText(text: String) {
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
     }
 }

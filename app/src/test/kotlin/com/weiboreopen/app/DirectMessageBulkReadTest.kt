@@ -577,7 +577,7 @@ class DirectMessageBulkReadTest {
                 }
             }
         }
-        awaitText("普通消息101")
+        compose.awaitText("普通消息101")
     }
 
     private fun confirmMessageDelete() {
@@ -601,15 +601,11 @@ class DirectMessageBulkReadTest {
                 CompositionLocalProvider(LocalAppWorkspace provides workspace) { MessagesPane(canFetch = true) }
             }
         }
-        awaitText("普通消息101")
+        compose.awaitText("普通消息101")
         compose.waitUntil(TIMEOUT_MS) { cachedRows().first != null }
     }
 
     private fun openMenu() = compose.onNodeWithContentDescription("更多").performClick()
-
-    private fun awaitText(text: String) {
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
-    }
 
     private fun respond(request: RecordedRequest): MockResponse {
         val path = request.requestUrl?.encodedPath.orEmpty()

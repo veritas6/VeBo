@@ -82,13 +82,13 @@ class SearchReturnPositionTest {
         input.performTextReplacement("AVC")
         input.performImeAction()
         val text = "两段 AVC 测试画面"
-        awaitText(text)
+        compose.awaitText(text, substring = true, timeoutMillis = 8_000)
         val row = compose.onNodeWithText(text, substring = true)
         val y = row.fetchSemanticsNode().boundsInRoot.top
         openResultBody()
-        awaitText("微博正文")
+        compose.awaitText("微博正文", substring = true, timeoutMillis = 8_000)
         if (nested) {
-            awaitText(text)
+            compose.awaitText(text, substring = true, timeoutMillis = 8_000)
             val candidates = compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true)
             val bodies = candidates.fetchSemanticsNodes()
             val visible = compose.onNodeWithText(text, substring = true).fetchSemanticsNode().boundsInRoot
@@ -103,16 +103,16 @@ class SearchReturnPositionTest {
             check(offset >= 0) { "Detail body is missing its fixture topic" }
             val point = layout.getBoundingBox(offset + 1).center
             body.performTouchInput { click(point) }
-            awaitText("视频样本")
+            compose.awaitText("视频样本", substring = true, timeoutMillis = 8_000)
             val nestedInput = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText))
             nestedInput.performTextReplacement("九宫格")
             nestedInput.performImeAction()
-            awaitText("九宫格的离线样本")
+            compose.awaitText("九宫格的离线样本", substring = true, timeoutMillis = 8_000)
             compose.onNodeWithContentDescription("返回").performClick()
-            awaitText("微博正文")
+            compose.awaitText("微博正文", substring = true, timeoutMillis = 8_000)
         }
         compose.onNodeWithContentDescription("返回").performClick()
-        awaitText(text)
+        compose.awaitText(text, substring = true, timeoutMillis = 8_000)
         compose.onNodeWithText("AVC").assertExists()
         assertEquals(y, row.fetchSemanticsNode().boundsInRoot.top, 2f)
         input.assertIsNotFocused()
@@ -122,7 +122,7 @@ class SearchReturnPositionTest {
         input.assertIsNotFocused()
         input.performTextReplacement("九宫格")
         input.performImeAction()
-        awaitText("九宫格的离线样本")
+        compose.awaitText("九宫格的离线样本", substring = true, timeoutMillis = 8_000)
     }
 
     private fun openResultBody() {
@@ -140,11 +140,5 @@ class SearchReturnPositionTest {
                 .indexOf("AVC")
         check(avcOffset >= 0) { "Result body is missing AVC text" }
         resultBody.performTouchInput { click(resultLayout.getBoundingBox(avcOffset).center) }
-    }
-
-    private fun awaitText(label: String) {
-        compose.waitUntil(8_000) {
-            compose.onAllNodes(hasText(label, substring = true)).fetchSemanticsNodes().isNotEmpty()
-        }
     }
 }

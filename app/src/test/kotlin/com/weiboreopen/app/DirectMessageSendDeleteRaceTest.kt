@@ -124,7 +124,7 @@ class DirectMessageSendDeleteRaceTest {
     @Test
     fun crossControllerInitialReadBeforeSenderRefreshReceivesUpdatedHistory() {
         val senderReads = GatedReloadReads(workspace.repository, gateCallNumber = 1)
-        val readerReads = GatedReloadReads(workspace.repository, gateCallNumber = 1, hold = false)
+        val readerReads = GatedReloadReads(workspace.repository, gateCallNumber = 1)
         val sender = DirectChatController(workspace, "a", chatScope, senderReads)
         val reader = DirectChatController(workspace, "a", chatScope, readerReads)
         val sendGate = RequestGate()
@@ -136,16 +136,28 @@ class DirectMessageSendDeleteRaceTest {
                 compose.runOnIdle { sender.send("新消息102") }
                 sendGate.awaitEntry()
                 val job = chatScope.launch { reader.loadInitial() }
-                compose.waitUntil(TIMEOUT_MS) { readerReads.gatedStarted.isCompleted }
+                // Gate after the reader captures its revision, before issuing either history request.
+                compose.waitUntil(TIMEOUT_MS) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    readerReads.gatedStarted.isCompleted
+                }
                 sendGate.release()
                 compose.waitUntil(TIMEOUT_MS) {
                     shadowOf(Looper.getMainLooper()).idle()
-                    senderReads.gatedStarted.isCompleted && job.isCompleted
+                    senderReads.gatedStarted.isCompleted
+                }
+                // The sender has recorded the send but its refresh is still blocked.
+                assertFalse(job.isCompleted)
+                readerReads.releaseGated.complete(Unit)
+                compose.waitUntil(TIMEOUT_MS) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    job.isCompleted
                 }
                 assertTrue(reader.messages.isEmpty())
                 job
             } finally {
                 sendGate.release()
+                readerReads.releaseGated.complete(Unit)
                 senderReads.releaseGated.complete(Unit)
             }
         assertFalse(readerLoad.isCancelled)
@@ -304,7 +316,6 @@ class DirectMessageSendDeleteRaceTest {
     private class GatedReloadReads(
         private val source: WeiboMessages,
         private val gateCallNumber: Int = 2,
-        private val hold: Boolean = true,
     ) : WeiboMessages by source {
         private var calls = 0
         val gatedStarted = CompletableDeferred<Unit>()
@@ -316,7 +327,7 @@ class DirectMessageSendDeleteRaceTest {
         ): WeiboResult<List<DirectMessageEntry>> {
             if (++calls == gateCallNumber) {
                 gatedStarted.complete(Unit)
-                if (hold) releaseGated.await()
+                releaseGated.await()
             }
             return source.directMessageHistory(peerUid, cursor)
         }

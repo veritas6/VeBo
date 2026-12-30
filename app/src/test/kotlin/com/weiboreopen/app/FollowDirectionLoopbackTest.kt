@@ -21,6 +21,8 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModelProvider
+import com.weiboreopen.app.ui.profile.ProfileAction
+import com.weiboreopen.app.ui.profile.ProfileTab
 import com.weiboreopen.core.WeiboAjaxClient
 import com.weiboreopen.core.WeiboPayloads
 import com.weiboreopen.core.WeiboRepository
@@ -29,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -83,8 +86,87 @@ class FollowDirectionLoopbackTest {
         workspace = AppWorkspace(source, model, snackbar, app) {}
     }
 
+    @Test
+    fun cancelHotTopics() = cancelHot(false)
+
+    @Test
+    fun cancelHotFeed() = cancelHot(true)
+
+    private fun cancelHot(feed: Boolean) {
+        val owner = DiscoveryState(workspace, parent)
+
+        fun loading() = if (feed) owner.state.hotFeedLoading else owner.state.hotLoading
+
+        fun start() = parent.launch { if (feed) owner.hotFeed() else owner.hot() }
+
+        val first = compose.runOnIdle { start() }
+        awaitMain { responses.hotPaths.size == 1 }
+        assertTrue(loading())
+        compose.runOnIdle { first.cancel() }
+        responses.releaseHot.countDown()
+        awaitMain { first.isCompleted }
+        assertTrue(first.isCancelled)
+        assertEquals(false, loading())
+        val second = compose.runOnIdle { start() }
+        awaitMain { second.isCompleted }
+        val path = if (feed) "/ajax/feed/discoverHot" else "/ajax/side/hotSearch"
+        assertEquals(listOf(path, path), responses.hotPaths.toList())
+        assertEquals(1, if (feed) owner.state.hotFeed.size else owner.state.hotTopics.size)
+        assertEquals(false, loading())
+    }
+
+    @Test
+    fun retryExhaustedRefresh() = retryTimeline(false, 1)
+
+    @Test
+    fun retryPendingRefresh() = retryTimeline(true, 1)
+
+    @Test
+    fun retryAppend() = retryTimeline(true, 2)
+
+    private fun retryTimeline(
+        more: Boolean,
+        failed: Int,
+    ) {
+        responses.more = more
+        val owner = ProfileState(workspace, parent, FOLLOW_TARGET, false)
+        compose.runOnIdle { owner.ensureLoaded(0) }
+        awaitMain { owner.state.posts.run { items.isNotEmpty() && !loading } }
+        assertEquals(more, owner.state.posts.hasMore)
+        compose.runOnIdle {
+            if (failed == 1) owner.ensureLoaded(1) else owner.perform(ProfileAction.LoadMore(ProfileTab.Posts))
+        }
+        awaitMain { owner.state.posts.error != null }
+        assertEquals(listOf(1, failed), responses.pages.toList())
+        compose.runOnIdle { owner.perform(ProfileAction.RetryTimeline(ProfileTab.Posts)) }
+        awaitMain { responses.pages.size == 3 && !owner.state.posts.loading }
+        assertEquals(listOf(1, failed, failed), responses.pages.toList())
+        assertEquals(null, owner.state.posts.error)
+    }
+
+    @Test
+    fun editHistoryRetriesFailedAppend() {
+        val post = requireNotNull(WeiboPayloads().status(Json.parseToJsonElement("""{"id":42}""")))
+        val owner = DetailState(workspace, post)
+        try {
+            compose.runOnIdle { owner.loadEditHistory() }
+            awaitMain { owner.state.hasMoreEditHistory }
+            compose.runOnIdle { owner.loadMoreEditHistory() }
+            awaitMain { owner.state.editHistoryError != null }
+            assertEquals(listOf(1, 2), responses.pages.toList())
+            assertEquals(1, owner.state.editHistory?.size)
+            compose.runOnIdle { owner.retryEditHistory() }
+            awaitMain { owner.state.editHistory?.size == 2 }
+            assertEquals(listOf(1, 2, 2), responses.pages.toList())
+            assertEquals(false, owner.state.hasMoreEditHistory)
+        } finally {
+            owner.close()
+        }
+    }
+
     @After
     fun cleanup() {
+        responses.releaseHot.countDown()
         responses.releaseRejection.countDown()
         val retirement = compose.runOnIdle { workspace.source.retire() }
         compose.waitUntil(5_000) { retirement.isCompleted }
@@ -347,6 +429,13 @@ private const val REJECTED_AUTHOR = "7311"
 private const val ACCEPTED_AUTHOR = "7312"
 
 private class FollowResponses : Dispatcher() {
+    val hotPaths = CopyOnWriteArrayList<String>()
+    val releaseHot = CountDownLatch(1)
+    val pages = CopyOnWriteArrayList<Int>()
+
+    @Volatile
+    var more: Boolean? = null
+
     val writes = CopyOnWriteArrayList<String>()
     val userQueries = CopyOnWriteArrayList<String>()
     val searchCompletions = CopyOnWriteArrayList<String>()
@@ -362,12 +451,37 @@ private class FollowResponses : Dispatcher() {
         when (val path = request.requestUrl?.encodedPath) {
             "/ajax/profile/info" -> json("""{"ok":1,"data":{"user":${user()}}}""")
             "/ajax/friendships/followers" -> json("""{"ok":1,"data":{"users":[${user()}],"next_page":0}}""")
-            "/ajax/statuses/mymblog" -> json("""{"ok":1,"data":{"list":[]}}""")
+            "/ajax/statuses/editHistory" -> {
+                val page = requireNotNull(request.requestUrl?.queryParameter("page")).toInt()
+                pages += page
+                if (pages.size == 2) {
+                    MockResponse().setResponseCode(503)
+                } else {
+                    json("""{"ok":1,"data":{"list":[{"id":$page,"text":"版本$page"}],"total":2,"next_page":2}}""")
+                }
+            }
+            "/ajax/statuses/mymblog" -> profilePage(request)
+            "/ajax/side/hotSearch", "/ajax/feed/discoverHot" -> {
+                hotPaths += path
+                check(releaseHot.await(10, TimeUnit.SECONDS))
+                json("""{"ok":1,"data":{"statuses":[{"id":42,"text":"样本"}],"realtime":[{"word":"样本"}]}}""")
+            }
             "/ajax/search/all" -> json("""{"ok":1,"data":{"statuses":[]}}""")
             "/ajax/search/users" -> searchUsers(request)
             "/ajax/friendships/create", "/ajax/friendships/destory" -> write(request, path.substringAfterLast('/'))
             else -> MockResponse().setResponseCode(404)
         }
+
+    private fun profilePage(request: RecordedRequest): MockResponse {
+        if (more == null) return json("""{"ok":1,"data":{"list":[]}}""")
+        pages += requireNotNull(request.requestUrl?.queryParameter("page")).toInt()
+        val next = if (more == true) 2 else 0
+        return if (pages.size == 2) {
+            MockResponse().setResponseCode(503)
+        } else {
+            json("""{"ok":1,"data":{"list":[{"id":42,"text":"样本"}],"next_page":$next}}""")
+        }
+    }
 
     private fun write(
         request: RecordedRequest,

@@ -14,6 +14,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -174,13 +175,27 @@ class MediaSaverAndCastTest {
                 assertTrue(runCatching { transfer.save("/image", MediaKind.Image, null, { empty }, {}) }.isFailure)
                 val publish = runCatching { transfer.save("/image", MediaKind.Image, null, { failedPublish }, {}) }
                 assertTrue(publish.isFailure)
+                assertEquals(0, empty.publishCalls)
                 assertTrue(empty.discarded)
+                assertEquals(1, failedPublish.publishCalls)
+                assertArrayEquals("content".toByteArray(), failedPublish.bytesAtPublish)
+                val thrown = requireNotNull(publish.exceptionOrNull())
+                assertTrue(thrown is IOException)
+                assertEquals(failedPublish.publishFailure.message, thrown.message)
+                // Coroutine stack recovery may copy the IOException and retain the original as its cause.
+                assertSame(failedPublish.publishFailure, thrown.cause ?: thrown)
+                assertFalse(failedPublish.published)
                 assertTrue(failedPublish.discarded)
+                var pendingCalls = 0
                 val wrongType =
                     runCatching {
-                        transfer.save<String>("/image", MediaKind.Image, null, { error("opened pending row") }, {})
+                        transfer.save<String>("/image", MediaKind.Image, null, {
+                            pendingCalls++
+                            error("opened pending row")
+                        }, {})
                     }
                 assertTrue(wrongType.exceptionOrNull() is IOException)
+                assertEquals(0, pendingCalls)
             }
         }
 
@@ -269,6 +284,11 @@ private class MemoryPendingMedia(
     private val failPublish: Boolean = false,
 ) : PendingMedia<String> {
     val bytes = ByteArrayOutputStream()
+    var publishCalls = 0
+        private set
+    var bytesAtPublish = byteArrayOf()
+        private set
+    val publishFailure = IOException("publish failed")
     var published = false
         private set
     var discarded = false
@@ -284,7 +304,9 @@ private class MemoryPendingMedia(
         }
 
     override fun publish(): String {
-        if (failPublish) throw IOException("publish failed")
+        publishCalls++
+        bytesAtPublish = bytes.toByteArray()
+        if (failPublish) throw publishFailure
         published = true
         return "saved-id"
     }

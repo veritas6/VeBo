@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import com.weiboreopen.app.AppStatusCard
+import com.weiboreopen.app.LoadSlot
 import com.weiboreopen.app.LocalAppWorkspace
 import com.weiboreopen.app.PreparedStatusCard
 import com.weiboreopen.app.design.LocalReaderStyle
@@ -35,7 +36,6 @@ import com.weiboreopen.core.RichText
 import com.weiboreopen.core.Status
 import com.weiboreopen.core.WeiboResult
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val PREVIEW_LIMIT = 3
@@ -61,13 +61,15 @@ private fun HotCommentPreview(post: Status) {
     var loading by remember(post.id) { mutableStateOf(false) }
     var comments by remember(post.id) { mutableStateOf<List<String>?>(null) }
 
+    val preview = remember(post.id) { LoadSlot() }
+
     fun load() {
         if (loading) return
         loading = true
-        scope.launch {
-            val result = app.repository.comments(post.id, post.author.id, null, CommentOrder.Hot)
-            comments =
-                when (result) {
+        preview.launchIn(
+            scope,
+            fetch = {
+                when (val result = app.repository.comments(post.id, post.author.id, null, CommentOrder.Hot)) {
                     is WeiboResult.Success ->
                         withContext(Dispatchers.Default) {
                             result.value.comments.take(PREVIEW_LIMIT).map {
@@ -76,8 +78,9 @@ private fun HotCommentPreview(post: Status) {
                         }
                     is WeiboResult.Failure -> null
                 }
-            loading = false
-        }
+            },
+            finish = { loading = false },
+        ) { comments = it }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = WeiboSpacing.xLarge)) {
         PreviewToggle(expanded, loading) {

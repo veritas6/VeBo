@@ -77,8 +77,8 @@ class GroupSwitchRefreshTest {
         source = requireNotNull(model.source.value)
         val state = model.state.value
         compose.setContent { MaterialTheme { WeiboApp(model, source, state) } }
-        awaitText("全部关注 ▾")
-        awaitText("两段 AVC 测试画面。", substring = true)
+        compose.awaitText("全部关注 ▾", timeoutMillis = 8_000, settle = true)
+        compose.awaitText("两段 AVC 测试画面。", substring = true, timeoutMillis = 8_000, settle = true)
     }
 
     @After
@@ -89,27 +89,27 @@ class GroupSwitchRefreshTest {
     @Test
     fun refreshAndPosition() {
         choose("全部关注", "数码研发")
-        awaitText(body("501", 9310))
+        compose.awaitText(body("501", 9310), timeoutMillis = 8_000, settle = true)
         pageToEnd("501")
         val cached = feed("501")
         assertEquals(13, cached.ids().size)
         assertEquals(null, cached.nextCursor)
         val baselineY = scrollTo("501", 9306)
         choose("数码研发", "特别关注")
-        awaitText(body("509", 9410))
+        compose.awaitText(body("509", 9410), timeoutMillis = 8_000, settle = true)
         choose("特别关注", "数码研发")
-        awaitText(body("501", 9306))
+        compose.awaitText(body("501", 9306), timeoutMillis = 8_000, settle = true)
         assertPosition(baselineY, position("501", 9306))
         assertEquals(listOf("501:first:ok", "501:9301:ok", "509:first:ok"), requests())
         openPreference().assertIsOff().performClick().assertIsOn()
         returnToHome()
-        awaitText(body("501", 9306))
+        compose.awaitText(body("501", 9306), timeoutMillis = 8_000, settle = true)
         assertEquals(3, requests().size)
         choose("数码研发", "特别关注")
         awaitFeed("509", 9411)
         choose("特别关注", "数码研发")
         awaitFeed("501", 9311)
-        awaitText(body("501", 9306))
+        compose.awaitText(body("501", 9306), timeoutMillis = 8_000, settle = true)
         assertPosition(baselineY, position("501", 9306))
         assertTrue(feed("501").ids().containsAll(cached.ids()))
         assertEquals(null, feed("501").nextCursor)
@@ -121,7 +121,7 @@ class GroupSwitchRefreshTest {
         assertEquals(1, requests().count { it == "503:first:ok" })
         compose.onNodeWithText("消息").performClick()
         compose.onNodeWithText("微博").performClick()
-        awaitText(body("503", 9510))
+        compose.awaitText(body("503", 9510), timeoutMillis = 8_000, settle = true)
         assertEquals(6, requests().size)
     }
 
@@ -130,9 +130,9 @@ class GroupSwitchRefreshTest {
         openPreference().assertIsOff().performClick().assertIsOn()
         returnToHome()
         choose("全部关注", "数码研发")
-        awaitText(body("501", 9310))
+        compose.awaitText(body("501", 9310), timeoutMillis = 8_000, settle = true)
         choose("数码研发", "特别关注")
-        awaitText(body("509", 9410))
+        compose.awaitText(body("509", 9410), timeoutMillis = 8_000, settle = true)
         control("arm?group=501&mode=hold")
         choose("特别关注", "数码研发")
         compose.waitUntil(5_000) { "501:first:hold" in requests() }
@@ -145,7 +145,7 @@ class GroupSwitchRefreshTest {
         control("arm?group=501&mode=reject")
         choose("特别关注", "数码研发")
         compose.waitUntil(5_000) { "501:first:reject" in requests() }
-        awaitText("暂时无法更新，请重试")
+        compose.awaitText("暂时无法更新，请重试", timeoutMillis = 8_000, settle = true)
         compose.onNodeWithText("数码研发 ▾").assertExists()
         compose.onNodeWithText("全部关注 ▾").assertDoesNotExist()
         assertTrue(feed("501").ids().contains("9310"))
@@ -171,7 +171,7 @@ class GroupSwitchRefreshTest {
     @Test
     fun togglingSortOrderInSettingsSyncsAcrossGroups() {
         choose("全部关注", "数码研发")
-        awaitText(body("501", 9310))
+        compose.awaitText(body("501", 9310), timeoutMillis = 8_000, settle = true)
         compose.onNodeWithContentDescription("打开侧栏").performClick()
         compose.onNodeWithText("设置").performClick()
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("阅读与浏览"))
@@ -185,7 +185,7 @@ class GroupSwitchRefreshTest {
         }
         choose("数码研发", "特别关注")
         awaitFeed("509", 9410)
-        awaitText(body("509", 9401))
+        compose.awaitText(body("509", 9401), timeoutMillis = 8_000, settle = true)
         assertEquals(
             com.weiboreopen.core.engine.FeedSortOrder.OldestFirst,
             feed("509").preferences.sortOrder,
@@ -216,7 +216,7 @@ class GroupSwitchRefreshTest {
                     hasAnyAncestor(hasContentDescription("信息流选择面板")),
             ).performScrollToNode(hasText(to))
         compose.onNodeWithText(to, substring = false).performClick()
-        awaitText("$to ▾")
+        compose.awaitText("$to ▾", timeoutMillis = 8_000, settle = true)
     }
 
     private fun pageToEnd(group: String) {
@@ -247,16 +247,6 @@ class GroupSwitchRefreshTest {
         actual: Float,
     ) {
         assertTrue("group read position $expected -> $actual", abs(actual - expected) <= 2)
-    }
-
-    private fun awaitText(
-        text: String,
-        substring: Boolean = false,
-    ) {
-        compose.waitUntil(8_000) {
-            compose.onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.waitForIdle()
     }
 
     private fun feed(group: String): RepositoryFeed =

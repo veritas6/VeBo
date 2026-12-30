@@ -30,6 +30,7 @@ import com.weiboreopen.app.AppWorkspace
 import com.weiboreopen.app.DirectChatPane
 import com.weiboreopen.app.LocalAppWorkspace
 import com.weiboreopen.app.WeiboAppViewModel
+import com.weiboreopen.app.awaitText
 import com.weiboreopen.app.design.LocalReaderStyle
 import com.weiboreopen.app.design.ReaderStyle
 import com.weiboreopen.app.openLoopbackDatabase
@@ -90,19 +91,19 @@ class DirectMessageChatInputTest {
                         }
                     }
                 }
-                awaitText("合成会话消息")
+                compose.awaitText("合成会话消息")
                 compose.onNodeWithContentDescription("私信内容").performTextInput(body)
                 compose.onNodeWithText("发送").performClick()
-                awaitText(readError)
+                compose.awaitText(readError)
                 compose.onNodeWithText(warning).assertIsDisplayed()
                 compose.onNodeWithText("写私信…").assertExists()
                 compose.onAllNodesWithText(body).assertCountEquals(0)
                 server.failOnce("dm-history")
                 compose.onNodeWithText("重试").performClick()
-                awaitText(readError)
+                compose.awaitText(readError)
                 compose.onNodeWithText(warning).assertIsDisplayed()
                 compose.onNodeWithText("重试").performClick()
-                awaitText(body)
+                compose.awaitText(body)
                 compose.onAllNodesWithText(body).assertCountEquals(1)
                 compose.onNodeWithText(warning).assertDoesNotExist()
                 compose.onNodeWithText("重试").assertDoesNotExist()
@@ -111,10 +112,6 @@ class DirectMessageChatInputTest {
                 database.close()
             }
         }
-    }
-
-    private fun awaitText(text: String) {
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

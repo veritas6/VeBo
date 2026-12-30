@@ -51,12 +51,12 @@ class SingleExoPlayerManager(
 ) {
     private val mutableEvidence = MutableStateFlow(PlaybackEvidence())
     private var startedMs = 0L
-    private var playlist = emptyList<String>()
+    private var playlist = emptyList<PlaybackUrls>()
     private val codecTypes by lazy {
         MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.associate { it.name to it.isHardwareAccelerated }
     }
     private var generation = 0L
-    private var refreshUrls: (suspend () -> List<String>)? = null
+    private var refreshUrls: (suspend (Int) -> PlaybackUrls?)? = null
     private var recovery = VideoUrlRecovery()
     private var refreshJob: Job? = null
     private var videoOutput: Surface? = null
@@ -116,10 +116,20 @@ class SingleExoPlayerManager(
         urls: List<String>,
         clip: Int,
         refreshUrls: (suspend () -> List<String>)?,
+    ) = playResolved(
+        urls.map { PlaybackUrls(it) },
+        clip,
+        refreshUrls?.let { refresh -> { index -> urls.resolveRefresh(index, refresh())?.let(::PlaybackUrls) } },
+    )
+
+    internal fun playResolved(
+        urls: List<PlaybackUrls>,
+        clip: Int,
+        resolve: (suspend (Int) -> PlaybackUrls?)?,
     ) {
         playbackSessionId++
         playlist = urls.toList()
-        this.refreshUrls = refreshUrls
+        refreshUrls = resolve
         select(clip)
     }
 
@@ -132,22 +142,15 @@ class SingleExoPlayerManager(
     fun playWithAudio(
         video: String,
         audio: String,
-    ) {
-        playbackSessionId++
-        refreshJob?.cancel()
-        refreshUrls = null
-        playlist = listOf(video)
-        recovery = VideoUrlRecovery()
-        startClip(0, audio = audio)
-    }
+        refresh: (suspend () -> PlaybackUrls?)? = null,
+    ) = playResolved(listOf(PlaybackUrls(video, audio)), 0, refresh?.let { resolve -> { resolve() } })
 
     private fun startClip(
         clip: Int,
         position: Long = 0,
         playWhenReady: Boolean = true,
-        audio: String? = null,
     ) {
-        val url = playlist.getOrNull(clip) ?: return
+        val (url, audio) = playlist.getOrNull(clip) ?: return
         generation++
         startedMs = SystemClock.elapsedRealtime()
         mutableEvidence.value = PlaybackEvidence(clip = clip)
@@ -208,7 +211,7 @@ class SingleExoPlayerManager(
         val refresh = refreshUrls
         val clip = mutableEvidence.value.clip
         val expiredUrl = playlist.getOrNull(clip)
-        val allowSameUrl = parseLivePhotoWrapper(expiredUrl) != null && error.isSignedRedirectMediaFailure()
+        val allowSameUrl = parseLivePhotoWrapper(expiredUrl?.video) != null && error.isSignedRedirectMediaFailure()
         if (refresh == null || !recovery.start(error.mediaHttpStatus(), error.isSignedMediaFailure(), allowSameUrl)) {
             reportFailure()
             return
@@ -218,17 +221,17 @@ class SingleExoPlayerManager(
         mutableEvidence.value = mutableEvidence.value.copy(recovering = true, videoOutputReady = false)
         refreshJob =
             CoroutineScope(Dispatchers.Main).launch {
-                val fresh = runCatching { refresh() }.getOrDefault(emptyList())
+                val fresh = runCatching { refresh(clip) }.getOrNull()
                 currentCoroutineContext().ensureActive()
                 if (generation != failedGeneration ||
                     player.currentMediaItem?.mediaId != failedGeneration.toString()
                 ) {
                     return@launch
                 }
-                if (recovery.replacement(fresh, clip, expiredUrl) == null) {
+                if (fresh == null || !recovery.accepts(fresh, expiredUrl)) {
                     reportFailure()
                 } else {
-                    playlist = fresh.toList()
+                    playlist = playlist.toMutableList().also { it[clip] = fresh }
                     startClip(clip, position, player.playWhenReady)
                 }
             }

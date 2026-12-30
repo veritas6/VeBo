@@ -13,13 +13,13 @@ data class ImageViewerActions(
     val onOfficialLogin: (() -> Unit)? = null,
 )
 
-/** Save and cast receive the active stream. Refresh returns the updated clip at the same list index. */
+/** Save and cast receive the active stream. Refresh resolves the original clip within its owning post. */
 @Stable
 data class VideoPlayerActions(
     val onClose: () -> Unit,
     val onSaveVideo: (Playback) -> Unit,
     val onCastVideo: (Playback) -> Unit,
-    val onRefreshExpiredUrl: suspend (Int) -> PostMedia.Video?,
+    val onRefreshExpiredUrl: suspend (PostMedia.Video) -> PostMedia.Video?,
     val onPlayClip: ((Int, Playback) -> Unit)? = null,
     val onOfficialLogin: (() -> Unit)? = null,
     val resumeScope: String? = null,

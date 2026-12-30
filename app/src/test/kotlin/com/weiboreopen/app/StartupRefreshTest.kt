@@ -95,14 +95,14 @@ class StartupRefreshTest {
             it.copy(feedReading = it.feedReading.copy(refreshOnGroupSwitch = true, refreshOnStartup = true))
         }
         start("seed")
-        awaitText(body(9610))
+        compose.awaitText(body(9610), timeoutMillis = 8_000, settle = true)
         assertEquals(storageScope, source.accountScope)
         assertFalse(model.readerPreferences.value.feedReading.refreshOnStartup)
         list.performScrollToNode(hasText("加载更早微博"))
         compose.onNodeWithText("加载更早微博").performClick()
         awaitFeed(9600)
         list.performScrollToIndex(4)
-        awaitText(body(9606))
+        compose.awaitText(body(9606), timeoutMillis = 8_000, settle = true)
         awaitAnchor(9606)
         val before = position(9606)
         val cached = feed().ids()
@@ -110,12 +110,12 @@ class StartupRefreshTest {
         stop()
         val count = events().size
         start("new")
-        awaitText(body(9606))
+        compose.awaitText(body(9606), timeoutMillis = 8_000, settle = true)
         assertEquals(count, events().size)
         assertEquals(before, position(9606), 2f)
         openPreference().assertIsOff().performClick().assertIsOn()
         returnHome()
-        awaitText(body(9606))
+        compose.awaitText(body(9606), timeoutMillis = 8_000, settle = true)
         assertEquals(count, events().size)
         val ordinaryAfter =
             ReaderPreferencesStore(
@@ -127,33 +127,33 @@ class StartupRefreshTest {
         stop()
         start("new")
         awaitFeed(9611)
-        awaitText(body(9606))
+        compose.awaitText(body(9606), timeoutMillis = 8_000, settle = true)
         assertEquals(before, position(9606), 2f)
         assertTrue(feed().ids().containsAll(cached))
         assertNull(feed().nextCursor)
         assertEquals(listOf("startup_refresh cursor=first result=ok newest=9611"), events().drop(count))
         compose.onNodeWithText("消息").performClick()
         compose.onNodeWithText("微博").performClick()
-        awaitText(body(9606))
+        compose.awaitText(body(9606), timeoutMillis = 8_000, settle = true)
         assertEquals(count + 1, events().size)
     }
 
     @Test
     fun retry() {
         start("seed")
-        awaitText(body(9610))
+        compose.awaitText(body(9610), timeoutMillis = 8_000, settle = true)
         compose.runOnIdle {
             model.updateReaderPreferences { it.copy(feedReading = it.feedReading.copy(refreshOnStartup = true)) }
         }
         list.performScrollToIndex(4)
-        awaitText(body(9606))
+        compose.awaitText(body(9606), timeoutMillis = 8_000, settle = true)
         awaitAnchor(9606)
         val before = position(9606)
         val cached = feed()
         stop()
         val count = events().size
         start("reject")
-        awaitText("暂时无法更新，请重试")
+        compose.awaitText("暂时无法更新，请重试", timeoutMillis = 8_000, settle = true)
         assertEquals(listOf("startup_refresh cursor=first result=reject"), events().drop(count))
         assertEquals(cached.ids(), feed().ids())
         assertEquals(cached.nextCursor, feed().nextCursor)
@@ -172,7 +172,7 @@ class StartupRefreshTest {
         }
         start("new")
         awaitFeed(9611)
-        awaitText(body(9611))
+        compose.awaitText(body(9611), timeoutMillis = 8_000, settle = true)
         assertEquals(listOf("startup_refresh cursor=first result=ok newest=9611"), events())
     }
 
@@ -249,11 +249,6 @@ class StartupRefreshTest {
             compose.waitForIdle()
             id.toString() in feed().ids()
         }
-        compose.waitForIdle()
-    }
-
-    private fun awaitText(text: String) {
-        compose.waitUntil(8_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
     }
 
